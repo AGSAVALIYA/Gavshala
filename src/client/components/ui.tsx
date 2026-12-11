@@ -1,4 +1,4 @@
-import { ChevronRight, CircleCheck, TriangleAlert } from "lucide-react";
+import { ChevronRight, CircleCheck, Minus, Plus, TriangleAlert } from "lucide-react";
 import {
   createContext,
   useCallback,
@@ -11,12 +11,14 @@ import {
 } from "react";
 import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
+import { addDays, todayIST } from "../../shared/dates";
 
-type Variant = "primary" | "ok" | "plain" | "danger";
+type Variant = "primary" | "ok" | "bad" | "plain" | "danger";
 
 const variants: Record<Variant, string> = {
   primary: "bg-brand border-brand-deep text-white",
   ok: "bg-ok border-ok-deep text-white",
+  bad: "bg-bad border-bad-deep text-white",
   plain: "bg-card border-line text-ink border-x border-t",
   danger: "bg-card border-line text-bad border-x border-t",
 };
@@ -129,6 +131,75 @@ export function Check({
         {help && <span className="block text-sm text-ink-soft">{help}</span>}
       </span>
     </label>
+  );
+}
+
+/** A number with big minus and plus buttons; it can also be typed. */
+export function Stepper({
+  value,
+  onChange,
+  label,
+  max = 5000,
+}: {
+  value: number;
+  onChange: (value: number) => void;
+  label: string;
+  max?: number;
+}) {
+  const { t } = useTranslation();
+  const set = (n: number) => onChange(Math.max(1, Math.min(max, n)));
+  const side =
+    "pressable flex size-16 shrink-0 items-center justify-center rounded-2xl border-x border-t border-line bg-card disabled:opacity-40";
+  return (
+    <div className="flex items-center gap-3">
+      <button type="button" className={side} aria-label={t("cattle.fewer")} disabled={value <= 1} onClick={() => set(value - 1)}>
+        <Minus className="size-8" aria-hidden />
+      </button>
+      <input
+        inputMode="numeric"
+        aria-label={label}
+        value={value || ""}
+        onChange={(e) => onChange(Math.min(max, Number(e.target.value.replace(/\D/g, "").slice(0, 4))))}
+        onFocus={(e) => e.target.select()}
+        className="block min-h-16 w-full min-w-0 rounded-2xl border-2 border-line bg-card px-2 text-center text-4xl font-bold tabular-nums text-ink focus:border-brand focus:outline-none"
+      />
+      <button type="button" className={side} aria-label={t("cattle.more")} onClick={() => set(value + 1)}>
+        <Plus className="size-8" aria-hidden />
+      </button>
+    </div>
+  );
+}
+
+/** Today, yesterday, or any earlier day. Most entries are made the same day. */
+export function DayChoice({ value, onChange }: { value: string; onChange: (day: string) => void }) {
+  const { t } = useTranslation();
+  const today = todayIST();
+  const yesterday = addDays(today, -1);
+  const [other, setOther] = useState(value !== today && value !== yesterday);
+  return (
+    <div className="space-y-2">
+      <Choices
+        value={other ? "other" : value === yesterday ? "yesterday" : "today"}
+        onChange={(v) => {
+          setOther(v === "other");
+          if (v !== "other") onChange(v === "today" ? today : yesterday);
+        }}
+        options={[
+          { value: "today", label: t("common.today") },
+          { value: "yesterday", label: t("common.yesterday") },
+          { value: "other", label: t("common.otherDay") },
+        ]}
+      />
+      {other && (
+        <input
+          type="date"
+          max={today}
+          value={value}
+          onChange={(e) => e.target.value && onChange(e.target.value)}
+          className={inputClass}
+        />
+      )}
+    </div>
   );
 }
 

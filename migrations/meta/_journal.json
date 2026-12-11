@@ -8,6 +8,13 @@
       "when": 1796984441207,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1796985780680,
+      "tag": "0001_cattle",
+      "breakpoints": true
     }
   ]
 }

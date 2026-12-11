@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isDay } from "./dates";
 import { normalizePhone } from "./phone";
 import { isValidPin, isWeakPin } from "./pin";
 
@@ -99,6 +100,60 @@ export const roleSchema = z.object({
   nameGu: name,
   nameEn: name,
   permissions: z.array(z.string()),
+});
+
+// ---- Lists that admins can extend (cattle types, reasons, and later more)
+
+export const LISTS = ["cattle_type", "cattle_in", "cattle_out"] as const;
+const listItemFields = z.object({
+  nameGu: name,
+  nameEn: name,
+  /** Cattle types only: counted for government aid. */
+  aid: z.boolean(),
+  isActive: z.boolean(),
+});
+export const listItemSchema = listItemFields.extend({
+  list: z.enum(LISTS),
+  aid: z.boolean().default(false),
+  isActive: z.boolean().default(true),
+});
+export const listItemPatchSchema = listItemFields.partial();
+
+export const settingsSchema = z
+  .object({
+    /** Government aid for one animal for one day, in paise. */
+    aidRatePaise: z.number().int().min(0).max(100_000_00),
+    /** The most animals aid is paid for. 0 means no limit. */
+    aidMaxAnimals: z.number().int().min(0).max(100_000),
+  })
+  .partial();
+export const DEFAULT_SETTINGS = { aidRatePaise: 3000, aidMaxAnimals: 3000 };
+
+// ---- Cattle register
+
+const day = z.string().refine(isDay, "invalid_date");
+const headCount = z.number().int().min(1, "count_required").max(5000, "count_too_big");
+const note = z.string().trim().max(200).nullable().default(null);
+
+export const cattleEntrySchema = z.object({
+  date: day,
+  placeId: z.string().min(1),
+  typeId: z.string().min(1),
+  direction: z.enum(["in", "out"]),
+  count: headCount,
+  reasonId: z.string().min(1, "reason_required"),
+  note,
+});
+export const cattleMoveSchema = z.object({
+  date: day,
+  fromPlaceId: z.string().min(1),
+  toPlaceId: z.string().min(1),
+  typeId: z.string().min(1),
+  count: headCount,
+  note,
+});
+export const cancelSchema = z.object({
+  reason: z.string().trim().min(1, "reason_required").max(200),
 });
 
 export type PersonInput = z.input<typeof personSchema>;

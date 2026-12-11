@@ -7,6 +7,8 @@ import * as schema from "./db/schema";
 import type { AppEnv } from "./env";
 import { ApiError } from "./errors";
 import { privateAuth, publicAuth } from "./routes/auth";
+import { cattleRoutes } from "./routes/cattle";
+import { listRoutes } from "./routes/lists";
 import { orgRoutes } from "./routes/org";
 import { peopleRoutes } from "./routes/people";
 
@@ -25,6 +27,8 @@ app.route("/", privateAuth);
 app.use(requireLogin);
 app.route("/", peopleRoutes);
 app.route("/", orgRoutes);
+app.route("/", listRoutes);
+app.route("/", cattleRoutes);
 
 app.notFound((c) => c.json<ApiErrorBody>({ error: "not_found" }, 404));
 app.onError((err, c) => {

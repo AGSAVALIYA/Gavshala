@@ -51,11 +51,17 @@ function Tile({ def, label, soon }: { def: TileDef; label: string; soon?: string
 
 export function Home({ me }: { me: Me }) {
   const { t } = useTranslation();
-  const settings = [useCan("roles.manage"), useCan("audit.view"), useCan("places.manage")].some(Boolean);
+  const settings = [
+    useCan("roles.manage"),
+    useCan("audit.view"),
+    useCan("places.manage"),
+    useCan("lists.manage"),
+  ].some(Boolean);
 
   const ready: TileDef[] = [
     { key: "people", to: "/people", icon: <UsersRound className={icon} strokeWidth={2.2} />, color: "bg-m-people border-m-people-deep" },
     { key: "teams", to: "/teams", icon: <Drum className={icon} strokeWidth={2.2} />, color: "bg-m-teams border-m-teams-deep" },
+    { key: "cattle", to: "/cattle", icon: <CowIcon className={icon} />, color: "bg-m-cattle border-m-cattle-deep" },
     ...(settings
       ? [{ key: "settings", to: "/settings", icon: <Settings className={icon} strokeWidth={2.2} />, color: "bg-m-settings border-m-settings-deep" }]
       : []),
@@ -64,7 +70,6 @@ export function Home({ me }: { me: Me }) {
   const coming: TileDef[] = [
     { key: "expense", icon: <ReceiptIndianRupee className={icon} strokeWidth={2.2} />, color: "bg-m-expense border-m-expense-deep" },
     { key: "slips", icon: <NotebookTabs className={icon} strokeWidth={2.2} />, color: "bg-m-slips border-m-slips-deep" },
-    { key: "cattle", icon: <CowIcon className={icon} />, color: "bg-m-cattle border-m-cattle-deep" },
     { key: "events", icon: <Tent className={icon} strokeWidth={2.2} />, color: "bg-m-events border-m-events-deep" },
     { key: "bank", icon: <Landmark className={icon} strokeWidth={2.2} />, color: "bg-m-bank border-m-bank-deep" },
   ];

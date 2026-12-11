@@ -7,16 +7,21 @@ built so that a volunteer who rarely uses apps can still use it.
 - What the app looks like today: [docs/SCREENS.md](docs/SCREENS.md)
 - Logo: [brand/logo-icon.svg](brand/logo-icon.svg)
 
-## What works today (Phase 0, the foundation)
+## What works today
 
 - Login with mobile number and a 6-digit PIN. No SMS needed. Five wrong tries lock the login for 15 minutes.
 - Members list with one-tap call and WhatsApp, visible to every logged-in member. A member can hide their own number.
 - Dhun Mandals: members of each mandal and its lead. One volunteer can be in several mandals.
+- Cattle count: animals that came or left, by place, type and reason. A move between the two places
+  writes both sides. The count can never go below zero. A wrong entry is cancelled with a reason, not erased.
+- Day-wise cattle register for any month, with animal-days and the expected government aid
+  (₹30 per animal per day by default), as an Excel file or a printout.
+- Lists (cattle types, reasons) and the aid rate can be changed by an admin, without a programmer.
 - Roles and rights that an admin can change from the Settings screen.
 - History: every change is recorded with who made it, when, and the old and new value.
 - Gujarati and English, switchable at any time.
 
-Expenses, slip books, cattle count, events and bank are shown on the home screen as "coming soon".
+Expenses, slip books, events and bank are shown on the home screen as "coming soon".
 
 ## Run it on your computer
 
@@ -51,8 +56,9 @@ Open http://localhost:5173 and log in with any of these, PIN `246810`:
 |---|---|---|
 | 90000 00001 | મહેશ પટેલ, admin | Everything |
 | 90000 00002 | ગીતા જાની, trustee | History, hidden numbers |
-| 90000 00004 | ભરત ડાભી, manager | Can add and edit members and mandals |
-| 90000 00009 | સંજય પરમાર, volunteer | Members and mandals only |
+| 90000 00004 | ભરત ડાભી, manager | Can add and edit members and mandals, record and cancel cattle entries |
+| 90000 00005 | ડૉ. હિતેશ ભટ્ટ, doctor | Can record cattle entries |
+| 90000 00009 | સંજય પરમાર, volunteer | Members, mandals and the cattle count (view only) |
 
 All demo names and numbers are made up. The seed script refuses to run against
 anything except `localhost`.
@@ -68,7 +74,7 @@ npm run db:reset:local
 | Command | What it does |
 |---|---|
 | `npm run dev` | Runs the app locally with a local database |
-| `npm run seed` | Adds demo members, logins and mandals to the local app |
+| `npm run seed` | Adds demo members, logins, mandals and six weeks of cattle entries to the local app |
 | `npm test` | Runs the unit tests |
 | `npm run typecheck` | Checks the code for type errors |
 | `npm run build` | Builds the app for deployment |

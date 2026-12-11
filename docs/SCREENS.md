@@ -33,6 +33,24 @@ Retake them with `node scripts/screenshots.cjs` whenever a screen changes.
 |---|---|---|
 | <img src="screenshots/08-mandals.png" width="250" alt="The mandals"> | <img src="screenshots/09-mandal.png" width="250" alt="Members of one mandal"> | <img src="screenshots/10-mandal-edit.png" width="250" alt="Choosing the lead and members"> |
 
+## Cattle count
+
+| Today's count by place and type, with the three things people do | Animals came: place, type, how many, reason, day | Animals left. The app will not let the count go below zero |
+|---|---|---|
+| <img src="screenshots/22-cattle.png" width="250" alt="Today's count by place and type, with the three things people do"> | <img src="screenshots/23-cattle-came.png" width="250" alt="Animals came: place, type, how many, reason, day"> | <img src="screenshots/24-cattle-left.png" width="250" alt="Animals left. The app will not let the count go below zero"> |
+
+## Cattle count: moves, entries and the day-wise register
+
+| Moving animals between the two places writes both sides | A wrong entry is cancelled with a reason, never erased | Day-wise register for a month, with the expected aid |
+|---|---|---|
+| <img src="screenshots/25-cattle-move.png" width="250" alt="Moving animals between the two places writes both sides"> | <img src="screenshots/27-cattle-entry-cancelled.png" width="250" alt="A wrong entry is cancelled with a reason, never erased"> | <img src="screenshots/28-cattle-report.png" width="250" alt="Day-wise register for a month, with the expected aid"> |
+
+## Cattle count: lists and settings
+
+| All entries | Types and reasons an admin can add to or hide | Aid rate and cap |
+|---|---|---|
+| <img src="screenshots/26-cattle-entries.png" width="250" alt="All entries"> | <img src="screenshots/29-lists.png" width="250" alt="Types and reasons an admin can add to or hide"> | <img src="screenshots/30-aid.png" width="250" alt="Aid rate and cap"> |
+
 ## Settings
 
 | Settings menu | Places | Roles and what each may do |

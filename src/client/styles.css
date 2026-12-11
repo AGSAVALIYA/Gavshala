@@ -16,6 +16,7 @@
   --color-ok: #1f7a3a;
   --color-ok-deep: #175c2b;
   --color-bad: #b3261e;
+  --color-bad-deep: #861b15;
 
   /* One colour per module, so a tile can be found by colour alone. */
   --color-m-people: #2f3e8f;

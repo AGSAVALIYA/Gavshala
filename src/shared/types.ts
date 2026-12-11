@@ -78,6 +78,54 @@ export interface AuditEntry {
   after: Record<string, unknown> | null;
 }
 
+export type ListName = "cattle_type" | "cattle_in" | "cattle_out";
+
+/** One line of a list that admins can extend, such as a cattle type or a reason. */
+export interface ListItem extends Named {
+  list: ListName;
+  /** Set on built-in items the app relies on; these cannot be switched off. */
+  key: string | null;
+  aid: boolean;
+  isActive: boolean;
+}
+
+export interface Settings {
+  aidRatePaise: number;
+  aidMaxAnimals: number;
+}
+
+/** One line of the cattle register: animals that came (+1) or left (-1). */
+export interface CattleEntry {
+  id: string;
+  date: string;
+  placeId: string;
+  typeId: string;
+  sign: 1 | -1;
+  count: number;
+  reasonId: string;
+  note: string | null;
+  /** Set on both halves of a move between two places. */
+  transferId: string | null;
+  createdAt: number;
+  byPersonId: string | null;
+  cancelledAt: number | null;
+  cancelledByPersonId: string | null;
+  cancelReason: string | null;
+  /** Whether the person asking may cancel this entry. */
+  canCancel: boolean;
+}
+
+export interface CattleSummary {
+  date: string;
+  rows: { placeId: string; typeId: string; count: number }[];
+}
+
+export interface CattleDaily {
+  from: string;
+  to: string;
+  days: { date: string; counts: Record<string, number> }[];
+}
+
 export interface ApiErrorBody {
   error: string;
   /** Seconds until a locked login can be tried again. */

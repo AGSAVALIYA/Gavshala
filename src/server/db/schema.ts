@@ -156,3 +156,62 @@ export const auditLog = sqliteTable(
   },
   (t) => [index("audit_entity_idx").on(t.entity, t.entityId), index("audit_at_idx").on(t.at)],
 );
+
+/**
+ * Short lists an admin can extend without a code change: cattle types,
+ * reasons, and later expense categories and the like.
+ */
+export const masterItems = sqliteTable(
+  "master_items",
+  {
+    id: id(),
+    list: text("list").notNull(),
+    /** Set on built-in items the app relies on. */
+    key: text("key"),
+    nameGu: text("name_gu").notNull(),
+    nameEn: text("name_en").notNull(),
+    flags: text("flags", { mode: "json" }).$type<{ aid?: boolean }>().notNull().default({}),
+    sortOrder: integer("sort_order").notNull().default(0),
+    isActive: bool("is_active").notNull().default(true),
+    ...stamps,
+  },
+  (t) => [index("master_items_list_idx").on(t.list, t.sortOrder)],
+);
+
+/** Values an admin can change, such as the government aid rate. */
+export const settings = sqliteTable("settings", {
+  key: text("key").primaryKey(),
+  value: text("value", { mode: "json" }).$type<unknown>().notNull(),
+  updatedAt: time("updated_at").notNull(),
+  updatedBy: text("updated_by"),
+});
+
+/**
+ * The cattle register. Entries are never edited or deleted: a wrong entry
+ * is cancelled with a reason and a correct one is added.
+ */
+export const cattleMovements = sqliteTable(
+  "cattle_movements",
+  {
+    id: id(),
+    /** The day it happened, "YYYY-MM-DD" in Indian time. */
+    date: text("date").notNull(),
+    placeId: text("place_id").notNull().references(() => places.id),
+    typeId: text("type_id").notNull().references(() => masterItems.id),
+    /** +1 for animals that came, -1 for animals that left. */
+    sign: integer("sign").notNull(),
+    count: integer("count").notNull(),
+    reasonId: text("reason_id").notNull().references(() => masterItems.id),
+    note: text("note"),
+    transferId: text("transfer_id"),
+    createdAt: time("created_at").notNull(),
+    createdBy: text("created_by"),
+    cancelledAt: time("cancelled_at"),
+    cancelledBy: text("cancelled_by"),
+    cancelReason: text("cancel_reason"),
+  },
+  (t) => [
+    index("cattle_place_type_idx").on(t.placeId, t.typeId, t.date),
+    index("cattle_date_idx").on(t.date),
+  ],
+);

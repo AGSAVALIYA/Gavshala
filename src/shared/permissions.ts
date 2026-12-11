@@ -11,6 +11,9 @@ export const PERMISSIONS = [
   "places.manage",
   "teams.manage",
   "audit.view",
+  "lists.manage",
+  "cattle.record",
+  "cattle.manage",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -48,9 +51,15 @@ export const DEFAULT_ROLES: readonly DefaultRole[] = [
     key: "manager",
     nameGu: "વ્યવસ્થાપક",
     nameEn: "Manager",
-    permissions: ["people.manage", "teams.manage", "people.view_hidden_phone"],
+    permissions: [
+      "people.manage",
+      "teams.manage",
+      "people.view_hidden_phone",
+      "cattle.record",
+      "cattle.manage",
+    ],
   },
-  { key: "doctor", nameGu: "ડૉક્ટર", nameEn: "Doctor", permissions: [] },
+  { key: "doctor", nameGu: "ડૉક્ટર", nameEn: "Doctor", permissions: ["cattle.record"] },
   { key: "team_lead", nameGu: "મંડળ આગેવાન", nameEn: "Team lead", permissions: [] },
   { key: "event_lead", nameGu: "કાર્યક્રમ આગેવાન", nameEn: "Event lead", permissions: [] },
   { key: "volunteer", nameGu: "સ્વયંસેવક", nameEn: "Volunteer", permissions: [] },

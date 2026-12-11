@@ -82,6 +82,30 @@ const PIN = "246810";
   await go("/change-pin");
   await shot("17-change-pin", false);
 
+  // Cattle count
+  await go("/cattle");
+  await shot("22-cattle");
+  await go("/cattle/in");
+  await page.getByRole("radio", { name: "વાછરડાં" }).click();
+  await page.getByRole("button", { name: "વધુ" }).click();
+  await page.getByRole("radio", { name: "જન્મ" }).click();
+  await shot("23-cattle-came");
+  await go("/cattle/out");
+  await page.getByRole("radio", { name: "મૃત્યુ" }).click();
+  await shot("24-cattle-left");
+  await go("/cattle/move");
+  await shot("25-cattle-move");
+  await go("/cattle/entries");
+  await shot("26-cattle-entries", false);
+  await page.getByRole("link", { name: /રદ થયેલી/ }).first().click();
+  await shot("27-cattle-entry-cancelled");
+  await go("/cattle/report");
+  await shot("28-cattle-report");
+  await go("/settings/lists");
+  await shot("29-lists");
+  await go("/settings/aid");
+  await shot("30-aid", false);
+
   // The same home screen in English
   await page.evaluate(() => localStorage.setItem("gs_lang", "en"));
   await go("/");

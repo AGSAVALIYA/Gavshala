@@ -309,7 +309,7 @@ Conventions: every table has `id`, `created_at`, `created_by`, `updated_at`; mon
 
 ## 9. Build order
 
-> **Where we are (11 Dec 2026):** Phase 0 is built and runs on a local computer with demo data. Pictures are in [SCREENS.md](SCREENS.md). Two parts of Phase 0 are still open: putting it live on Cloudflare, and trying it with 2–3 volunteers.
+> **Where we are (11 Dec 2026):** Phase 0 and the cattle register from Phase 1 are built and run on a local computer with demo data. Pictures are in [SCREENS.md](SCREENS.md). Still open from Phase 0: putting it live on Cloudflare, and trying it with 2–3 volunteers. Still open from Phase 1: org chart and responsibilities, expenses. Not built yet in the cattle register: photo on an entry, chart, and recording aid claims and money received (Phase 4).
 
 Each phase ends with something people can use. Order is by daily value and by the March slip-book deadline.
 

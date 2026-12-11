@@ -1,4 +1,4 @@
-// Fills the LOCAL app with made-up members, logins and mandals so every
+// Fills the LOCAL app with made-up members, logins, mandals and a cattle count so every
 // screen has something to show. Run `npm run dev` first, then `npm run seed`.
 //
 // All names and phone numbers here are invented. This script refuses to run
@@ -58,79 +58,151 @@ if (needsSetup) {
   }
 }
 
-const [places, roles, teams, existing] = await Promise.all([
-  api("GET", "/places"),
-  api("GET", "/roles"),
-  api("GET", "/teams"),
-  api("GET", "/people"),
-]);
-if (existing.length > 1) {
-  console.log("Demo data is already here. Nothing to do.");
-  process.exit(0);
-}
-
+const places = await api("GET", "/places");
 const virdi = places.find((p) => p.nameEn === "Virdi Gavshala")?.id ?? null;
 const nandi = places.find((p) => p.nameEn === "Nandishala")?.id ?? null;
-const role = (key) => roles.find((r) => r.key === key).id;
-const me = await api("GET", "/auth/me");
-await api("PATCH", `/people/${me.personId}`, { kind: "trustee", designation: "પ્રમુખ", placeId: virdi });
 
-// key, name, honorific, phone (last two digits), kind, designation, place, boss, login role, mandals
-const PEOPLE = [
-  ["gita", "ગીતા જાની", "ben", "02", "trustee", "ટ્રસ્ટી", virdi, null, "trustee", []],
-  ["kishor", "કિશોર ગોહિલ", "bhai", "03", "trustee", "ખજાનચી", virdi, null, "treasurer", []],
-  ["bharat", "ભરત ડાભી", "bhai", "04", "staff", "મેનેજર", virdi, "admin", "manager", []],
-  ["hitesh", "ડૉ. હિતેશ ભટ્ટ", "bhai", "05", "doctor", "પશુ ડૉક્ટર", virdi, "bharat", "doctor", []],
-  ["jayesh", "જયેશ વાઘેલા", "bhai", "06", "volunteer", null, virdi, "admin", "team_lead", [0]],
-  ["rekha", "રેખા સોલંકી", "ben", "07", "volunteer", null, virdi, "admin", "team_lead", [1]],
-  ["vipul", "વિપુલ ચૌહાણ", "bhai", "08", "volunteer", null, nandi, "admin", "team_lead", [2]],
-  ["sanjay", "સંજય પરમાર", "bhai", "09", "volunteer", null, virdi, "jayesh", "volunteer", [0, 1]],
-  ["kajal", "કાજલ મકવાણા", "ben", "10", "volunteer", null, virdi, "rekha", null, [1]],
-  ["dinesh", "દિનેશ રાઠોડ", "bhai", "11", "volunteer", null, nandi, "jayesh", null, [0, 2]],
-  ["manisha", "મનીષા કાકડિયા", "ben", "12", "volunteer", null, virdi, "rekha", null, [1, 2]],
-  ["nayna", "નયના ત્રિવેદી", "ben", "15", "volunteer", null, virdi, "jayesh", null, [0]],
-  ["raju", "રાજુ ભરવાડ", "bhai", "13", "staff", "ગોવાળ", virdi, "bharat", null, []],
-  ["lalji", "લાલજી ભરવાડ", "bhai", null, "staff", "ગોવાળ", nandi, "bharat", null, []],
-  ["pravin", "પ્રવીણ ઝાલા", "bhai", "14", "volunteer", null, virdi, null, null, []],
-];
-const HIDDEN = ["kajal"];
-const LEFT = ["pravin"];
-const LEADS = ["jayesh", "rekha", "vipul"];
+if ((await api("GET", "/people")).length > 1) {
+  console.log("Members are already here.");
+} else {
+  await seedMembers();
+}
+if ((await api("GET", "/cattle/entries?limit=1")).length) {
+  console.log("Cattle count is already here.");
+} else {
+  await seedCattle();
+}
 
-const ids = { admin: me.personId };
-const members = teams.map(() => []);
-for (const [key, name, honorific, tail, kind, designation, placeId, boss, loginRole, mandals] of PEOPLE) {
-  const phone = tail ? `90000000${tail}` : null;
-  const { id } = await api("POST", "/people", {
-    name,
-    honorific,
-    phone,
-    hidePhone: HIDDEN.includes(key),
-    kind,
-    designation,
-    placeId,
-    reportsTo: boss ? ids[boss] : null,
-  });
-  ids[key] = id;
-  for (const m of mandals) members[m]?.push(id);
+async function seedMembers() {
+  const [roles, teams] = await Promise.all([api("GET", "/roles"), api("GET", "/teams")]);
+  const role = (key) => roles.find((r) => r.key === key).id;
+  const me = await api("GET", "/auth/me");
+  await api("PATCH", `/people/${me.personId}`, { kind: "trustee", designation: "પ્રમુખ", placeId: virdi });
 
-  if (loginRole) {
-    await api("POST", `/people/${id}/login`, { pin: FIRST_PIN, roleIds: [role(loginRole)] });
-    // Do what the person would do on first login, so the demo PIN works straight away.
-    const asPerson = client();
-    await asPerson("POST", "/auth/login", { phone, pin: FIRST_PIN });
-    await asPerson("POST", "/auth/change-pin", { currentPin: FIRST_PIN, newPin: DEMO_PIN });
-    await asPerson("POST", "/auth/logout");
+  // key, name, honorific, phone (last two digits), kind, designation, place, boss, login role, mandals
+  const PEOPLE = [
+    ["gita", "ગીતા જાની", "ben", "02", "trustee", "ટ્રસ્ટી", virdi, null, "trustee", []],
+    ["kishor", "કિશોર ગોહિલ", "bhai", "03", "trustee", "ખજાનચી", virdi, null, "treasurer", []],
+    ["bharat", "ભરત ડાભી", "bhai", "04", "staff", "મેનેજર", virdi, "admin", "manager", []],
+    ["hitesh", "ડૉ. હિતેશ ભટ્ટ", "bhai", "05", "doctor", "પશુ ડૉક્ટર", virdi, "bharat", "doctor", []],
+    ["jayesh", "જયેશ વાઘેલા", "bhai", "06", "volunteer", null, virdi, "admin", "team_lead", [0]],
+    ["rekha", "રેખા સોલંકી", "ben", "07", "volunteer", null, virdi, "admin", "team_lead", [1]],
+    ["vipul", "વિપુલ ચૌહાણ", "bhai", "08", "volunteer", null, nandi, "admin", "team_lead", [2]],
+    ["sanjay", "સંજય પરમાર", "bhai", "09", "volunteer", null, virdi, "jayesh", "volunteer", [0, 1]],
+    ["kajal", "કાજલ મકવાણા", "ben", "10", "volunteer", null, virdi, "rekha", null, [1]],
+    ["dinesh", "દિનેશ રાઠોડ", "bhai", "11", "volunteer", null, nandi, "jayesh", null, [0, 2]],
+    ["manisha", "મનીષા કાકડિયા", "ben", "12", "volunteer", null, virdi, "rekha", null, [1, 2]],
+    ["nayna", "નયના ત્રિવેદી", "ben", "15", "volunteer", null, virdi, "jayesh", null, [0]],
+    ["raju", "રાજુ ભરવાડ", "bhai", "13", "staff", "ગોવાળ", virdi, "bharat", null, []],
+    ["lalji", "લાલજી ભરવાડ", "bhai", null, "staff", "ગોવાળ", nandi, "bharat", null, []],
+    ["pravin", "પ્રવીણ ઝાલા", "bhai", "14", "volunteer", null, virdi, null, null, []],
+  ];
+  const HIDDEN = ["kajal"];
+  const LEFT = ["pravin"];
+  const LEADS = ["jayesh", "rekha", "vipul"];
+
+  const ids = { admin: me.personId };
+  const members = teams.map(() => []);
+  for (const [key, name, honorific, tail, kind, designation, placeId, boss, loginRole, mandals] of PEOPLE) {
+    const phone = tail ? `90000000${tail}` : null;
+    const { id } = await api("POST", "/people", {
+      name,
+      honorific,
+      phone,
+      hidePhone: HIDDEN.includes(key),
+      kind,
+      designation,
+      placeId,
+      reportsTo: boss ? ids[boss] : null,
+    });
+    ids[key] = id;
+    for (const m of mandals) members[m]?.push(id);
+
+    if (loginRole) {
+      await api("POST", `/people/${id}/login`, { pin: FIRST_PIN, roleIds: [role(loginRole)] });
+      // Do what the person would do on first login, so the demo PIN works straight away.
+      const asPerson = client();
+      await asPerson("POST", "/auth/login", { phone, pin: FIRST_PIN });
+      await asPerson("POST", "/auth/change-pin", { currentPin: FIRST_PIN, newPin: DEMO_PIN });
+      await asPerson("POST", "/auth/logout");
+    }
+    console.log(`  + ${name}`);
   }
-  console.log(`  + ${name}`);
+
+  for (const [i, team] of teams.entries()) {
+    if (!LEADS[i]) continue;
+    await api("PATCH", `/teams/${team.id}`, { leadPersonId: ids[LEADS[i]] });
+    await api("PUT", `/teams/${team.id}/members`, { personIds: members[i] });
+  }
+  for (const key of LEFT) await api("PATCH", `/people/${ids[key]}`, { isActive: false });
 }
 
-for (const [i, team] of teams.entries()) {
-  if (!LEADS[i]) continue;
-  await api("PATCH", `/teams/${team.id}`, { leadPersonId: ids[LEADS[i]] });
-  await api("PUT", `/teams/${team.id}/members`, { personIds: members[i] });
+/** About six weeks of a cattle register: an opening count, then daily life. */
+async function seedCattle() {
+  const day = (ago) => new Date(Date.now() + 5.5 * 3600_000 - ago * 86400_000).toISOString().slice(0, 10);
+  const login = async (phone) => {
+    const as = client();
+    await as("POST", "/auth/login", { phone, pin: DEMO_PIN });
+    return as;
+  };
+  const manager = await login("9000000004");
+  const doctor = await login("9000000005");
+  const entry = (as, ago, placeId, type, direction, count, reason, note = null) =>
+    as("POST", "/cattle/entries", {
+      date: day(ago),
+      placeId,
+      typeId: `cattle_type:${type}`,
+      direction,
+      count,
+      reasonId: `cattle_${direction}:${reason}`,
+      note,
+    });
+  const move = (ago, from, to, type, count, note = null) =>
+    manager("POST", "/cattle/moves", {
+      date: day(ago),
+      fromPlaceId: from,
+      toPlaceId: to,
+      typeId: `cattle_type:${type}`,
+      count,
+      note,
+    });
+
+  const opening = [
+    [virdi, "cow", 182],
+    [virdi, "calf", 46],
+    [virdi, "bull", 9],
+    [virdi, "bullock", 14],
+    [virdi, "buffalo", 12],
+    [virdi, "buffalo_calf", 5],
+    [nandi, "bull", 38],
+    [nandi, "bullock", 22],
+    [nandi, "calf", 6],
+  ];
+  for (const [place, type, count] of opening) await entry(manager, 45, place, type, "in", count, "opening");
+
+  await entry(doctor, 40, virdi, "calf", "in", 1, "birth");
+  await entry(manager, 36, virdi, "cow", "in", 3, "brought", "હાઈવે પરથી બચાવેલી");
+  await entry(doctor, 33, virdi, "cow", "out", 1, "death", "ઘરડી, બીમાર હતી");
+  await move(30, virdi, nandi, "bull", 4);
+  await entry(doctor, 27, virdi, "calf", "in", 2, "birth");
+  await entry(manager, 22, virdi, "cow", "in", 2, "donated", "ગામના દાતા તરફથી");
+  await entry(doctor, 19, virdi, "calf", "out", 1, "death");
+  await entry(manager, 15, nandi, "bull", "in", 2, "brought");
+  await entry(doctor, 12, virdi, "calf", "in", 1, "birth");
+  await entry(doctor, 12, virdi, "buffalo_calf", "in", 1, "birth");
+  await entry(manager, 9, nandi, "bullock", "out", 2, "given", "ખેડૂતને ખેતી માટે");
+  await move(6, virdi, nandi, "calf", 3, "મોટા થયેલા વાછરડા");
+  await entry(manager, 3, virdi, "cow", "in", 4, "brought");
+  await entry(doctor, 2, nandi, "bullock", "out", 1, "death");
+  await entry(doctor, 1, virdi, "calf", "in", 1, "birth");
+
+  // A slip of the finger, cancelled and entered again the right way.
+  const { id } = await entry(manager, 0, virdi, "cow", "in", 10, "brought");
+  await manager("POST", `/cattle/entries/${id}/cancel`, { reason: "ભૂલથી 10 લખાયું, 1 જ ગાય આવી હતી" });
+  await entry(manager, 0, virdi, "cow", "in", 1, "brought");
+  await entry(doctor, 0, virdi, "calf", "in", 1, "birth");
+  console.log("  + cattle count: opening numbers and six weeks of entries");
 }
-for (const key of LEFT) await api("PATCH", `/people/${ids[key]}`, { isActive: false });
 
 console.log(`
 Demo data is ready. Open ${BASE} and log in with PIN ${DEMO_PIN}:

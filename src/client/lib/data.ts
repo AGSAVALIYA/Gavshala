@@ -1,7 +1,21 @@
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { can, type Permission } from "../../shared/permissions";
-import type { Honorific, Me, Named, Person, Place, Role, Team } from "../../shared/types";
+import { addDays, todayIST } from "../../shared/dates";
+import type {
+  CattleEntry,
+  CattleSummary,
+  Honorific,
+  ListItem,
+  ListName,
+  Me,
+  Named,
+  Person,
+  Place,
+  Role,
+  Settings,
+  Team,
+} from "../../shared/types";
 import { api, ApiError } from "./api";
 
 export function useMe() {
@@ -34,6 +48,43 @@ export const usePlaces = () =>
 export const useRoles = () =>
   useQuery({ queryKey: ["roles"], queryFn: () => api.get<Role[]>("/roles") });
 
+export const useLists = () =>
+  useQuery({ queryKey: ["lists"], queryFn: () => api.get<ListItem[]>("/lists"), staleTime: 60_000 });
+/** The items of one list that can be chosen today. */
+export function useItems(list: ListName): ListItem[] {
+  const { data } = useLists();
+  return (data ?? []).filter((i) => i.list === list && i.isActive);
+}
+export const useSettings = () =>
+  useQuery({ queryKey: ["settings"], queryFn: () => api.get<Settings>("/settings") });
+
+export const useCattleSummary = () =>
+  useQuery({ queryKey: ["cattle", "summary"], queryFn: () => api.get<CattleSummary>("/cattle/summary") });
+export const useCattleEntries = (limit: number) =>
+  useQuery({
+    queryKey: ["cattle", "entries", limit],
+    queryFn: () => api.get<CattleEntry[]>(`/cattle/entries?limit=${limit}`),
+  });
+
+/** Writes a stored day ("2026-12-11") the way people say it. */
+export function useDayText() {
+  const { t, i18n } = useTranslation();
+  const format = new Intl.DateTimeFormat(i18n.language === "en" ? "en-IN" : "gu-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+  return (day: string, plain = false): string => {
+    if (!plain) {
+      const today = todayIST();
+      if (day === today) return t("common.today");
+      if (day === addDays(today, -1)) return t("common.yesterday");
+    }
+    return format.format(new Date(`${day}T00:00:00Z`));
+  };
+}
+
 /** Picks the Gujarati or English name of a place, team or role. */
 export function useLabel() {
   const { i18n } = useTranslation();
@@ -59,9 +110,7 @@ export function useErrorText() {
     const key = `errors.${e.code}`;
     const extra = e.body as unknown as Record<string, unknown>;
     const minutes = extra.retryAfter ? Math.ceil(Number(extra.retryAfter) / 60) : undefined;
-    let text = i18n.exists(key)
-      ? t(key, { minutes })
-      : t("errors.server_error");
+    let text = i18n.exists(key) ? t(key, { ...extra, minutes }) : t("errors.server_error");
     if (e.code === "wrong_login" && typeof extra.triesLeft === "number") {
       text += ` ${t("errors.tries_left", { count: extra.triesLeft })}`;
     }

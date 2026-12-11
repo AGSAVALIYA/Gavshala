@@ -6,13 +6,24 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-route
 import { Button, Loading, Notice, ToastProvider } from "./components/ui";
 import { setLang } from "./i18n";
 import { useErrorText, useMe } from "./lib/data";
+import {
+  CattleAdd,
+  CattleEntries,
+  CattleEntryView,
+  CattleHome,
+  CattleMove,
+  CattleReport,
+} from "./pages/Cattle";
 import { ChangePin } from "./pages/ChangePin";
 import { Home } from "./pages/Home";
 import { Login } from "./pages/Login";
 import { MePage } from "./pages/Me";
 import { PeopleList, PersonForm, PersonView } from "./pages/People";
 import {
+  AidSettings,
   HistoryList,
+  ListItemForm,
+  ListsPage,
   PlaceForm,
   PlaceList,
   RoleForm,
@@ -81,7 +92,18 @@ function App() {
       <Route path="/teams/new" element={<TeamForm />} />
       <Route path="/teams/:id" element={<TeamView />} />
       <Route path="/teams/:id/edit" element={<TeamForm />} />
+      <Route path="/cattle" element={<CattleHome />} />
+      <Route path="/cattle/in" element={<CattleAdd key="in" direction="in" />} />
+      <Route path="/cattle/out" element={<CattleAdd key="out" direction="out" />} />
+      <Route path="/cattle/move" element={<CattleMove />} />
+      <Route path="/cattle/entries" element={<CattleEntries />} />
+      <Route path="/cattle/entries/:id" element={<CattleEntryView />} />
+      <Route path="/cattle/report" element={<CattleReport />} />
       <Route path="/settings" element={<SettingsMenu />} />
+      <Route path="/settings/lists" element={<ListsPage />} />
+      <Route path="/settings/lists/new" element={<ListItemForm />} />
+      <Route path="/settings/lists/:id" element={<ListItemForm />} />
+      <Route path="/settings/aid" element={<AidSettings />} />
       <Route path="/settings/places" element={<PlaceList />} />
       <Route path="/settings/places/new" element={<PlaceForm />} />
       <Route path="/settings/places/:id" element={<PlaceForm />} />

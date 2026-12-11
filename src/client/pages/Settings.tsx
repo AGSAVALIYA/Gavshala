@@ -1,11 +1,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, History, MapPin, Plus, ShieldCheck } from "lucide-react";
+import { ArrowRight, HandCoins, History, ListPlus, MapPin, Plus, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { ALL, PERMISSIONS } from "../../shared/permissions";
 import { formatPhone } from "../../shared/phone";
-import type { AuditEntry, Named, Place, Role } from "../../shared/types";
+import { LISTS } from "../../shared/schemas";
+import type { AuditEntry, ListItem, ListName, Named, Place, Role } from "../../shared/types";
 import { Shell } from "../components/Shell";
 import {
   Button,
@@ -24,9 +25,11 @@ import {
   useCan,
   useErrorText,
   useLabel,
+  useLists,
   usePeople,
   usePlaces,
   useRoles,
+  useSettings,
   useTeams,
 } from "../lib/data";
 
@@ -39,6 +42,8 @@ export function SettingsMenu() {
   const items = [
     { on: useCan("places.manage"), to: "/settings/places", icon: <MapPin className="size-6" aria-hidden />, key: "places" },
     { on: useCan("roles.manage"), to: "/settings/roles", icon: <ShieldCheck className="size-6" aria-hidden />, key: "roles" },
+    { on: useCan("lists.manage"), to: "/settings/lists", icon: <ListPlus className="size-6" aria-hidden />, key: "lists" },
+    { on: useCan("lists.manage"), to: "/settings/aid", icon: <HandCoins className="size-6" aria-hidden />, key: "aid" },
     { on: useCan("audit.view"), to: "/history", icon: <History className="size-6" aria-hidden />, key: "history" },
   ];
   return (
@@ -270,6 +275,178 @@ function RoleFormInner({ existing }: { existing?: Role }) {
   );
 }
 
+// ---- Lists an admin can extend: cattle types and reasons
+
+export function ListsPage() {
+  const { t } = useTranslation();
+  const lists = useLists();
+  const label = useLabel();
+  return (
+    <Shell title={t("settings.lists")} back="/settings">
+      {lists.isLoading ? (
+        <Loading />
+      ) : (
+        LISTS.map((list) => (
+          <section key={list} className="mb-6">
+            <h2 className="mb-2 text-xl font-bold">{t(`lists.${list}`)}</h2>
+            <ul className="space-y-2">
+              {(lists.data ?? [])
+                .filter((i) => i.list === list)
+                .map((i) => (
+                  <li key={i.id}>
+                    <RowLink
+                      to={`/settings/lists/${encodeURIComponent(i.id)}`}
+                      dim={!i.isActive}
+                      title={label(i)}
+                      sub={
+                        [!i.isActive && t("common.inactive"), i.aid && t("lists.aidShort")].filter(Boolean).join(", ") ||
+                        undefined
+                      }
+                    />
+                  </li>
+                ))}
+            </ul>
+            <Link
+              to={`/settings/lists/new?list=${list}`}
+              className="pressable mt-2 flex min-h-14 items-center justify-center gap-2 rounded-2xl border-x border-t border-line bg-card px-5 text-lg font-semibold"
+            >
+              <Plus className="size-6" aria-hidden />
+              {t("lists.add")}
+            </Link>
+          </section>
+        ))
+      )}
+    </Shell>
+  );
+}
+
+export function ListItemForm() {
+  const { id } = useParams();
+  const [params] = useSearchParams();
+  const { t } = useTranslation();
+  const lists = useLists();
+  const existing = id ? lists.data?.find((x) => x.id === id) : undefined;
+  const list = existing?.list ?? LISTS.find((l) => l === params.get("list"));
+  if (id && lists.isLoading) return <Shell title={t("lists.editTitle")} back="/settings/lists"><Loading /></Shell>;
+  if (!list || (id && !existing)) return <Shell title={t("lists.editTitle")} back="/settings/lists"><Empty>{t("errors.not_found")}</Empty></Shell>;
+  return <ListItemFormInner key={id ?? "new"} list={list} existing={existing} />;
+}
+
+function ListItemFormInner({ list, existing }: { list: ListName; existing?: ListItem }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const errorText = useErrorText();
+  const [nameGu, setNameGu] = useState(existing?.nameGu ?? "");
+  const [nameEn, setNameEn] = useState(existing?.nameEn ?? "");
+  const [aid, setAid] = useState(existing?.aid ?? true);
+  const [isActive, setIsActive] = useState(existing?.isActive ?? true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  return (
+    <Shell title={t(`lists.${list}`)} back="/settings/lists">
+      <form
+        className="space-y-5"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setBusy(true);
+          setError(null);
+          try {
+            const data = { nameGu, nameEn, isActive, ...(list === "cattle_type" ? { aid } : {}) };
+            if (existing) await api.patch(`/lists/${encodeURIComponent(existing.id)}`, data);
+            else await api.post("/lists", { list, ...data });
+            await qc.invalidateQueries({ queryKey: ["lists"] });
+            toast(t("common.saved"));
+            navigate("/settings/lists", { replace: true });
+          } catch (err) {
+            setError(errorText(err));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <Field label={t("common.nameGu")}>
+          <TextInput value={nameGu} onChange={(e) => setNameGu(e.target.value)} required />
+        </Field>
+        <Field label={t("common.nameEn")}>
+          <TextInput value={nameEn} onChange={(e) => setNameEn(e.target.value)} required />
+        </Field>
+        {list === "cattle_type" && <Check checked={aid} onChange={setAid} label={t("lists.aid")} />}
+        {existing &&
+          (existing.key ? (
+            <Notice tone="info">{t("lists.builtIn")}</Notice>
+          ) : (
+            <Check checked={isActive} onChange={setIsActive} label={t("common.active")} />
+          ))}
+        {error && <Notice>{error}</Notice>}
+        <Button type="submit" variant="ok" disabled={busy}>
+          {t("common.save")}
+        </Button>
+      </form>
+    </Shell>
+  );
+}
+
+// ---- Government aid: the daily rate and the cap
+
+export function AidSettings() {
+  const { t } = useTranslation();
+  const settings = useSettings();
+  if (!settings.data) return <Shell title={t("settings.aid")} back="/settings"><Loading /></Shell>;
+  return <AidForm rupees={settings.data.aidRatePaise / 100} max={settings.data.aidMaxAnimals} />;
+}
+
+function AidForm({ rupees, max }: { rupees: number; max: number }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const errorText = useErrorText();
+  const [rate, setRate] = useState(String(rupees));
+  const [most, setMost] = useState(String(max));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  return (
+    <Shell title={t("settings.aid")} back="/settings">
+      <form
+        className="space-y-5"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setBusy(true);
+          setError(null);
+          try {
+            await api.put("/settings", {
+              aidRatePaise: Math.round(Number(rate) * 100),
+              aidMaxAnimals: Math.round(Number(most)),
+            });
+            await qc.invalidateQueries({ queryKey: ["settings"] });
+            toast(t("common.saved"));
+            navigate("/settings", { replace: true });
+          } catch (err) {
+            setError(errorText(err));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <Field label={t("aid.rate")}>
+          <TextInput inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} required />
+        </Field>
+        <Field label={t("aid.max")} help={t("aid.maxHelp")}>
+          <TextInput inputMode="numeric" value={most} onChange={(e) => setMost(e.target.value)} required />
+        </Field>
+        {error && <Notice>{error}</Notice>}
+        <Button type="submit" variant="ok" disabled={busy}>
+          {t("common.save")}
+        </Button>
+      </form>
+    </Shell>
+  );
+}
+
 // ---- History: who changed what, and when
 
 const PAGE = 50;
@@ -292,6 +469,7 @@ export function HistoryList() {
   const places = usePlaces();
   const teams = useTeams();
   const roles = useRoles();
+  const lists = useLists();
   const label = useLabel();
   const when = new Intl.DateTimeFormat(i18n.language === "en" ? "en-IN" : "gu-IN", {
     dateStyle: "medium",
@@ -313,13 +491,14 @@ export function HistoryList() {
       ? person(e.entityId)
       : e.entity === "user"
         ? person(e.aboutPersonId)
-        : named({ team: teams.data, place: places.data, role: roles.data }[e.entity], e.entityId);
+        : named({ team: teams.data, place: places.data, role: roles.data, list_item: lists.data }[e.entity], e.entityId);
 
   /** A stored value, in words a person would use. */
   const show = (key: string, v: unknown): string => {
     if (v === null || v === undefined || v === "") return "—";
     if (typeof v === "boolean") return t(v ? "common.yes" : "common.no");
     if (key === "placeId") return named(places.data, v) ?? "?";
+    if (key === "aidRatePaise") return `₹${Number(v) / 100}`;
     if (key === "reportsTo" || key === "leadPersonId" || key === "personId") return person(v) ?? "?";
     if (key === "kind") return t(`kinds.${v}`);
     if (key === "honorific") return t(`honorific.${v}`);
