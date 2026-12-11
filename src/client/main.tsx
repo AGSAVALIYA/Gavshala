@@ -18,6 +18,7 @@ import { ChangePin } from "./pages/ChangePin";
 import { DutyForm, DutyList, OrgChart } from "./pages/Duties";
 import { EventAccountPage, EventForm, EventList, EventView, PledgeForm, PledgeList } from "./pages/Events";
 import { AccountForm, AccountView, DepositForm, DepositView, MoneyHome } from "./pages/Money";
+import { StatementImport, TxnList } from "./pages/Statement";
 import { PayGiveForm, PayHome, PaySetForm, PersonPay } from "./pages/Pay";
 import { ThingForm, ThingList } from "./pages/Things";
 import {
@@ -127,6 +128,8 @@ function App() {
       <Route path="/money/accounts/new" element={<AccountForm />} />
       <Route path="/money/accounts/:id" element={<AccountView />} />
       <Route path="/money/accounts/:id/edit" element={<AccountForm />} />
+      <Route path="/money/accounts/:id/txns" element={<TxnList />} />
+      <Route path="/money/accounts/:id/import" element={<StatementImport />} />
       <Route path="/money/fd/new" element={<DepositForm />} />
       <Route path="/money/fd/:id" element={<DepositView />} />
       <Route path="/money/fd/:id/edit" element={<DepositForm />} />

@@ -414,6 +414,27 @@ export const assetSchema = assetFields.extend({
 });
 export const assetPatchSchema = assetFields.partial();
 
+// ---- Bank statement upload
+
+const statementRow = z.object({
+  date: day,
+  description: z.string().max(200),
+  refNo: z.string().max(60).nullable(),
+  debitPaise: z.number().int().min(0).max(100_00_00_00_000),
+  creditPaise: z.number().int().min(0).max(100_00_00_00_000),
+  balancePaise: balance.nullable(),
+  /** Its number among rows that look exactly alike in the same file: 1, 2, 3… */
+  twin: z.number().int().min(1).max(10_000),
+});
+export const statementImportSchema = z.object({
+  fileName: z.string().trim().max(120).nullable().default(null),
+  /** Oldest first. A long statement is sent in several parts with the same importId. */
+  rows: z.array(statementRow).min(1).max(500),
+  importId: z.string().nullable().default(null),
+  /** Only count what is new; store nothing. */
+  dryRun: z.boolean().default(false),
+});
+
 // ---- Staff pay
 
 const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "invalid_date");

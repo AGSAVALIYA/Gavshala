@@ -1,6 +1,6 @@
-import { and, asc, eq, isNull, or } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
-import { todayIST } from "../../shared/dates";
+import { monthRange, todayIST } from "../../shared/dates";
 import { can } from "../../shared/permissions";
 import {
   accountPatchSchema,
@@ -11,11 +11,14 @@ import {
   depositCloseSchema,
   depositPatchSchema,
   depositSchema,
+  statementImportSchema,
 } from "../../shared/schemas";
-import type { Asset, BankAccount, FixedDeposit } from "../../shared/types";
+import { rowKey } from "../../shared/statement";
+import type { Asset, BankAccount, BankImport, BankTxn, FixedDeposit, ImportResult } from "../../shared/types";
 import { requirePermission } from "../auth/middleware";
 import { audit, changed } from "../db/audit";
-import { assets, attachments, bankAccounts, fixedDeposits, masterItems, people, places, teams } from "../db/schema";
+import { chunks } from "../db/chunks";
+import { assets, attachments, bankAccounts, bankImports, bankTxns, fixedDeposits, masterItems, people, places, teams } from "../db/schema";
 import type { AppEnv, Auth, DB } from "../env";
 import { ApiError, forbidden, notFound } from "../errors";
 import { body } from "../validate";
@@ -192,6 +195,133 @@ export const financeRoutes = new Hono<AppEnv>()
       audit(c, { action: "archive", entity: "deposit", entityId: row.id, before: { status: "active" }, after: { status: "closed", ...input } }),
     ]);
     return c.json({ ok: true });
+  })
+
+  // ---- Bank statement lines
+
+  .get("/finance/accounts/:id/txns", requirePermission("finance.view"), async (c) => {
+    const db = c.get("db");
+    const accountId = c.req.param("id");
+    const month = c.req.query("month") ?? "";
+    if (!/^\d{4}-\d{2}$/.test(month)) throw new ApiError(400, "invalid_date");
+    const { from, to } = monthRange(month);
+    const [rows, imports, [span]] = await Promise.all([
+      db
+        .select()
+        .from(bankTxns)
+        .where(and(eq(bankTxns.accountId, accountId), gte(bankTxns.date, from), lte(bankTxns.date, to)))
+        .orderBy(desc(bankTxns.date), desc(bankTxns.lineNo)),
+      db.select().from(bankImports).where(eq(bankImports.accountId, accountId)).orderBy(desc(bankImports.createdAt)).limit(5),
+      db
+        .select({ first: sql<string | null>`min(${bankTxns.date})`, last: sql<string | null>`max(${bankTxns.date})`, count: sql<number>`count(*)` })
+        .from(bankTxns)
+        .where(eq(bankTxns.accountId, accountId)),
+    ]);
+    const txns: BankTxn[] = rows.map((r) => ({
+      id: r.id,
+      date: r.date,
+      description: r.description,
+      refNo: r.refNo,
+      debitPaise: r.debitPaise,
+      creditPaise: r.creditPaise,
+      balancePaise: r.balancePaise,
+    }));
+    const uploads: BankImport[] = imports.map((i) => ({
+      id: i.id,
+      fileName: i.fileName,
+      fromDate: i.fromDate,
+      toDate: i.toDate,
+      rowCount: i.rowCount,
+      addedCount: i.addedCount,
+      at: i.createdAt,
+    }));
+    return c.json({ txns, uploads, first: span?.first ?? null, last: span?.last ?? null, count: span?.count ?? 0 });
+  })
+
+  // Takes the rows the phone read from a statement file. Rows already stored
+  // for this account are skipped, so uploading the same or an overlapping
+  // statement again adds nothing twice.
+  .post("/finance/accounts/:id/import", requirePermission("finance.manage"), body(statementImportSchema), async (c) => {
+    const db = c.get("db");
+    const [account] = await db.select().from(bankAccounts).where(eq(bankAccounts.id, c.req.param("id")));
+    if (!account) throw notFound();
+    const input = c.req.valid("json");
+    const today = todayIST();
+    const rows = input.rows.filter((r) => (r.debitPaise === 0) !== (r.creditPaise === 0));
+    if (rows.length !== input.rows.length || rows.some((r) => r.date > today)) throw new ApiError(400, "invalid_input");
+    const last = rows[rows.length - 1];
+    if (!last) throw new ApiError(400, "invalid_input");
+    const from = rows.reduce((d, r) => (r.date < d ? r.date : d), last.date);
+    const to = rows.reduce((d, r) => (r.date > d ? r.date : d), last.date);
+
+    const known = new Set(
+      (
+        await db
+          .select({ fingerprint: bankTxns.fingerprint })
+          .from(bankTxns)
+          .where(and(eq(bankTxns.accountId, account.id), gte(bankTxns.date, from), lte(bankTxns.date, to)))
+      ).map((r) => r.fingerprint),
+    );
+    const marked = rows.map((r, i) => ({ ...r, lineNo: i, fingerprint: `${rowKey(r)}#${r.twin}` }));
+    // A row repeated inside one request would break the unique index; keep the first.
+    const fresh = marked.filter((r, i) => !known.has(r.fingerprint) && marked.findIndex((x) => x.fingerprint === r.fingerprint) === i);
+    const result: ImportResult = { importId: input.importId, added: fresh.length, duplicates: rows.length - fresh.length };
+    if (input.dryRun) return c.json(result);
+
+    const now = Date.now();
+    let importId = input.importId;
+    let earlier: typeof bankImports.$inferSelect | undefined;
+    if (importId) {
+      [earlier] = await db.select().from(bankImports).where(and(eq(bankImports.id, importId), eq(bankImports.accountId, account.id)));
+      if (!earlier) throw notFound();
+    } else importId = crypto.randomUUID();
+    const lineBase = earlier?.rowCount ?? 0;
+    const txnRows = fresh.map(({ twin: _twin, ...r }) => ({
+      id: crypto.randomUUID(),
+      accountId: account.id,
+      importId: importId!,
+      ...r,
+      lineNo: lineBase + r.lineNo,
+    }));
+    // The statement's own closing balance is newer than a typed one from an earlier day.
+    const newBalance =
+      last.balancePaise !== null && last.date >= (account.balanceOn ?? "") ? { balancePaise: last.balancePaise, balanceOn: last.date } : null;
+
+    await db.batch([
+      earlier
+        ? db
+            .update(bankImports)
+            .set({
+              fromDate: from < earlier.fromDate ? from : earlier.fromDate,
+              toDate: to > earlier.toDate ? to : earlier.toDate,
+              rowCount: earlier.rowCount + rows.length,
+              addedCount: earlier.addedCount + fresh.length,
+              updatedAt: now,
+            })
+            .where(eq(bankImports.id, importId))
+        : db.insert(bankImports).values({
+            id: importId,
+            accountId: account.id,
+            fileName: input.fileName,
+            fromDate: from,
+            toDate: to,
+            rowCount: rows.length,
+            addedCount: fresh.length,
+            createdAt: now,
+            updatedAt: now,
+            createdBy: c.get("auth").userId,
+          }),
+      ...chunks(txnRows, 11).map((part) => db.insert(bankTxns).values(part)),
+      ...(newBalance ? [db.update(bankAccounts).set({ ...newBalance, updatedAt: now }).where(eq(bankAccounts.id, account.id))] : []),
+      audit(c, {
+        action: "import",
+        entity: "bank_account",
+        entityId: account.id,
+        before: newBalance ? { balancePaise: account.balancePaise, balanceOn: account.balanceOn } : null,
+        after: { fileName: input.fileName, rows: rows.length, added: fresh.length, ...newBalance },
+      }),
+    ]);
+    return c.json({ ...result, importId }, 201);
   })
 
   // ---- Things owned. Every member can see the list.

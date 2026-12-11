@@ -5,6 +5,8 @@ import { addDays, todayIST } from "../../shared/dates";
 import type {
   Asset,
   BankAccount,
+  BankImport,
+  BankTxn,
   CattleEntry,
   CashRow,
   CattleSummary,
@@ -120,6 +122,14 @@ export const useFinance = (enabled = true) =>
     queryKey: ["finance"],
     queryFn: () => api.get<{ accounts: BankAccount[]; deposits: FixedDeposit[] }>("/finance"),
     enabled,
+  });
+export const useTxns = (accountId: string, month: string) =>
+  useQuery({
+    queryKey: ["finance", "txns", accountId, month],
+    queryFn: () =>
+      api.get<{ txns: BankTxn[]; uploads: BankImport[]; first: string | null; last: string | null; count: number }>(
+        `/finance/accounts/${accountId}/txns?month=${month}`,
+      ),
   });
 export const useSalary = () =>
   useQuery({

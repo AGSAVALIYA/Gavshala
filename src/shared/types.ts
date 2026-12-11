@@ -338,6 +338,33 @@ export interface Asset {
   isActive: boolean;
 }
 
+export interface BankTxn {
+  id: string;
+  date: string;
+  description: string;
+  refNo: string | null;
+  debitPaise: number;
+  creditPaise: number;
+  balancePaise: number | null;
+}
+
+/** One upload of a statement file. */
+export interface BankImport {
+  id: string;
+  fileName: string | null;
+  fromDate: string;
+  toDate: string;
+  rowCount: number;
+  addedCount: number;
+  at: number;
+}
+
+export interface ImportResult {
+  importId: string | null;
+  added: number;
+  duplicates: number;
+}
+
 export interface StaffPay {
   personId: string;
   monthlyPaise: number;

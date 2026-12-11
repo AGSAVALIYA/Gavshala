@@ -468,7 +468,7 @@ function AidForm({ rupees, max, trusteeAbove }: { rupees: number; max: number; t
 
 const PAGE = 50;
 const QUIET = ["login", "logout", "setup", "pin_changed"];
-const SHOW_FIELDS = ["update", "reject", "give"];
+const SHOW_FIELDS = ["update", "reject", "give", "import"];
 
 export function HistoryList() {
   const { t, i18n } = useTranslation();

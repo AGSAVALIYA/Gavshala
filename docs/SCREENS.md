@@ -99,11 +99,19 @@ Both open from the two buttons at the top of the members list.
 
 ## Bank accounts and FDs
 
-Only trustees and the treasurer see this tile. Balances are typed in from the passbook for now; reading a bank statement file comes later.
+Only trustees and the treasurer see this tile. A balance is typed in from the passbook, or comes from an uploaded bank statement.
 
 | Everything in banks: accounts, FDs, what matures soon | One account: writing today's balance | One FD, with days left |
 |---|---|---|
 | <img src="screenshots/52-money.png" width="250" alt="Everything in banks: accounts, FDs, what matures soon"> | <img src="screenshots/53-bank-account.png" width="250" alt="One account: writing today's balance"> | <img src="screenshots/54-fd.png" width="250" alt="One FD, with days left"> |
+
+## Bank statement upload
+
+The treasurer downloads the statement from the bank as CSV and chooses the file. The app shows what it found and how much of it is new before anything is saved; rows already stored are never added twice.
+
+| The check before adding: entries found, how many are new | An account's money in and out, month by month |
+|---|---|
+| <img src="screenshots/64-statement-upload.png" width="250" alt="The check before adding: entries found, how many are new"> | <img src="screenshots/63-statement.png" width="250" alt="An account's money in and out, month by month"> |
 
 ## Salaries (પગાર)
 

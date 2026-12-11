@@ -41,6 +41,10 @@ built so that a volunteer who rarely uses apps can still use it.
 - Bank accounts and FDs, for trustees and the treasurer only: each account with its balance and the day that
   balance was read from the passbook (an old balance is pointed out), each FD with its rate, maturity date and
   days left, a notice when an FD matures within 30 days, and closing an FD with what came back.
+- Bank statement upload: the treasurer chooses the CSV file downloaded from the bank. The app finds the
+  columns itself, shows how many entries are new, and never stores the same entry twice, even when the same
+  or an overlapping statement is uploaded again. The account balance then follows the statement. A made-up
+  file to try it with is in `scripts/demo-statement.csv`.
 - Salaries (પગાર): monthly pay for each paid worker, and each payment recorded as salary, advance or bonus
   with how and when it was given. The month shows who is paid in full and who is waiting. Trustees and the
   treasurer see all of it, only the treasurer can change it, and each worker sees only their own.
@@ -110,7 +114,7 @@ npm run db:reset:local
 | Command | What it does |
 |---|---|
 | `npm run dev` | Runs the app locally with a local database |
-| `npm run seed` | Adds demo members, logins, mandals, six weeks of cattle entries, 15 expenses, 11 responsibilities, six receipt books with about 140 slips, four programs and events (one big event with duties, money and announcements), three bank accounts, four FDs, salaries for four workers and 27 pieces of equipment to the local app |
+| `npm run seed` | Adds demo members, logins, mandals, six weeks of cattle entries, 15 expenses, 11 responsibilities, six receipt books with about 140 slips, four programs and events (one big event with duties, money and announcements), three bank accounts (one with six weeks of statement lines), four FDs, salaries for four workers and 27 pieces of equipment to the local app |
 | `npm test` | Runs the unit tests |
 | `npm run typecheck` | Checks the code for type errors |
 | `npm run build` | Builds the app for deployment |

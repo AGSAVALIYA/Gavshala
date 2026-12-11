@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { CalendarClock, History, Landmark, Pencil, PiggyBank, Plus } from "lucide-react";
+import { CalendarClock, History, Landmark, ListOrdered, Pencil, PiggyBank, Plus, Upload } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
@@ -322,6 +322,16 @@ export function AccountView() {
       </dl>
 
       <div className="mt-4 space-y-2">
+        <Link to={`/money/accounts/${account.id}/txns`} className={plainLink}>
+          <ListOrdered className="size-5" aria-hidden />
+          {t("money.seeStatement")}
+        </Link>
+        {canManage && account.isActive && (
+          <Link to={`/money/accounts/${account.id}/import`} className={plainLink}>
+            <Upload className="size-5" aria-hidden />
+            {t("money.upload")}
+          </Link>
+        )}
         {canManage && (
           <Link to={`/money/accounts/${account.id}/edit`} className={plainLink}>
             <Pencil className="size-5" aria-hidden />

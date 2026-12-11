@@ -481,6 +481,7 @@ async function seedMoney() {
     await api("POST", `/finance/accounts/${id}/balance`, { balancePaise: balance * 100, balanceOn: day(ago) });
     console.log(`  + ${name}`);
   }
+  await seedStatement(day);
   // bank, made-up FD number, rupees, interest %, started days ago, matures in days, rupees at maturity, note
   const DEPOSITS = [
     ["સ્ટેટ બેંક ઓફ ઇન્ડિયા", "40218800157", 500000, 7.1, 350, 15, 536470, "ગૌશાળાના કાયમી ફંડની"],
@@ -573,6 +574,55 @@ async function seedSalaries() {
       note: "દિવાળી બોનસ",
     });
   }
+}
+
+/** Six weeks of statement lines for the main account, ending at the balance typed in above. */
+async function seedStatement(day) {
+  const { accounts } = await api("GET", "/finance");
+  const main = accounts.find((a) => a.name === "મુખ્ય ખાતું");
+  // days ago, what the bank prints, reference, rupees out, rupees in
+  const LINES = [
+    [44, "BY TRANSFER-UPI/CR/630155201874/RAMNIKBHAI P/SBIN/DONATION", "UPI630155201874", 0, 5001],
+    [43, "CASH DEPOSIT-SELF-GARIYADHAR", null, 0, 20000],
+    [41, "TO TRANSFER-NEFT/SHREE KRISHNA GHASCHARA/GREEN FODDER", "NEFT4410078123", 64000, 0],
+    [40, "BY TRANSFER-UPI/CR/630498117302/KANTABEN S/BARB/TITHI", "UPI630498117302", 0, 1100],
+    [38, "CHEQUE DEPOSIT-MICR CLG-PATEL TRADERS", "CHQ 118204", 0, 25000],
+    [36, "TO TRANSFER-PGVCL BILL PAYMENT-04511002893", "BBPS77120945", 8460, 0],
+    [34, "BY TRANSFER-UPI/CR/631077542210/JAGDISH V/HDFC/GAUSEVA", "UPI631077542210", 0, 2100],
+    [34, "BY TRANSFER-UPI/CR/631077549981/JAGDISH V/HDFC/GAUSEVA", "UPI631077549981", 0, 2100],
+    [33, "TO TRANSFER-NEFT/BHARATBHAI DABHI/SALARY", "NEFT4418830017", 18000, 0],
+    [33, "TO TRANSFER-NEFT/DR HITESH BHATT/SALARY", "NEFT4418830018", 12000, 0],
+    [30, "CASH DEPOSIT-SELF-GARIYADHAR", null, 0, 12000],
+    [28, "TO TRANSFER-NEFT/UMIYA MEDICAL STORES/VET MEDICINE", "NEFT4425561190", 14350, 0],
+    [26, "BY TRANSFER-NEFT/CR/GUJ GAUSEVA AAYOG/SAHAY SEP", "NEFT4427003451", 0, 165600],
+    [24, "CASH WITHDRAWAL-SELF-CHQ 554120", "CHQ 554120", 40000, 0],
+    [22, "TO TRANSFER-NEFT/SHREE KRISHNA GHASCHARA/DRY FODDER", "NEFT4431198802", 96500, 0],
+    [20, "CASH DEPOSIT-SELF-GARIYADHAR", null, 0, 20000],
+    [19, "BY TRANSFER-UPI/CR/632240016675/MAHOTSAV DAAN/SBIN", "UPI632240016675", 0, 11000],
+    [19, "BY TRANSFER-UPI/CR/632240019921/HARESHBHAI K/ICIC/DONATION", "UPI632240019921", 0, 5100],
+    [16, "TO TRANSFER-NEFT/JAY AMBE MANDAP SERVICE/MAHOTSAV", "NEFT4436650072", 38000, 0],
+    [14, "INTEREST CREDIT", null, 0, 3412],
+    [12, "TO TRANSFER-NEFT/RAMDEV TRACTOR GARAGE/REPAIR", "NEFT4440027615", 7800, 0],
+    [9, "BY TRANSFER-UPI/CR/633415570093/DILIPBHAI M/SBIN/GHASCHARO", "UPI633415570093", 0, 2500],
+    [8, "TO TRANSFER-NEFT/BHARATBHAI DABHI/SALARY", "NEFT4444410920", 18000, 0],
+    [6, "CASH DEPOSIT-SELF-GARIYADHAR", null, 0, 6500],
+    [5, "SMS CHARGES Q3 INCL GST", null, 17.7, 0],
+    [3, "BY TRANSFER-UPI/CR/634102288417/VIRDI YUVAK MANDAL/BARB", "UPI634102288417", 0, 11111],
+    [2, "TO TRANSFER-NEFT/SHREE KRISHNA GHASCHARA/GREEN FODDER", "NEFT4449978134", 52000, 0],
+  ];
+  // Work back from the closing balance so the last line matches what was typed in.
+  const paise = (rupees) => Math.round(rupees * 100);
+  let balance = main.balancePaise - LINES.reduce((s, [, , , out, into]) => s + paise(into) - paise(out), 0);
+  const seen = new Map();
+  const rows = LINES.map(([ago, description, refNo, out, into]) => {
+    balance += paise(into) - paise(out);
+    const row = { date: day(ago), description, refNo, debitPaise: paise(out), creditPaise: paise(into), balancePaise: balance };
+    const key = JSON.stringify(row);
+    seen.set(key, (seen.get(key) ?? 0) + 1);
+    return { ...row, twin: seen.get(key) };
+  });
+  const out = await api("POST", `/finance/accounts/${main.id}/import`, { fileName: "statement-demo.csv", rows });
+  console.log(`  + statement: ${out.added} lines`);
 }
 
 /** What the two places, the mandals and the trust own, with who keeps each thing. */

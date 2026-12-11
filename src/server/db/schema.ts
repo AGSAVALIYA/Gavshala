@@ -515,3 +515,39 @@ export const salaryPayments = sqliteTable(
   },
   (t) => [index("salary_payments_month_idx").on(t.month), index("salary_payments_person_idx").on(t.personId)],
 );
+
+/** One upload of a bank statement file: what it held and how much of it was new. */
+export const bankImports = sqliteTable("bank_imports", {
+  id: id(),
+  accountId: text("account_id").notNull().references(() => bankAccounts.id),
+  fileName: text("file_name"),
+  fromDate: text("from_date").notNull(),
+  toDate: text("to_date").notNull(),
+  rowCount: integer("row_count").notNull(),
+  addedCount: integer("added_count").notNull(),
+  ...stamps,
+});
+
+/**
+ * One line of a bank statement. `fingerprint` is what the line says plus its
+ * number among identical lines; it is unique per account, so the same
+ * transaction can never be stored twice.
+ */
+export const bankTxns = sqliteTable(
+  "bank_txns",
+  {
+    id: id(),
+    accountId: text("account_id").notNull().references(() => bankAccounts.id),
+    importId: text("import_id").notNull().references(() => bankImports.id),
+    date: text("date").notNull(),
+    /** Keeps the statement's own order within a day. */
+    lineNo: integer("line_no").notNull(),
+    description: text("description").notNull(),
+    refNo: text("ref_no"),
+    debitPaise: integer("debit_paise").notNull().default(0),
+    creditPaise: integer("credit_paise").notNull().default(0),
+    balancePaise: integer("balance_paise"),
+    fingerprint: text("fingerprint").notNull(),
+  },
+  (t) => [uniqueIndex("bank_txns_fingerprint_idx").on(t.accountId, t.fingerprint), index("bank_txns_date_idx").on(t.accountId, t.date)],
+);

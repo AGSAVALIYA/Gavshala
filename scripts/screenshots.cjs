@@ -172,6 +172,18 @@ const PIN = "246810";
   await page.locator("form input").nth(1).fill("150000");
   await shot("55-fd-add");
 
+  // Bank statement: what was uploaded, and the check before adding a new file
+  await go("/money");
+  await openRow("મુખ્ય ખાતું");
+  await page.getByRole("link", { name: /આવક-જાવક/ }).click();
+  await shot("63-statement");
+  await go("/money");
+  await openRow("ઘાસચારા ખાતું");
+  await page.getByRole("link", { name: /બેંક સ્ટેટમેન્ટ ચડાવો/ }).click();
+  await page.locator('input[type="file"]').setInputFiles(path.join(__dirname, "demo-statement.csv"));
+  await page.getByRole("button", { name: /નવી એન્ટ્રી ઉમેરો/ }).waitFor();
+  await shot("64-statement-upload");
+
   // Salaries: the month for everyone, one worker, recording a payment
   await go("/pay");
   await shot("59-pay");
