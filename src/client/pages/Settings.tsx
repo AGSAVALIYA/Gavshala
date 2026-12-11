@@ -494,6 +494,10 @@ export function HistoryList() {
   const dayText = useDayText();
   const lists = useLists();
   const label = useLabel();
+  const monthText = (month: string) =>
+    new Intl.DateTimeFormat(i18n.language === "en" ? "en-IN" : "gu-IN", { month: "long", year: "numeric", timeZone: "UTC" }).format(
+      new Date(`${month}-01T00:00:00Z`),
+    );
   const when = new Intl.DateTimeFormat(i18n.language === "en" ? "en-IN" : "gu-IN", {
     dateStyle: "medium",
     timeStyle: "short",
@@ -518,6 +522,10 @@ export function HistoryList() {
           ? (duties.data?.find((d) => d.id === e.entityId)?.name ?? null)
           : e.entity === "event"
             ? (events.data?.find((x) => x.id === e.entityId)?.name ?? null)
+          : e.entity === "staff_pay"
+            ? person(e.entityId)
+          : e.entity === "salary_payment"
+            ? person(e.after?.personId ?? e.before?.personId)
           : e.entity === "asset"
             ? (assets.data?.find((x) => x.id === e.entityId)?.name ?? null)
           : e.entity === "bank_account"
@@ -541,9 +549,10 @@ export function HistoryList() {
     if (key === "status") return t([`expenses.status.${v}`, `slips.status.${v}`, `slips.hStatus.${v}`]);
     if (key === "purposeId") return named(lists.data, v) ?? "?";
     if (key === "mode") return t(`slips.modes.${v}`);
+    if (key === "month") return monthText(String(v));
     if (key === "to") return t(`slips.to.${v}`);
     if (["reportsTo", "leadPersonId", "personId", "mainPersonId", "backupPersonId", "collectedBy", "withPersonId"].includes(key)) return person(v) ?? "?";
-    if (key === "kind") return t([`kinds.${v}`, `events.pledgeKind.${v}`, `money.kinds.${v}`]);
+    if (key === "kind") return t([`kinds.${v}`, `events.pledgeKind.${v}`, `money.kinds.${v}`, `pay.kinds.${v}`]);
     if (key === "eventId") return events.data?.find((x) => x.id === v)?.name ?? "?";
     if (["fromDate", "toDate", "date", "balanceOn", "startDate", "maturityDate", "closedOn", "boughtOn"].includes(key)) {
       return dayText(String(v), true);

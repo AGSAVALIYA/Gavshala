@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, lt } from "drizzle-orm";
+import { and, asc, desc, eq, lt, notInArray } from "drizzle-orm";
 import { Hono } from "hono";
 import { ALL, can, PERMISSIONS } from "../../shared/permissions";
 import {
@@ -14,6 +14,7 @@ import {
 import type { AuditEntry, Duty, Place, Role, Team } from "../../shared/types";
 import { requirePermission } from "../auth/middleware";
 import { audit, changed } from "../db/audit";
+import { chunks } from "../db/chunks";
 import { personOfLogin } from "../db/lookup";
 import {
   auditLog,
@@ -124,7 +125,7 @@ export const orgRoutes = new Hono<AppEnv>()
         await db.batch([
           db.delete(teamMembers).where(eq(teamMembers.teamId, id)),
           ...(personIds.length
-            ? [db.insert(teamMembers).values(personIds.map((personId) => ({ teamId: id, personId })))]
+            ? chunks(personIds.map((personId) => ({ teamId: id, personId })), 2).map((rows) => db.insert(teamMembers).values(rows))
             : []),
           audit(c, { action: "update", entity: "team", entityId: id, ...diff }),
         ]);
@@ -165,7 +166,7 @@ export const orgRoutes = new Hono<AppEnv>()
         createdBy: c.get("auth").userId,
       }),
       ...(input.permissions.length
-        ? [db.insert(rolePermissions).values(input.permissions.map((permission) => ({ roleId: id, permission })))]
+        ? chunks(input.permissions.map((permission) => ({ roleId: id, permission })), 2).map((rows) => db.insert(rolePermissions).values(rows))
         : []),
       audit(c, { action: "create", entity: "role", entityId: id, after: input }),
     ]);
@@ -191,7 +192,7 @@ export const orgRoutes = new Hono<AppEnv>()
         db.update(roles).set({ nameGu: input.nameGu, nameEn: input.nameEn, updatedAt: Date.now() }).where(eq(roles.id, id)),
         db.delete(rolePermissions).where(eq(rolePermissions.roleId, id)),
         ...(input.permissions.length
-          ? [db.insert(rolePermissions).values(input.permissions.map((permission) => ({ roleId: id, permission })))]
+          ? chunks(input.permissions.map((permission) => ({ roleId: id, permission })), 2).map((rows) => db.insert(rolePermissions).values(rows))
           : []),
         audit(c, { action: "update", entity: "role", entityId: id, ...diff }),
       ]);
@@ -254,6 +255,12 @@ export const orgRoutes = new Hono<AppEnv>()
     const entityId = c.req.query("entityId");
     const before = Number(c.req.query("before")) || undefined;
     const limit = Math.min(Number(c.req.query("limit")) || 50, 200);
+    // Bank money and salaries stay hidden from someone who may read history but not those screens.
+    const held = c.get("auth").permissions;
+    const hidden = [
+      ...(can(held, "finance.view") || can(held, "finance.manage") ? [] : ["bank_account", "deposit"]),
+      ...(can(held, "salary.view") || can(held, "salary.manage") ? [] : ["staff_pay", "salary_payment"]),
+    ];
     const rows = await db
       .select({ log: auditLog, userName: people.name })
       .from(auditLog)
@@ -264,6 +271,7 @@ export const orgRoutes = new Hono<AppEnv>()
           entity ? eq(auditLog.entity, entity) : undefined,
           entityId ? eq(auditLog.entityId, entityId) : undefined,
           before ? lt(auditLog.at, before) : undefined,
+          hidden.length ? notInArray(auditLog.entity, hidden) : undefined,
         ),
       )
       .orderBy(desc(auditLog.at))

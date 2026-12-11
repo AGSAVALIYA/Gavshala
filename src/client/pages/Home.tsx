@@ -7,6 +7,7 @@ import {
   Settings,
   Tent,
   Tractor,
+  Wallet,
   UsersRound,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -63,6 +64,7 @@ export function Home({ me }: { me: Me }) {
 
   const expenses = [useCan("expenses.add"), useCan("expenses.view_all")].some(Boolean);
   const money = [useCan("finance.view"), useCan("finance.manage")].some(Boolean);
+  const pay = [useCan("salary.view"), useCan("salary.manage")].some(Boolean);
   const slips = [useCan("slips.fill"), useCan("slips.view_all"), useCan("slips.manage"), useCan("cash.confirm")].some(Boolean);
 
   // Work given to this person at a program or event that is not over yet.
@@ -88,6 +90,9 @@ export function Home({ me }: { me: Me }) {
     { key: "events", to: "/events", icon: <Tent className={icon} strokeWidth={2.2} />, color: "bg-m-events border-m-events-deep" },
     ...(money
       ? [{ key: "bank", to: "/money", icon: <Landmark className={icon} strokeWidth={2.2} />, color: "bg-m-bank border-m-bank-deep" }]
+      : []),
+    ...(pay
+      ? [{ key: "pay", to: "/pay", icon: <Wallet className={icon} strokeWidth={2.2} />, color: "bg-m-pay border-m-pay-deep" }]
       : []),
     { key: "things", to: "/things", icon: <Tractor className={icon} strokeWidth={2.2} />, color: "bg-m-things border-m-things-deep" },
     ...(settings

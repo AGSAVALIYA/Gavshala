@@ -27,6 +27,8 @@ export const PERMISSIONS = [
   "finance.view",
   "finance.manage",
   "assets.manage",
+  "salary.view",
+  "salary.manage",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -64,6 +66,7 @@ export const DEFAULT_ROLES: readonly DefaultRole[] = [
       "cash.confirm",
       "events.manage",
       "finance.view",
+      "salary.view",
     ],
   },
   {
@@ -84,6 +87,8 @@ export const DEFAULT_ROLES: readonly DefaultRole[] = [
       "finance.view",
       "finance.manage",
       "assets.manage",
+      "salary.view",
+      "salary.manage",
     ],
   },
   {

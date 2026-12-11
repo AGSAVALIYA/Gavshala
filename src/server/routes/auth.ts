@@ -1,6 +1,7 @@
 import { and, count, eq, ne } from "drizzle-orm";
 import { Hono } from "hono";
 import { ALL, DEFAULT_ROLES } from "../../shared/permissions";
+import { chunks } from "../db/chunks";
 import {
   changePinSchema,
   langSchema,
@@ -69,7 +70,7 @@ export const publicAuth = new Hono<AppEnv>()
           ...stamps,
         })),
       ),
-      db.insert(rolePermissions).values(permissionRows),
+      ...chunks(permissionRows, 2).map((rows) => db.insert(rolePermissions).values(rows)),
       db.insert(places).values([
         { id: crypto.randomUUID(), nameGu: "વીરડી ગૌશાળા", nameEn: "Virdi Gavshala", ...stamps },
         { id: crypto.randomUUID(), nameGu: "નંદીશાળા", nameEn: "Nandishala", ...stamps },

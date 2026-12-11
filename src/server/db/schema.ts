@@ -482,3 +482,36 @@ export const assets = sqliteTable("assets", {
   isActive: bool("is_active").notNull().default(true),
   ...stamps,
 });
+
+/** What a paid worker gets each month. One row per person. */
+export const staffPay = sqliteTable("staff_pay", {
+  personId: text("person_id").primaryKey().references(() => people.id),
+  monthlyPaise: integer("monthly_paise").notNull(),
+  /** Pay is owed from the month of this day onward. */
+  startDate: text("start_date").notNull(),
+  note: text("note"),
+  isActive: bool("is_active").notNull().default(true),
+  ...stamps,
+});
+
+/**
+ * Money given to a worker for one month ("2026-12"). Salary and advance
+ * count toward that month's pay; a bonus is on top of it.
+ */
+export const salaryPayments = sqliteTable(
+  "salary_payments",
+  {
+    id: id(),
+    personId: text("person_id").notNull().references(() => people.id),
+    month: text("month").notNull(),
+    kind: text("kind", { enum: ["salary", "advance", "bonus"] }).notNull().default("salary"),
+    amountPaise: integer("amount_paise").notNull(),
+    paidOn: text("paid_on").notNull(),
+    mode: text("mode", { enum: ["cash", "bank", "upi"] }).notNull(),
+    note: text("note"),
+    status: text("status", { enum: ["ok", "cancelled"] }).notNull().default("ok"),
+    cancelReason: text("cancel_reason"),
+    ...stamps,
+  },
+  (t) => [index("salary_payments_month_idx").on(t.month), index("salary_payments_person_idx").on(t.personId)],
+);

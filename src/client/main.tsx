@@ -18,6 +18,7 @@ import { ChangePin } from "./pages/ChangePin";
 import { DutyForm, DutyList, OrgChart } from "./pages/Duties";
 import { EventAccountPage, EventForm, EventList, EventView, PledgeForm, PledgeList } from "./pages/Events";
 import { AccountForm, AccountView, DepositForm, DepositView, MoneyHome } from "./pages/Money";
+import { PayGiveForm, PayHome, PaySetForm, PersonPay } from "./pages/Pay";
 import { ThingForm, ThingList } from "./pages/Things";
 import {
   BookForm,
@@ -129,6 +130,11 @@ function App() {
       <Route path="/money/fd/new" element={<DepositForm />} />
       <Route path="/money/fd/:id" element={<DepositView />} />
       <Route path="/money/fd/:id/edit" element={<DepositForm />} />
+      <Route path="/pay" element={<PayHome />} />
+      <Route path="/pay/set" element={<PaySetForm />} />
+      <Route path="/pay/:personId" element={<PersonPay myPersonId={user.personId} />} />
+      <Route path="/pay/:personId/edit" element={<PaySetForm />} />
+      <Route path="/pay/:personId/give" element={<PayGiveForm />} />
       <Route path="/things" element={<ThingList />} />
       <Route path="/things/new" element={<ThingForm />} />
       <Route path="/things/:id" element={<ThingForm />} />

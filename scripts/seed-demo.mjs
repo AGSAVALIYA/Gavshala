@@ -98,6 +98,12 @@ if ((await api("GET", "/finance")).accounts.length) {
   await seedMoney();
 }
 
+if ((await api("GET", "/salary")).staff.length) {
+  console.log("Salaries are already here.");
+} else {
+  await seedSalaries();
+}
+
 if ((await api("GET", "/assets")).length) {
   console.log("Equipment is already here.");
 } else {
@@ -505,6 +511,68 @@ async function seedMoney() {
   });
   await api("POST", `/finance/deposits/${old.id}/close`, { closedOn: day(133), closedPaise: 213340_00 });
   console.log("  + closed FD");
+}
+
+/** Monthly pay for the four paid workers, three months of payments, and this month partly given. */
+async function seedSalaries() {
+  const day = (ago) => new Date(Date.now() + 5.5 * 3600_000 - ago * 86400_000).toISOString().slice(0, 10);
+  const people = await api("GET", "/people");
+  const who = (name) => people.find((p) => p.name === name).id;
+  const today = day(0);
+  const monthOf = (back) => {
+    const d = new Date(`${today.slice(0, 7)}-01T00:00:00Z`);
+    d.setUTCMonth(d.getUTCMonth() - back);
+    return d.toISOString().slice(0, 7);
+  };
+  // A payment day inside the given month, never after today.
+  const on = (month, dayOfMonth) => {
+    const wanted = `${month}-${String(dayOfMonth).padStart(2, "0")}`;
+    return wanted > today ? today : wanted;
+  };
+  // name, rupees a month, how they are paid, note
+  const STAFF = [
+    ["ભરત ડાભી", 18000, "bank", null],
+    ["ડૉ. હિતેશ ભટ્ટ", 12000, "bank", "અઠવાડિયે ત્રણ દિવસ આવે છે"],
+    ["રાજુ ભરવાડ", 11000, "cash", "રહેવાનું ગૌશાળામાં"],
+    ["લાલજી ભરવાડ", 10000, "cash", null],
+  ];
+  for (const [name, rupees, mode, note] of STAFF) {
+    const personId = who(name);
+    await api("PUT", `/salary/staff/${personId}`, { monthlyPaise: rupees * 100, startDate: `${monthOf(8)}-01`, note });
+    // The three months before this one were paid in full, early in the following month.
+    for (const back of [3, 2, 1]) {
+      await api("POST", "/salary/payments", {
+        personId,
+        month: monthOf(back),
+        kind: "salary",
+        amountPaise: rupees * 100,
+        paidOn: on(monthOf(back - 1), 3),
+        mode,
+      });
+    }
+    console.log(`  + ${name}`);
+  }
+  const month = monthOf(0);
+  const give = (name, kind, rupees, mode, dayOfMonth, note = null) =>
+    api("POST", "/salary/payments", { personId: who(name), month, kind, amountPaise: rupees * 100, paidOn: on(month, dayOfMonth), mode, note });
+  // This month: the manager is paid, one cowherd took an advance, the other got part, the doctor is waiting.
+  await give("ભરત ડાભી", "salary", 18000, "bank", 5);
+  await give("રાજુ ભરવાડ", "advance", 3000, "cash", 2, "દીકરીની ફી માટે");
+  await give("લાલજી ભરવાડ", "salary", 6000, "cash", 6);
+  const wrong = await give("લાલજી ભરવાડ", "salary", 600, "cash", 6);
+  await api("POST", `/salary/payments/${wrong.id}/cancel`, { reason: "ભૂલથી 6000 ને બદલે 600 લખાયા હતા" });
+  // Diwali bonus, given with last month's pay.
+  for (const [name, rupees] of [["રાજુ ભરવાડ", 2100], ["લાલજી ભરવાડ", 2100]]) {
+    await api("POST", "/salary/payments", {
+      personId: who(name),
+      month: monthOf(1),
+      kind: "bonus",
+      amountPaise: rupees * 100,
+      paidOn: on(monthOf(1), 8),
+      mode: "cash",
+      note: "દિવાળી બોનસ",
+    });
+  }
 }
 
 /** What the two places, the mandals and the trust own, with who keeps each thing. */

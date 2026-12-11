@@ -1,0 +1,511 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { CircleCheck, History, Pencil, Plus, Wallet } from "lucide-react";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { addMonths, todayIST } from "../../shared/dates";
+import { formatRupees, rupeesToPaise } from "../../shared/money";
+import { monthPay } from "../../shared/salary";
+import { SALARY_KINDS, SALARY_MODES } from "../../shared/schemas";
+import type { SalaryPayment, StaffPay } from "../../shared/types";
+import { Shell } from "../components/Shell";
+import {
+  Avatar,
+  Button,
+  Check,
+  Choices,
+  DayChoice,
+  Empty,
+  Field,
+  inputClass,
+  Loading,
+  MonthNav,
+  Notice,
+  SectionTitle,
+  TextInput,
+  useToast,
+} from "../components/ui";
+import { api } from "../lib/api";
+import { fullName, useCan, useDayText, useErrorText, usePeople, useSalary } from "../lib/data";
+
+const BACK = "/pay";
+const bigLink =
+  "pressable flex min-h-16 items-center justify-center gap-2 rounded-2xl border-m-pay-deep bg-m-pay px-5 text-center text-xl font-bold leading-tight text-white";
+const plainLink =
+  "pressable flex min-h-14 items-center justify-center gap-2 rounded-2xl border-x border-t border-line bg-card px-4 text-center text-lg font-semibold leading-tight";
+
+/** "ડિસેમ્બર 2026" for "2026-12". */
+function useMonthText() {
+  const { i18n } = useTranslation();
+  const format = new Intl.DateTimeFormat(i18n.language === "en" ? "en-IN" : "gu-IN", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+  return (month: string) => format.format(new Date(`${month}-01T00:00:00Z`));
+}
+
+function useNames() {
+  const people = usePeople();
+  return (id: string) => {
+    const p = people.data?.find((x) => x.id === id);
+    return { person: p, name: p ? fullName(p.name, p.honorific) : "?" };
+  };
+}
+
+/** "Paid in full", "₹4,000 left" or nothing owed, as a small coloured tag. */
+function PayTag({ due, paid }: { due: number; paid: number }) {
+  const { t } = useTranslation();
+  if (!due && !paid) return <span className="text-sm text-ink-soft">{t("pay.notOwed")}</span>;
+  if (paid >= due) {
+    return (
+      <span className="flex items-center gap-1 rounded-full bg-ok/10 px-2.5 py-1 text-sm font-semibold text-ok">
+        <CircleCheck className="size-4" aria-hidden />
+        {t("pay.paidFull")}
+      </span>
+    );
+  }
+  return (
+    <span className="rounded-full bg-saffron/30 px-2.5 py-1 text-sm font-semibold text-ink">
+      {t("pay.left", { amount: formatRupees(due - paid) })}
+    </span>
+  );
+}
+
+// ---- Everyone's pay for one month
+
+export function PayHome() {
+  const { t } = useTranslation();
+  const salary = useSalary();
+  const names = useNames();
+  const canManage = useCan("salary.manage");
+  const [params, setParams] = useSearchParams();
+  const month = params.get("month") ?? todayIST().slice(0, 7);
+  if (salary.isLoading) return <Shell title={t("pay.title")} back="/"><Loading /></Shell>;
+
+  const payments = salary.data?.payments ?? [];
+  const rows = (salary.data?.staff ?? [])
+    .map((pay) => ({ pay, ...monthPay(pay, payments, month), ...names(pay.personId) }))
+    // Someone whose pay is switched off shows only in months they were actually given money.
+    .filter((r) => r.pay.isActive || r.paidPaise + r.bonusPaise > 0);
+  const total = (key: "duePaise" | "paidPaise" | "leftPaise" | "bonusPaise") => rows.reduce((s, r) => s + r[key], 0);
+
+  return (
+    <Shell title={t("pay.title")} back="/">
+      <MonthNav month={month} onChange={(m) => setParams({ month: m }, { replace: true })} />
+      <div className="mt-3 rounded-3xl bg-m-pay px-5 py-4 text-white">
+        <p className="text-base opacity-90">{t("pay.monthTotal")}</p>
+        <p className="text-4xl font-bold tabular-nums">{formatRupees(total("duePaise"))}</p>
+        <div className="mt-3 grid grid-cols-2 gap-3 border-t border-white/25 pt-3">
+          <p>
+            <span className="block text-sm opacity-90">{t("pay.given")}</span>
+            <span className="text-xl font-bold tabular-nums">{formatRupees(total("paidPaise"))}</span>
+          </p>
+          <p>
+            <span className="block text-sm opacity-90">{t("pay.toGive")}</span>
+            <span className="text-xl font-bold tabular-nums">{formatRupees(total("leftPaise"))}</span>
+          </p>
+        </div>
+        {total("bonusPaise") > 0 && (
+          <p className="mt-2 text-sm opacity-90">{t("pay.bonusAlso", { amount: formatRupees(total("bonusPaise")) })}</p>
+        )}
+      </div>
+
+      <SectionTitle>{t("pay.staff")}</SectionTitle>
+      {rows.length === 0 ? (
+        <Empty>{t("pay.empty")}</Empty>
+      ) : (
+        <ul className="space-y-2">
+          {rows.map((r) => (
+            <li key={r.pay.personId}>
+              <Link
+                to={`/pay/${r.pay.personId}?month=${month}`}
+                className={`flex items-center gap-3 rounded-2xl border border-line bg-card px-3 py-2.5 ${r.pay.isActive ? "" : "opacity-60"}`}
+              >
+                {r.person && <Avatar name={r.person.name} id={r.person.id} />}
+                <span className="min-w-0 flex-1">
+                  <span className="block text-lg font-semibold leading-tight">{r.name}</span>
+                  <span className="block text-sm text-ink-soft">
+                    {[r.person?.designation, t("pay.perMonth", { amount: formatRupees(r.pay.monthlyPaise) })].filter(Boolean).join(", ")}
+                  </span>
+                </span>
+                <span className="shrink-0">
+                  <PayTag due={r.duePaise} paid={r.paidPaise} />
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+      {canManage && (
+        <Link to="/pay/set" className={`${plainLink} mt-3`}>
+          <Plus className="size-5" aria-hidden />
+          {t("pay.setNew")}
+        </Link>
+      )}
+      <p className="mt-4 text-sm text-ink-soft">{t("pay.privacy")}</p>
+    </Shell>
+  );
+}
+
+// ---- One person's pay, month by month
+
+function PaymentRow({ p, canManage }: { p: SalaryPayment; canManage: boolean }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const errorText = useErrorText();
+  const dayText = useDayText();
+  const [asking, setAsking] = useState(false);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const cancelled = p.status === "cancelled";
+
+  const cancel = async () => {
+    if (!reason.trim()) return setError(t("errors.reason_required"));
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post(`/salary/payments/${p.id}/cancel`, { reason });
+      await qc.invalidateQueries({ queryKey: ["salary"] });
+      toast(t("pay.cancelled"));
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <li className={`rounded-2xl border border-line bg-card px-4 py-3 ${cancelled ? "opacity-60" : ""}`}>
+      <div className="flex items-start gap-3">
+        <span className="min-w-0 flex-1">
+          <span className="block text-lg font-semibold leading-tight">
+            {t(`pay.kinds.${p.kind}`)}
+            {cancelled && <span className="ml-2 text-sm font-semibold text-bad">{t("pay.cancelledTag")}</span>}
+          </span>
+          <span className="block text-sm text-ink-soft">
+            {dayText(p.paidOn, true)}, {t(`pay.modes.${p.mode}`)}
+          </span>
+          {p.note && <span className="block text-sm text-ink-soft">{p.note}</span>}
+          {cancelled && p.cancelReason && (
+            <span className="block text-sm text-bad">
+              {t("common.reason")}: {p.cancelReason}
+            </span>
+          )}
+        </span>
+        <span className={`shrink-0 text-xl font-bold tabular-nums ${cancelled ? "line-through" : ""}`}>{formatRupees(p.amountPaise)}</span>
+      </div>
+      {canManage && !cancelled && !asking && (
+        <button type="button" className="mt-1 min-h-11 text-base font-semibold text-bad underline" onClick={() => setAsking(true)}>
+          {t("pay.cancelPayment")}
+        </button>
+      )}
+      {asking && !cancelled && (
+        <div className="mt-2 space-y-3 rounded-2xl border-2 border-bad p-3">
+          <Field label={t("pay.cancelWhy")}>
+            <TextInput autoFocus value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} />
+          </Field>
+          {error && <Notice>{error}</Notice>}
+          <Button variant="bad" disabled={busy} onClick={() => void cancel()}>
+            {t("pay.cancelConfirm")}
+          </Button>
+          <Button variant="plain" onClick={() => setAsking(false)}>
+            {t("common.back")}
+          </Button>
+        </div>
+      )}
+    </li>
+  );
+}
+
+export function PersonPay({ myPersonId }: { myPersonId: string }) {
+  const { personId = "" } = useParams();
+  const { t } = useTranslation();
+  const salary = useSalary();
+  const names = useNames();
+  const monthText = useMonthText();
+  const dayText = useDayText();
+  const canSee = [useCan("salary.view"), useCan("salary.manage")].some(Boolean);
+  const canManage = useCan("salary.manage");
+  const canHistory = useCan("audit.view");
+  const [params] = useSearchParams();
+  const today = todayIST();
+  const month = params.get("month") ?? today.slice(0, 7);
+  // Someone looking at their own pay came from "my details", not from the salary list.
+  const back = canSee ? `${BACK}?month=${month}` : "/me";
+  const title = personId === myPersonId && !canSee ? t("pay.mine") : t("pay.onePerson");
+  if (salary.isLoading) return <Shell title={title} back={back}><Loading /></Shell>;
+  const pay = salary.data?.staff.find((s) => s.personId === personId);
+  if (!pay) return <Shell title={title} back={back}><Empty>{t("errors.not_found")}</Empty></Shell>;
+
+  const { person, name } = names(personId);
+  const payments = (salary.data?.payments ?? []).filter((p) => p.personId === personId);
+  const now = monthPay(pay, payments, month);
+  const months = [...new Set(payments.map((p) => p.month))].sort().reverse();
+
+  return (
+    <Shell title={title} back={back}>
+      <div className="flex items-center gap-4">
+        {person && <Avatar name={person.name} id={person.id} size="lg" />}
+        <div className="min-w-0">
+          <p className="text-2xl font-bold leading-tight">{name}</p>
+          {person?.designation && <p className="text-ink-soft">{person.designation}</p>}
+          <p className="mt-1 text-xl font-bold tabular-nums text-m-pay">{t("pay.perMonth", { amount: formatRupees(pay.monthlyPaise) })}</p>
+          <p className="text-sm text-ink-soft">
+            {pay.isActive ? t("pay.since", { day: dayText(pay.startDate, true) }) : t("pay.stopped")}
+          </p>
+        </div>
+      </div>
+      {pay.note && <p className="mt-2 text-ink-soft">{pay.note}</p>}
+
+      <div className="mt-4 rounded-2xl border-2 border-m-pay bg-card px-4 py-3">
+        <p className="flex items-center justify-between gap-3">
+          <span className="text-lg font-bold">{monthText(month)}</span>
+          <PayTag due={now.duePaise} paid={now.paidPaise} />
+        </p>
+        <p className="mt-1 text-ink-soft">
+          {t("pay.givenOf", { paid: formatRupees(now.paidPaise), due: formatRupees(now.duePaise) })}
+          {now.bonusPaise > 0 && `, ${t("pay.bonusAlso", { amount: formatRupees(now.bonusPaise) })}`}
+        </p>
+      </div>
+      {canManage && (
+        <Link to={`/pay/${personId}/give?month=${month}`} className={`${bigLink} mt-3`}>
+          <Wallet className="size-7" aria-hidden />
+          {t("pay.give")}
+        </Link>
+      )}
+
+      {months.length === 0 ? (
+        <div className="mt-4">
+          <Empty>{t("pay.noPayments")}</Empty>
+        </div>
+      ) : (
+        months.map((m) => (
+          <section key={m}>
+            <SectionTitle>{monthText(m)}</SectionTitle>
+            <ul className="space-y-2">
+              {payments
+                .filter((p) => p.month === m)
+                .map((p) => (
+                  <PaymentRow key={p.id} p={p} canManage={canManage} />
+                ))}
+            </ul>
+          </section>
+        ))
+      )}
+
+      <div className="mt-5 space-y-2">
+        {canManage && (
+          <Link to={`/pay/${personId}/edit`} className={plainLink}>
+            <Pencil className="size-5" aria-hidden />
+            {t("pay.change")}
+          </Link>
+        )}
+        {canManage && canHistory && (
+          <Link to={`/history?entity=staff_pay&entityId=${personId}`} className={plainLink}>
+            <History className="size-5" aria-hidden />
+            {t("common.history")}
+          </Link>
+        )}
+      </div>
+    </Shell>
+  );
+}
+
+// ---- Setting what someone is paid
+
+export function PaySetForm() {
+  const { personId } = useParams();
+  const { t } = useTranslation();
+  const salary = useSalary();
+  if (salary.isLoading) return <Shell title={t("pay.setNew")} back={BACK}><Loading /></Shell>;
+  const existing = personId ? salary.data?.staff.find((s) => s.personId === personId) : undefined;
+  if (personId && !existing) return <Shell title={t("pay.change")} back={BACK}><Empty>{t("errors.not_found")}</Empty></Shell>;
+  return <PaySetInner key={personId ?? "new"} existing={existing} taken={(salary.data?.staff ?? []).map((s) => s.personId)} />;
+}
+
+function PaySetInner({ existing, taken }: { existing?: StaffPay; taken: string[] }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const errorText = useErrorText();
+  const people = usePeople();
+  const [personId, setPersonId] = useState(existing?.personId ?? "");
+  const [amount, setAmount] = useState(existing ? String(existing.monthlyPaise / 100) : "");
+  const [startDate, setStartDate] = useState(existing?.startDate ?? `${todayIST().slice(0, 7)}-01`);
+  const [note, setNote] = useState(existing?.note ?? "");
+  const [isActive, setIsActive] = useState(existing?.isActive ?? true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const back = existing ? `/pay/${existing.personId}` : BACK;
+
+  // Paid workers first, since they are who this screen is for.
+  const free = (people.data ?? []).filter((p) => p.isActive && !taken.includes(p.id));
+  const choices = [...free.filter((p) => p.kind === "staff" || p.kind === "doctor"), ...free.filter((p) => p.kind !== "staff" && p.kind !== "doctor")];
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!personId) return setError(t("errors.person_required_pay"));
+    const monthlyPaise = rupeesToPaise(amount);
+    if (!monthlyPaise) return setError(t("errors.amount_required"));
+    setBusy(true);
+    setError(null);
+    try {
+      await api.put(`/salary/staff/${personId}`, { monthlyPaise, startDate, note: note.trim() || null, isActive });
+      await qc.invalidateQueries({ queryKey: ["salary"] });
+      toast(t("common.saved"));
+      navigate(`/pay/${personId}`, { replace: true });
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Shell title={t(existing ? "pay.change" : "pay.setNew")} back={back}>
+      <form className="space-y-5" onSubmit={save}>
+        {!existing && (
+          <Field label={t("pay.who")}>
+            <select value={personId} onChange={(e) => setPersonId(e.target.value)} className={inputClass}>
+              <option value="">{t("pay.choose")}</option>
+              {choices.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {fullName(p.name, p.honorific)}
+                  {p.designation ? ` (${p.designation})` : ""}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
+        <Field label={`${t("pay.monthly")} (₹)`}>
+          <TextInput
+            inputMode="decimal"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))}
+            className="text-2xl font-bold tabular-nums"
+          />
+        </Field>
+        <Field label={t("pay.startDate")} help={t("pay.startHelp")}>
+          <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required className={inputClass} />
+        </Field>
+        <Field label={t("pay.note")}>
+          <TextInput value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} />
+        </Field>
+        {existing && <Check checked={isActive} onChange={setIsActive} label={t("pay.active")} help={t("pay.activeHelp")} />}
+        {error && <Notice>{error}</Notice>}
+        <Button type="submit" variant="ok" disabled={busy}>
+          {t("common.save")}
+        </Button>
+      </form>
+    </Shell>
+  );
+}
+
+// ---- Recording money given to a worker
+
+export function PayGiveForm() {
+  const { personId = "" } = useParams();
+  const { t } = useTranslation();
+  const salary = useSalary();
+  const [params] = useSearchParams();
+  const back = `/pay/${personId}`;
+  if (salary.isLoading) return <Shell title={t("pay.give")} back={back}><Loading /></Shell>;
+  const pay = salary.data?.staff.find((s) => s.personId === personId);
+  if (!pay) return <Shell title={t("pay.give")} back={back}><Empty>{t("errors.not_found")}</Empty></Shell>;
+  return <PayGiveInner pay={pay} payments={salary.data?.payments ?? []} firstMonth={params.get("month") ?? todayIST().slice(0, 7)} />;
+}
+
+function PayGiveInner({ pay, payments, firstMonth }: { pay: StaffPay; payments: SalaryPayment[]; firstMonth: string }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const errorText = useErrorText();
+  const names = useNames();
+  const monthText = useMonthText();
+  const thisMonth = todayIST().slice(0, 7);
+  const left = (m: string) => monthPay(pay, payments, m).leftPaise;
+  const [month, setMonth] = useState(firstMonth);
+  const [kind, setKind] = useState<SalaryPayment["kind"]>("salary");
+  const [amount, setAmount] = useState(left(firstMonth) ? String(left(firstMonth) / 100) : "");
+  const [paidOn, setPaidOn] = useState(todayIST());
+  const [mode, setMode] = useState<SalaryPayment["mode"] | null>(null);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // This month, the one before, and whichever month the person came here from.
+  const months = [...new Set([firstMonth, thisMonth, addMonths(thisMonth, -1)])].sort().reverse();
+  const pickMonth = (m: string) => {
+    setMonth(m);
+    if (kind !== "bonus") setAmount(left(m) ? String(left(m) / 100) : "");
+  };
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const amountPaise = rupeesToPaise(amount);
+    if (!amountPaise) return setError(t("errors.amount_required"));
+    if (!mode) return setError(t("errors.pay_mode_required"));
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post("/salary/payments", { personId: pay.personId, month, kind, amountPaise, paidOn, mode, note: note.trim() || null });
+      await qc.invalidateQueries({ queryKey: ["salary"] });
+      toast(t("pay.givenDone"));
+      navigate(`/pay/${pay.personId}?month=${month}`, { replace: true });
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Shell title={t("pay.give")} back={`/pay/${pay.personId}?month=${firstMonth}`}>
+      <form className="space-y-5" onSubmit={save}>
+        <p className="text-xl font-bold">{names(pay.personId).name}</p>
+        <div>
+          <p className="mb-1.5 font-semibold">{t("pay.forMonth")}</p>
+          <Choices value={month} onChange={pickMonth} options={months.map((m) => ({ value: m, label: monthText(m) }))} />
+          <p className="mt-1.5 text-sm text-ink-soft">{t("pay.leftThisMonth", { amount: formatRupees(left(month)) })}</p>
+        </div>
+        <div>
+          <p className="mb-1.5 font-semibold">{t("pay.what")}</p>
+          <Choices value={kind} onChange={setKind} options={SALARY_KINDS.map((k) => ({ value: k, label: t(`pay.kinds.${k}`) }))} />
+          <p className="mt-1.5 text-sm text-ink-soft">{t(`pay.kindHelp.${kind}`)}</p>
+        </div>
+        <Field label={`${t("pay.amount")} (₹)`}>
+          <TextInput
+            inputMode="decimal"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))}
+            className="text-2xl font-bold tabular-nums"
+          />
+        </Field>
+        <div>
+          <p className="mb-1.5 font-semibold">{t("pay.how")}</p>
+          <Choices<SalaryPayment["mode"] | null>
+            value={mode}
+            onChange={setMode}
+            options={SALARY_MODES.map((m) => ({ value: m, label: t(`pay.modes.${m}`) }))}
+          />
+        </div>
+        <div>
+          <p className="mb-1.5 font-semibold">{t("pay.when")}</p>
+          <DayChoice value={paidOn} onChange={setPaidOn} />
+        </div>
+        <Field label={t("pay.note")}>
+          <TextInput value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} />
+        </Field>
+        {error && <Notice>{error}</Notice>}
+        <Button type="submit" variant="ok" disabled={busy}>
+          {t("common.save")}
+        </Button>
+      </form>
+    </Shell>
+  );
+}

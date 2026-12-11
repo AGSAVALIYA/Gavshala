@@ -105,6 +105,18 @@ Only trustees and the treasurer see this tile. Balances are typed in from the pa
 |---|---|---|
 | <img src="screenshots/52-money.png" width="250" alt="Everything in banks: accounts, FDs, what matures soon"> | <img src="screenshots/53-bank-account.png" width="250" alt="One account: writing today's balance"> | <img src="screenshots/54-fd.png" width="250" alt="One FD, with days left"> |
 
+## Salaries (પગાર)
+
+Trustees and the treasurer see everyone's salary; only the treasurer can change it. A paid worker sees only their own, under "my details".
+
+| The month: who is paid, who is waiting | One worker, month by month, with a cancelled entry | Recording salary, an advance or a bonus |
+|---|---|---|
+| <img src="screenshots/59-pay.png" width="250" alt="The month: who is paid, who is waiting"> | <img src="screenshots/60-pay-person.png" width="250" alt="One worker, month by month, with a cancelled entry"> | <img src="screenshots/61-pay-give.png" width="250" alt="Recording salary, an advance or a bonus"> |
+
+| What a worker sees of their own salary |
+|---|
+| <img src="screenshots/62-my-pay.png" width="250" alt="What a worker sees of their own salary"> |
+
 ## Equipment (સાધન સામગ્રી)
 
 Every member can see what the two places, each mandal and the trust own, and who keeps it.

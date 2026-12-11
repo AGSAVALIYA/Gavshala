@@ -338,6 +338,28 @@ export interface Asset {
   isActive: boolean;
 }
 
+export interface StaffPay {
+  personId: string;
+  monthlyPaise: number;
+  startDate: string;
+  note: string | null;
+  isActive: boolean;
+}
+
+export interface SalaryPayment {
+  id: string;
+  personId: string;
+  /** "2026-12": the month this money is for. */
+  month: string;
+  kind: "salary" | "advance" | "bonus";
+  amountPaise: number;
+  paidOn: string;
+  mode: "cash" | "bank" | "upi";
+  note: string | null;
+  status: "ok" | "cancelled";
+  cancelReason: string | null;
+}
+
 export interface ApiErrorBody {
   error: string;
   /** Seconds until a locked login can be tried again. */

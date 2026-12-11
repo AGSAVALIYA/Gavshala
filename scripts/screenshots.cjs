@@ -172,6 +172,15 @@ const PIN = "246810";
   await page.locator("form input").nth(1).fill("150000");
   await shot("55-fd-add");
 
+  // Salaries: the month for everyone, one worker, recording a payment
+  await go("/pay");
+  await shot("59-pay");
+  await openRow("લાલજી");
+  await shot("60-pay-person");
+  await page.getByRole("link", { name: /પગાર આપ્યો તે નોંધો/ }).click();
+  await page.getByRole("radio", { name: "રોકડ" }).click();
+  await shot("61-pay-give");
+
   // Equipment of the places, the mandals and the trust
   await go("/things");
   await shot("56-things");
@@ -237,6 +246,20 @@ const PIN = "246810";
   await go("/slips/cash/give");
   await page.getByRole("button", { name: /બધી/ }).click();
   await shot("43-cash-give");
+
+  // A paid worker sees only their own salary, from "my details"
+  await context.clearCookies();
+  await page.evaluate(() => {
+    localStorage.clear();
+  });
+  await go("/login");
+  await page.locator("input").fill("9000000004");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type(PIN);
+  await page.waitForURL(BASE + "/");
+  await go("/me");
+  await page.getByRole("link", { name: "મારો પગાર" }).click();
+  await shot("62-my-pay");
 
   await browser.close();
   if (problems.length) {

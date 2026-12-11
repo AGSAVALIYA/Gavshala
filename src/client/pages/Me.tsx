@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { KeyRound, LogOut } from "lucide-react";
+import { KeyRound, LogOut, Wallet } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { formatPhone } from "../../shared/phone";
@@ -9,13 +9,15 @@ import { Shell } from "../components/Shell";
 import { Avatar, Button, Check, Choices, SectionTitle, useToast } from "../components/ui";
 import { setLang } from "../i18n";
 import { api } from "../lib/api";
-import { fullName, useLabel } from "../lib/data";
+import { fullName, useLabel, useSalary } from "../lib/data";
 
 export function MePage({ me }: { me: Me }) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   const toast = useToast();
   const label = useLabel();
+  const salary = useSalary();
+  const hasPay = salary.data?.staff.some((s) => s.personId === me.personId);
 
   const saveProfile = async (patch: { honorific?: Honorific; hidePhone?: boolean }) => {
     await api.patch("/auth/profile", patch);
@@ -63,6 +65,15 @@ export function MePage({ me }: { me: Me }) {
           label={t("people.hidePhone")}
           help={t("people.hidePhoneHelp")}
         />
+        {hasPay && (
+          <Link
+            to={`/pay/${me.personId}`}
+            className="pressable flex min-h-14 items-center justify-center gap-2 rounded-2xl border-x border-t border-line bg-card px-5 text-lg font-semibold"
+          >
+            <Wallet className="size-5" aria-hidden />
+            {t("me.myPay")}
+          </Link>
+        )}
         <Link
           to="/change-pin"
           className="pressable flex min-h-14 items-center justify-center gap-2 rounded-2xl border-x border-t border-line bg-card px-5 text-lg font-semibold"

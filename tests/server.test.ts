@@ -42,3 +42,16 @@ describe("history of a change", () => {
     });
   });
 });
+
+describe("many-row inserts", () => {
+  it("are cut so that no statement carries more than 100 values", async () => {
+    const { chunks } = await import("../src/server/db/chunks");
+    const { DEFAULT_ROLES } = await import("../src/shared/permissions");
+    const rows = DEFAULT_ROLES.flatMap((r) => r.permissions.map((permission) => ({ roleId: r.key, permission })));
+    const parts = chunks(rows, 2);
+    expect(parts.flat()).toEqual(rows);
+    for (const part of parts) expect(part.length * 2).toBeLessThanOrEqual(100);
+    expect(chunks([1, 2, 3], 200)).toEqual([[1], [2], [3]]);
+    expect(chunks([], 2)).toEqual([]);
+  });
+});

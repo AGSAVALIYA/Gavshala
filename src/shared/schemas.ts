@@ -414,6 +414,31 @@ export const assetSchema = assetFields.extend({
 });
 export const assetPatchSchema = assetFields.partial();
 
+// ---- Staff pay
+
+const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "invalid_date");
+export const SALARY_KINDS = ["salary", "advance", "bonus"] as const;
+export const SALARY_MODES = ["cash", "bank", "upi"] as const;
+const staffPayFields = z.object({
+  monthlyPaise: amountPaise,
+  startDate: day,
+  note: short(200),
+  isActive: z.boolean(),
+});
+export const staffPaySchema = staffPayFields.extend({
+  note: staffPayFields.shape.note.default(null),
+  isActive: z.boolean().default(true),
+});
+export const salaryPaymentSchema = z.object({
+  personId: z.string().min(1),
+  month,
+  kind: z.enum(SALARY_KINDS).default("salary"),
+  amountPaise,
+  paidOn: day,
+  mode: z.enum(SALARY_MODES, "mode_required"),
+  note: short(200).default(null),
+});
+
 export type PersonInput = z.input<typeof personSchema>;
 export type PlaceInput = z.input<typeof placeSchema>;
 export type TeamInput = z.input<typeof teamSchema>;

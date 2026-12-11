@@ -24,8 +24,10 @@ import type {
   Place,
   Pledge,
   Role,
+  SalaryPayment,
   Settings,
   SlipBook,
+  StaffPay,
   Team,
 } from "../../shared/types";
 import { api, ApiError } from "./api";
@@ -118,6 +120,11 @@ export const useFinance = (enabled = true) =>
     queryKey: ["finance"],
     queryFn: () => api.get<{ accounts: BankAccount[]; deposits: FixedDeposit[] }>("/finance"),
     enabled,
+  });
+export const useSalary = () =>
+  useQuery({
+    queryKey: ["salary"],
+    queryFn: () => api.get<{ staff: StaffPay[]; payments: SalaryPayment[] }>("/salary"),
   });
 export const useAssets = () =>
   useQuery({ queryKey: ["assets"], queryFn: () => api.get<Asset[]>("/assets") });
