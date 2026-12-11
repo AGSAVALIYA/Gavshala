@@ -1,4 +1,4 @@
-// Fills the LOCAL app with made-up members, logins, mandals and a cattle count so every
+// Fills the LOCAL app with made-up members, logins, mandals, a cattle count and expenses so every
 // screen has something to show. Run `npm run dev` first, then `npm run seed`.
 //
 // All names and phone numbers here are invented. This script refuses to run
@@ -27,10 +27,11 @@ const devVars = Object.fromEntries(
 function client() {
   let cookie = "";
   return async (method, path, data) => {
+    const file = data instanceof Blob ? data : null;
     const res = await fetch(`${BASE}/api${path}`, {
       method,
-      headers: { "content-type": "application/json", origin: BASE, cookie },
-      body: data === undefined ? undefined : JSON.stringify(data),
+      headers: { "content-type": file ? file.type : "application/json", origin: BASE, cookie },
+      body: data === undefined ? undefined : (file ?? JSON.stringify(data)),
     });
     const set = res.headers.get("set-cookie");
     if (set) cookie = set.split(";")[0];
@@ -71,6 +72,12 @@ if ((await api("GET", "/cattle/entries?limit=1")).length) {
   console.log("Cattle count is already here.");
 } else {
   await seedCattle();
+}
+
+if ((await api("GET", "/expenses?scope=all")).length) {
+  console.log("Expenses are already here.");
+} else {
+  await seedExpenses();
 }
 
 async function seedMembers() {
@@ -135,6 +142,56 @@ async function seedMembers() {
     await api("PUT", `/teams/${team.id}/members`, { personIds: members[i] });
   }
   for (const key of LEFT) await api("PATCH", `/people/${ids[key]}`, { isActive: false });
+}
+
+/** A few weeks of expenses by different people, some checked, one rejected. */
+async function seedExpenses() {
+  const day = (ago) => new Date(Date.now() + 5.5 * 3600_000 - ago * 86400_000).toISOString().slice(0, 10);
+  const login = async (phone) => {
+    const as = client();
+    await as("POST", "/auth/login", { phone, pin: DEMO_PIN });
+    return as;
+  };
+  const [trustee, treasurer, manager, doctor, jayesh, rekha, sanjay] = await Promise.all(
+    ["02", "03", "04", "05", "06", "07", "09"].map((tail) => login(`90000000${tail}`)),
+  );
+  const teams = await api("GET", "/teams");
+  const bill = readFileSync(new URL("./demo-bill.jpg", import.meta.url));
+  const withBill = async (as) => [(await as("POST", "/files", new Blob([bill], { type: "image/jpeg" }))).id];
+
+  // who, days ago, rupees, category, where, paid from, paid to, note, then: who checks it (or rejects it)
+  const rows = [
+    [manager, 25, 12400, "building", { placeId: virdi }, "upi", "જય અંબે હાર્ડવેર", "શેડના પતરા બદલ્યા", trustee],
+    [manager, 20, 42000, "fodder", { placeId: virdi }, "bank", "શ્રી રામ ઘાસ ભંડાર", null, trustee],
+    [doctor, 16, 3200, "medical", { placeId: virdi }, "own", "કિસાન મેડિકલ", "રસી", treasurer],
+    [manager, 14, 1100, "water", { placeId: nandi }, "cash", null, "ટેન્કર", treasurer],
+    [manager, 12, 6480, "electricity", { placeId: virdi }, "bank", "PGVCL", null, treasurer],
+    [sanjay, 9, 1500, "food", {}, "cash", null, null, { reject: treasurer, reason: "આ ખર્ચ બે વાર નોંધાયો છે" }],
+    [manager, 8, 9000, "wages", { placeId: virdi }, "cash", null, "સફાઈ, 6 દિવસ", treasurer],
+    [jayesh, 6, 2500, "sound", { teamId: teams[0]?.id }, "own", "ઓમ સાઉન્ડ", "માઈક રિપેર", treasurer],
+    [jayesh, 6, 1200, "travel", { teamId: teams[0]?.id }, "own", null, "ધૂન માટે ગાડી ભાડું", null],
+    [manager, 5, 7250, "feed", { placeId: nandi }, "cash", "પટેલ ખાણ-દાણ", null, null],
+    [rekha, 4, 800, "travel", { teamId: teams[1]?.id }, "own", null, null, null],
+    [doctor, 3, 1850, "medical", { placeId: virdi }, "own", "કિસાન મેડિકલ", null, null, true],
+    [manager, 2, 18500, "fodder", { placeId: virdi }, "cash", "શ્રી રામ ઘાસ ભંડાર", null, null, true],
+    [sanjay, 1, 900, "vehicle", { placeId: virdi }, "own", null, "ટ્રેક્ટરનું ડીઝલ", null],
+    [doctor, 0, 640, "medical", { placeId: nandi }, "own", null, "પાટા અને મલમ", null],
+  ];
+  for (const [as, ago, rupees, category, where, paidFrom, vendor, note, then, hasBill] of rows) {
+    const { id } = await as("POST", "/expenses", {
+      date: day(ago),
+      amountPaise: rupees * 100,
+      categoryId: `expense_category:${category}`,
+      ...where,
+      paidFrom,
+      vendor,
+      note,
+      attachmentIds: hasBill ? await withBill(as) : [],
+    });
+    if (then?.reject) await then.reject("POST", `/expenses/${id}/reject`, { reason: then.reason });
+    else if (then) await then("POST", `/expenses/${id}/check`);
+  }
+  console.log("  + expenses: 15 entries, some checked, one rejected, one waiting for a trustee");
 }
 
 /** About six weeks of a cattle register: an opening count, then daily life. */

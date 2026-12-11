@@ -1,4 +1,4 @@
-import { ChevronRight, CircleCheck, Minus, Plus, TriangleAlert } from "lucide-react";
+import { ChevronLeft, ChevronRight, CircleCheck, Minus, Plus, TriangleAlert } from "lucide-react";
 import {
   createContext,
   useCallback,
@@ -11,7 +11,7 @@ import {
 } from "react";
 import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
-import { addDays, todayIST } from "../../shared/dates";
+import { addDays, addMonths, todayIST } from "../../shared/dates";
 
 type Variant = "primary" | "ok" | "bad" | "plain" | "danger";
 
@@ -199,6 +199,35 @@ export function DayChoice({ value, onChange }: { value: string; onChange: (day: 
           className={inputClass}
         />
       )}
+    </div>
+  );
+}
+
+/** Steps through months, never past the current one. `month` is "YYYY-MM". */
+export function MonthNav({ month, onChange }: { month: string; onChange: (month: string) => void }) {
+  const { t, i18n } = useTranslation();
+  const name = new Intl.DateTimeFormat(i18n.language === "en" ? "en-IN" : "gu-IN", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(`${month}-01T00:00:00Z`));
+  const arrow =
+    "pressable flex size-14 shrink-0 items-center justify-center rounded-2xl border-x border-t border-line bg-card disabled:opacity-40";
+  return (
+    <div className="flex items-center gap-3">
+      <button type="button" className={arrow} aria-label={t("common.prevMonth")} onClick={() => onChange(addMonths(month, -1))}>
+        <ChevronLeft className="size-7" aria-hidden />
+      </button>
+      <p className="flex-1 text-center text-2xl font-bold">{name}</p>
+      <button
+        type="button"
+        className={arrow}
+        aria-label={t("common.nextMonth")}
+        disabled={month >= todayIST().slice(0, 7)}
+        onClick={() => onChange(addMonths(month, 1))}
+      >
+        <ChevronRight className="size-7" aria-hidden />
+      </button>
     </div>
   );
 }

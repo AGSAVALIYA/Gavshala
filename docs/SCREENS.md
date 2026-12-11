@@ -47,9 +47,21 @@ Retake them with `node scripts/screenshots.cjs` whenever a screen changes.
 
 ## Cattle count: lists and settings
 
-| All entries | Types and reasons an admin can add to or hide | Aid rate and cap |
+| All entries | Types and reasons an admin can add to or hide | Rates and limits |
 |---|---|---|
 | <img src="screenshots/26-cattle-entries.png" width="250" alt="All entries"> | <img src="screenshots/29-lists.png" width="250" alt="Types and reasons an admin can add to or hide"> | <img src="screenshots/30-aid.png" width="250" alt="Aid rate and cap"> |
+
+## Expenses
+
+| The month's expenses, with what is not yet checked | Adding an expense: amount, kind, for whom, where the money came from, bill photo | One expense with its bill. Someone else checks it; a large one needs a trustee |
+|---|---|---|
+| <img src="screenshots/31-expenses.png" width="250" alt="The month's expenses, with what is not yet checked"> | <img src="screenshots/33-expense-add.png" width="250" alt="Adding an expense: amount, kind, for whom, where the money came from, bill photo"> | <img src="screenshots/32-expense.png" width="250" alt="One expense with its bill. Someone else checks it; a large one needs a trustee"> |
+
+## Expenses: the month added up
+
+| By kind, for whom, and where the money came from, with an Excel file | Home screen with the cattle and expense tiles | Rates and limits: aid rate, cap, and the amount above which a trustee checks |
+|---|---|---|
+| <img src="screenshots/34-expense-report.png" width="250" alt="By kind, for whom, and where the money came from, with an Excel file"> | <img src="screenshots/03-home.png" width="250" alt="Home screen with the cattle and expense tiles"> | <img src="screenshots/30-aid.png" width="250" alt="Rates and limits: aid rate, cap, and the amount above which a trustee checks"> |
 
 ## Settings
 

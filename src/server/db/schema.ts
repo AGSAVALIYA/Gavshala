@@ -215,3 +215,51 @@ export const cattleMovements = sqliteTable(
     index("cattle_date_idx").on(t.date),
   ],
 );
+
+/** Uploaded files (bill photos and the like). The file itself is in R2. */
+export const attachments = sqliteTable(
+  "attachments",
+  {
+    id: id(),
+    /** What it belongs to; empty until the record it was uploaded for is saved. */
+    entity: text("entity"),
+    entityId: text("entity_id"),
+    key: text("key").notNull(),
+    contentType: text("content_type").notNull(),
+    size: integer("size").notNull(),
+    createdAt: time("created_at").notNull(),
+    createdBy: text("created_by"),
+  },
+  (t) => [index("attachments_entity_idx").on(t.entity, t.entityId)],
+);
+
+/**
+ * Money spent. An expense counts from the moment it is saved; checking it
+ * is a second pair of eyes, not a gate. Nothing is deleted: a wrong
+ * expense is rejected with a reason and stays visible.
+ */
+export const expenses = sqliteTable(
+  "expenses",
+  {
+    id: id(),
+    date: text("date").notNull(),
+    amountPaise: integer("amount_paise").notNull(),
+    categoryId: text("category_id").notNull().references(() => masterItems.id),
+    placeId: text("place_id").references(() => places.id),
+    teamId: text("team_id").references(() => teams.id),
+    paidFrom: text("paid_from", { enum: ["cash", "own", "bank", "upi"] }).notNull(),
+    spentBy: text("spent_by").notNull().references(() => people.id),
+    vendor: text("vendor"),
+    note: text("note"),
+    status: text("status", { enum: ["open", "checked", "rejected"] }).notNull().default("open"),
+    checkedAt: time("checked_at"),
+    checkedBy: text("checked_by"),
+    rejectReason: text("reject_reason"),
+    ...stamps,
+  },
+  (t) => [
+    index("expenses_date_idx").on(t.date),
+    index("expenses_spent_by_idx").on(t.spentBy),
+    index("expenses_status_idx").on(t.status),
+  ],
+);

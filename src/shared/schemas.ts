@@ -104,7 +104,7 @@ export const roleSchema = z.object({
 
 // ---- Lists that admins can extend (cattle types, reasons, and later more)
 
-export const LISTS = ["cattle_type", "cattle_in", "cattle_out"] as const;
+export const LISTS = ["cattle_type", "cattle_in", "cattle_out", "expense_category"] as const;
 const listItemFields = z.object({
   nameGu: name,
   nameEn: name,
@@ -125,9 +125,15 @@ export const settingsSchema = z
     aidRatePaise: z.number().int().min(0).max(100_000_00),
     /** The most animals aid is paid for. 0 means no limit. */
     aidMaxAnimals: z.number().int().min(0).max(100_000),
+    /** An expense above this amount must be checked by a trustee. In paise. */
+    expenseTrusteeAbovePaise: z.number().int().min(0).max(100_00_00_000),
   })
   .partial();
-export const DEFAULT_SETTINGS = { aidRatePaise: 3000, aidMaxAnimals: 3000 };
+export const DEFAULT_SETTINGS = {
+  aidRatePaise: 3000,
+  aidMaxAnimals: 3000,
+  expenseTrusteeAbovePaise: 10_000_00,
+};
 
 // ---- Cattle register
 
@@ -155,6 +161,33 @@ export const cattleMoveSchema = z.object({
 export const cancelSchema = z.object({
   reason: z.string().trim().min(1, "reason_required").max(200),
 });
+
+// ---- Expenses
+
+export const PAID_FROM = ["cash", "own", "bank", "upi"] as const;
+const expenseFields = z.object({
+  date: day,
+  /** Money is always whole paise, never fractions of a rupee. */
+  amountPaise: z.number().int().min(1, "amount_required").max(100_00_00_000, "amount_too_big"),
+  categoryId: z.string().min(1, "category_required"),
+  placeId: z.string().nullable(),
+  teamId: z.string().nullable(),
+  paidFrom: z.enum(PAID_FROM),
+  /** The person who spent the money, when it is entered on their behalf. */
+  spentBy: z.string().min(1),
+  vendor: z.string().trim().max(80).nullable(),
+  note: z.string().trim().max(300).nullable(),
+  attachmentIds: z.array(z.string()).max(6),
+});
+export const expenseSchema = expenseFields.extend({
+  placeId: z.string().nullable().default(null),
+  teamId: z.string().nullable().default(null),
+  spentBy: z.string().min(1).optional(),
+  vendor: expenseFields.shape.vendor.default(null),
+  note: expenseFields.shape.note.default(null),
+  attachmentIds: expenseFields.shape.attachmentIds.default([]),
+});
+export const expensePatchSchema = expenseFields.partial();
 
 export type PersonInput = z.input<typeof personSchema>;
 export type PlaceInput = z.input<typeof placeSchema>;

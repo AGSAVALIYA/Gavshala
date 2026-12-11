@@ -28,6 +28,8 @@ const PIN = "246810";
   const shot = async (name, full = true) => {
     await page.waitForLoadState("networkidle");
     await page.evaluate(() => document.fonts.ready);
+    // A screen scrolled by typing would show its sticky header in the middle of a full-page picture.
+    await page.evaluate(() => window.scrollTo(0, 0));
     await page.waitForTimeout(350);
     await page.screenshot({ path: path.join(OUT, `${name}.png`), fullPage: full });
     console.log("saved", name);
@@ -105,6 +107,19 @@ const PIN = "246810";
   await shot("29-lists");
   await go("/settings/aid");
   await shot("30-aid", false);
+
+  // Expenses
+  await go("/expenses");
+  await shot("31-expenses");
+  await page.getByRole("link", { name: /18,500/ }).click();
+  await shot("32-expense");
+  await go("/expenses/new");
+  await page.locator("input").first().fill("1250");
+  await page.getByRole("radio", { name: "ઘાસચારો" }).click();
+  await page.getByRole("radio", { name: "મારા ખિસ્સામાંથી" }).click();
+  await shot("33-expense-add");
+  await go("/expenses/report");
+  await shot("34-expense-report");
 
   // The same home screen in English
   await page.evaluate(() => localStorage.setItem("gs_lang", "en"));

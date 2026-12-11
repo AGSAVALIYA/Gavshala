@@ -1,0 +1,692 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Camera, Check as CheckIcon, ChevronRight, Download, FileText, History, Paperclip, Pencil, Plus, TableProperties, X } from "lucide-react";
+import { useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { todayIST } from "../../shared/dates";
+import { formatRupees, rupeesToPaise } from "../../shared/money";
+import { PAID_FROM } from "../../shared/schemas";
+import type { Expense, ExpenseStatus, PaidFrom } from "../../shared/types";
+import { Shell } from "../components/Shell";
+import {
+  Button,
+  Check,
+  Choices,
+  DayChoice,
+  Empty,
+  Field,
+  inputClass,
+  Loading,
+  MonthNav,
+  Notice,
+  SectionTitle,
+  TextInput,
+  useToast,
+} from "../components/ui";
+import { api } from "../lib/api";
+import {
+  fullName,
+  useCan,
+  useDayText,
+  useErrorText,
+  useExpenses,
+  useItems,
+  useLabel,
+  useLists,
+  useMe,
+  usePeople,
+  usePlaces,
+  useSettings,
+  useTeams,
+} from "../lib/data";
+import { uploadFile } from "../lib/image";
+
+const BACK = "/expenses";
+const plainLink =
+  "pressable flex min-h-14 items-center justify-center gap-2 rounded-2xl border-x border-t border-line bg-card px-4 text-center text-lg font-semibold leading-tight";
+
+const badge: Record<ExpenseStatus, string> = {
+  open: "bg-saffron text-ink",
+  checked: "bg-ok text-white",
+  rejected: "bg-bad text-white",
+};
+
+function StatusBadge({ status }: { status: ExpenseStatus }) {
+  const { t } = useTranslation();
+  return (
+    <span className={`shrink-0 rounded-full px-3 py-0.5 text-sm font-semibold ${badge[status]}`}>
+      {t(`expenses.status.${status}`)}
+    </span>
+  );
+}
+
+/** Names for the things an expense points at. */
+function useNames() {
+  const { t } = useTranslation();
+  const label = useLabel();
+  const lists = useLists();
+  const places = usePlaces();
+  const teams = useTeams();
+  const people = usePeople();
+  return {
+    category: (e: Expense) => label(lists.data?.find((i) => i.id === e.categoryId)),
+    where: (e: Pick<Expense, "placeId" | "teamId">) =>
+      e.placeId
+        ? label(places.data?.find((p) => p.id === e.placeId))
+        : e.teamId
+          ? label(teams.data?.find((x) => x.id === e.teamId))
+          : t("expenses.general"),
+    person: (id: string | null) => {
+      const p = people.data?.find((x) => x.id === id);
+      return p ? fullName(p.name, p.honorific) : "—";
+    },
+  };
+}
+
+const counted = (list: Expense[]) => list.filter((e) => e.status !== "rejected");
+const sum = (list: Expense[]) => list.reduce((s, e) => s + e.amountPaise, 0);
+
+// ---- The month's expenses
+
+export function ExpensesHome() {
+  const { t } = useTranslation();
+  const canAdd = useCan("expenses.add");
+  const seesAll = useCan("expenses.view_all");
+  const [params, setParams] = useSearchParams();
+  const month = params.get("month") ?? todayIST().slice(0, 7);
+  const scope = seesAll && params.get("scope") !== "mine" ? "all" : "mine";
+  const onlyOpen = params.get("open") === "1";
+  const set = (key: string, value: string | null) => {
+    const next = new URLSearchParams(params);
+    if (value === null) next.delete(key);
+    else next.set(key, value);
+    setParams(next, { replace: true });
+  };
+
+  const expenses = useExpenses(month, scope);
+  const names = useNames();
+  const dayText = useDayText();
+  const all = expenses.data ?? [];
+  const shown = onlyOpen ? all.filter((e) => e.status === "open") : all;
+  const open = all.filter((e) => e.status === "open").length;
+
+  return (
+    <Shell title={t("expenses.title")} back="/">
+      {canAdd && (
+        <Link
+          to="/expenses/new"
+          className="pressable mb-4 flex min-h-16 items-center justify-center gap-2 rounded-2xl border-m-expense-deep bg-m-expense px-5 text-xl font-bold text-white"
+        >
+          <Plus className="size-7" aria-hidden />
+          {t("expenses.add")}
+        </Link>
+      )}
+      <MonthNav month={month} onChange={(m) => set("month", m)} />
+      {seesAll && (
+        <div className="mt-3">
+          <Choices
+            value={scope}
+            onChange={(v) => set("scope", v)}
+            options={[
+              { value: "all", label: t("expenses.all") },
+              { value: "mine", label: t("expenses.mine") },
+            ]}
+          />
+        </div>
+      )}
+
+      {expenses.isLoading ? (
+        <Loading />
+      ) : (
+        <>
+          <div className="mt-4 rounded-3xl bg-m-expense px-5 py-4 text-white">
+            <p className="text-lg opacity-90">{t("expenses.total")}</p>
+            <p className="text-5xl font-bold leading-tight tabular-nums">{formatRupees(sum(counted(all)))}</p>
+            <p className="opacity-90">
+              {t("expenses.count", { count: counted(all).length })}
+              {open > 0 && `, ${t("expenses.toCheck")}: ${open}`}
+            </p>
+          </div>
+          {all.length > 0 && (
+            <div className="mt-3 space-y-3">
+              <Link to={`/expenses/report?month=${month}&scope=${scope}`} className={plainLink}>
+                <TableProperties className="size-6 shrink-0" aria-hidden />
+                {t("expenses.report")}
+              </Link>
+              {open > 0 && (
+                <Check checked={onlyOpen} onChange={(on) => set("open", on ? "1" : null)} label={t("expenses.onlyToCheck")} />
+              )}
+            </div>
+          )}
+
+          {shown.length === 0 ? (
+            <div className="mt-4">
+              <Empty>{t("expenses.empty")}</Empty>
+            </div>
+          ) : (
+            <ul className="mt-4 space-y-2">
+              {shown.map((e) => (
+                <li key={e.id}>
+                  <Link
+                    to={`/expenses/${e.id}`}
+                    className={`flex min-h-16 items-center gap-3 rounded-2xl border border-line bg-card px-4 py-2.5 ${e.status === "rejected" ? "opacity-60" : ""}`}
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-baseline justify-between gap-2">
+                        <span className={`text-2xl font-bold tabular-nums ${e.status === "rejected" ? "line-through" : ""}`}>
+                          {formatRupees(e.amountPaise)}
+                        </span>
+                        <StatusBadge status={e.status} />
+                      </span>
+                      <span className="block text-lg font-semibold leading-tight">{names.category(e)}</span>
+                      <span className="block text-sm leading-snug text-ink-soft">
+                        {names.where(e)}, {dayText(e.date)}
+                        {scope === "all" && `, ${names.person(e.spentBy)}`}
+                        {e.attachmentIds.length > 0 && <Paperclip className="ml-1.5 inline size-4" aria-label={t("expenses.bill")} />}
+                      </span>
+                    </span>
+                    <ChevronRight className="size-5 shrink-0 text-ink-soft" aria-hidden />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </Shell>
+  );
+}
+
+// ---- Adding or correcting an expense
+
+export function ExpenseForm() {
+  const { id } = useParams();
+  const { t } = useTranslation();
+  const existing = useQuery({
+    queryKey: ["expenses", "one", id],
+    queryFn: () => api.get<Expense>(`/expenses/${id}`),
+    enabled: !!id,
+  });
+  if (id && existing.isLoading) return <Shell title={t("expenses.editTitle")} back={true}><Loading /></Shell>;
+  if (id && !existing.data) return <Shell title={t("expenses.editTitle")} back={true}><Empty>{t("errors.not_found")}</Empty></Shell>;
+  return <ExpenseFormInner key={id ?? "new"} existing={existing.data} />;
+}
+
+function ExpenseFormInner({ existing }: { existing?: Expense }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const errorText = useErrorText();
+  const label = useLabel();
+  const me = useMe();
+  const people = usePeople();
+  const places = usePlaces();
+  const teams = useTeams();
+  const seesAll = useCan("expenses.view_all");
+  const categories = useItems("expense_category");
+  const myself = people.data?.find((p) => p.id === me.data?.personId);
+
+  const [amount, setAmount] = useState(existing ? String(existing.amountPaise / 100) : "");
+  const [categoryId, setCategoryId] = useState<string | null>(existing?.categoryId ?? null);
+  const [where, setWhere] = useState<string | null>(
+    existing ? (existing.placeId ? `place:${existing.placeId}` : existing.teamId ? `team:${existing.teamId}` : "general") : null,
+  );
+  const [paidFrom, setPaidFrom] = useState<PaidFrom | null>(existing?.paidFrom ?? null);
+  const [date, setDate] = useState(existing?.date ?? todayIST());
+  const [spentBy, setSpentBy] = useState<string | null>(existing?.spentBy ?? null);
+  const [vendor, setVendor] = useState(existing?.vendor ?? "");
+  const [note, setNote] = useState(existing?.note ?? "");
+  const [bills, setBills] = useState<string[]>(existing?.attachmentIds ?? []);
+  const [uploading, setUploading] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
+
+  // A doctor's expense is nearly always medicine, and a person usually spends for their own place.
+  const category = categoryId ?? (myself?.kind === "doctor" ? categories.find((c) => c.key === "medical")?.id : null) ?? null;
+  const place = where ?? (myself?.placeId ? `place:${myself.placeId}` : null);
+  const spender = spentBy ?? me.data?.personId ?? null;
+
+  const addBills = async (files: FileList | null) => {
+    if (!files?.length) return;
+    setUploading(true);
+    setError(null);
+    try {
+      for (const file of [...files].slice(0, 6 - bills.length)) {
+        const fileId = await uploadFile(file);
+        setBills((now) => [...now, fileId]);
+      }
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setUploading(false);
+      if (picker.current) picker.current.value = "";
+    }
+  };
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const amountPaise = rupeesToPaise(amount);
+    if (!amountPaise) return setError(t("errors.amount_required"));
+    if (!category) return setError(t("errors.category_required"));
+    if (!paidFrom) return setError(t("errors.paid_required"));
+    setBusy(true);
+    setError(null);
+    const [kind, whereId] = (place ?? "general").split(":");
+    const data = {
+      date,
+      amountPaise,
+      categoryId: category,
+      placeId: kind === "place" ? whereId : null,
+      teamId: kind === "team" ? whereId : null,
+      paidFrom,
+      ...(seesAll && spender ? { spentBy: spender } : {}),
+      vendor: vendor.trim() || null,
+      note: note.trim() || null,
+      attachmentIds: bills,
+    };
+    try {
+      const expenseId = existing
+        ? (await api.patch(`/expenses/${existing.id}`, data), existing.id)
+        : (await api.post<{ id: string }>("/expenses", data)).id;
+      await qc.invalidateQueries({ queryKey: ["expenses"] });
+      toast(t("common.saved"));
+      navigate(existing ? `/expenses/${expenseId}` : BACK, { replace: true });
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const active = <T extends { isActive: boolean }>(list: T[] | undefined) => (list ?? []).filter((x) => x.isActive);
+  const whereOptions = [
+    ...active(places.data).map((p) => ({ value: `place:${p.id}`, label: label(p) })),
+    ...active(teams.data).map((x) => ({ value: `team:${x.id}`, label: label(x) })),
+    { value: "general", label: t("expenses.general") },
+  ];
+  const mine = spender === me.data?.personId;
+
+  return (
+    <Shell title={t(existing ? "expenses.editTitle" : "expenses.add")} back={existing ? `/expenses/${existing.id}` : BACK}>
+      <form className="space-y-5" onSubmit={save}>
+        <Field label={t("expenses.amount")}>
+          <span className="flex items-center gap-2">
+            <span className="text-4xl font-bold text-ink-soft">₹</span>
+            <input
+              autoFocus={!existing}
+              inputMode="decimal"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))}
+              className="block min-h-16 w-full min-w-0 rounded-2xl border-2 border-line bg-card px-4 text-4xl font-bold tabular-nums text-ink focus:border-brand focus:outline-none"
+            />
+          </span>
+        </Field>
+        <div>
+          <p className="mb-1.5 font-semibold">{t("expenses.category")}</p>
+          <Choices value={category} onChange={setCategoryId} options={categories.map((c) => ({ value: c.id, label: label(c) }))} />
+        </div>
+        <div>
+          <p className="mb-1.5 font-semibold">{t("expenses.where")}</p>
+          <Choices value={place} onChange={setWhere} options={whereOptions} />
+        </div>
+        <div>
+          <p className="mb-1.5 font-semibold">{t("expenses.paidFrom")}</p>
+          <Choices<PaidFrom | null>
+            value={paidFrom}
+            onChange={setPaidFrom}
+            options={PAID_FROM.map((p) => ({
+              value: p,
+              label: p === "own" && !mine ? t("expenses.paidOwnOther") : t(`expenses.paid.${p}`),
+            }))}
+          />
+        </div>
+        <div>
+          <p className="mb-1.5 font-semibold">{t("expenses.date")}</p>
+          <DayChoice value={date} onChange={setDate} />
+        </div>
+
+        <div>
+          <p className="mb-1.5 font-semibold">{t("expenses.bill")}</p>
+          {bills.length > 0 && (
+            <ul className="mb-2 flex flex-wrap gap-2">
+              {bills.map((fileId) => (
+                <li key={fileId} className="relative">
+                  <BillThumb id={fileId} />
+                  <button
+                    type="button"
+                    aria-label={t("expenses.removeBill")}
+                    onClick={() => setBills(bills.filter((b) => b !== fileId))}
+                    className="absolute -right-2 -top-2 flex size-9 items-center justify-center rounded-full bg-bad text-white"
+                  >
+                    <X className="size-5" aria-hidden />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <input
+            ref={picker}
+            type="file"
+            accept="image/*,application/pdf"
+            multiple
+            hidden
+            onChange={(e) => void addBills(e.target.files)}
+          />
+          {bills.length < 6 && (
+            <Button
+              variant="plain"
+              disabled={uploading}
+              icon={<Camera className="size-6 shrink-0" aria-hidden />}
+              onClick={() => picker.current?.click()}
+            >
+              {uploading ? t("expenses.uploading") : t("expenses.addBill")}
+            </Button>
+          )}
+        </div>
+
+        <Field label={t("expenses.vendor")}>
+          <TextInput value={vendor} onChange={(e) => setVendor(e.target.value)} maxLength={80} />
+        </Field>
+        {seesAll && (
+          <Field label={t("expenses.spentBy")}>
+            <select className={inputClass} value={spender ?? ""} onChange={(e) => setSpentBy(e.target.value)}>
+              {(people.data ?? [])
+                .filter((p) => p.isActive || p.id === spender)
+                .map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {fullName(p.name, p.honorific)}
+                  </option>
+                ))}
+            </select>
+          </Field>
+        )}
+        <Field label={t("expenses.note")}>
+          <TextInput value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} />
+        </Field>
+        {error && <Notice>{error}</Notice>}
+        <Button type="submit" variant="ok" disabled={busy || uploading}>
+          {t("common.save")}
+        </Button>
+      </form>
+    </Shell>
+  );
+}
+
+/** A small picture of a bill; a PDF shows as a page icon. Opens full size in a new tab. */
+function BillThumb({ id }: { id: string }) {
+  const { t } = useTranslation();
+  const [isImage, setIsImage] = useState(true);
+  return (
+    <a
+      href={`/api/files/${id}`}
+      target="_blank"
+      rel="noreferrer"
+      aria-label={t("expenses.bill")}
+      className="flex size-24 items-center justify-center overflow-hidden rounded-xl border-2 border-line bg-card"
+    >
+      {isImage ? (
+        <img src={`/api/files/${id}`} alt="" className="size-full object-cover" onError={() => setIsImage(false)} />
+      ) : (
+        <FileText className="size-10 text-ink-soft" aria-hidden />
+      )}
+    </a>
+  );
+}
+
+// ---- One expense: the facts, the bill, and checking it
+
+export function ExpenseView() {
+  const { id = "" } = useParams();
+  const { t, i18n } = useTranslation();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const errorText = useErrorText();
+  const names = useNames();
+  const dayText = useDayText();
+  const settings = useSettings();
+  const canSeeHistory = useCan("audit.view");
+  const checksSmall = useCan("expenses.check");
+  const checksLarge = useCan("expenses.check_large");
+  const expense = useQuery({ queryKey: ["expenses", "one", id], queryFn: () => api.get<Expense>(`/expenses/${id}`) });
+  const [asking, setAsking] = useState(false);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const e = expense.data;
+  if (expense.isLoading) return <Shell title={t("expenses.viewTitle")} back={BACK}><Loading /></Shell>;
+  if (!e) return <Shell title={t("expenses.viewTitle")} back={BACK}><Empty>{t("errors.not_found")}</Empty></Shell>;
+
+  const when = new Intl.DateTimeFormat(i18n.language === "en" ? "en-IN" : "gu-IN", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "Asia/Kolkata",
+  });
+  const facts: [string, string][] = [
+    [t("expenses.where"), names.where(e)],
+    [t("expenses.date"), dayText(e.date, true)],
+    [t("expenses.paidFrom"), e.paidFrom === "own" ? t("expenses.paidOwnOther") : t(`expenses.paid.${e.paidFrom}`)],
+    [t("expenses.spentBy"), names.person(e.spentBy)],
+    ...(e.vendor ? ([[t("history.fields.vendor"), e.vendor]] as [string, string][]) : []),
+    ...(e.note ? ([[t("expenses.note"), e.note]] as [string, string][]) : []),
+    [t("expenses.enteredBy"), names.person(e.createdByPersonId)],
+    [t("expenses.enteredAt"), when.format(e.createdAt)],
+    ...(e.status === "checked" ? ([[t("expenses.checkedBy"), names.person(e.checkedByPersonId)]] as [string, string][]) : []),
+    ...(e.status === "rejected"
+      ? ([
+          [t("expenses.rejectedBy"), names.person(e.checkedByPersonId)],
+          [t("common.reason"), e.rejectReason ?? "—"],
+        ] as [string, string][])
+      : []),
+  ];
+  // Someone who checks small expenses should know why this one has no button for them.
+  const waitsForTrustee =
+    e.status === "open" &&
+    !e.canCheck &&
+    checksSmall &&
+    !checksLarge &&
+    e.amountPaise > (settings.data?.expenseTrusteeAbovePaise ?? Infinity);
+
+  const act = async (path: string, data: unknown, done: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post(`/expenses/${e.id}/${path}`, data);
+      await qc.invalidateQueries({ queryKey: ["expenses"] });
+      toast(done);
+      setAsking(false);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Shell title={t("expenses.viewTitle")} back={BACK}>
+      <div className="text-center">
+        <p className={`text-6xl font-bold tabular-nums ${e.status === "rejected" ? "text-ink-soft line-through" : ""}`}>
+          {formatRupees(e.amountPaise)}
+        </p>
+        <p className="mt-1 text-2xl font-bold">{names.category(e)}</p>
+        <p className="mt-2">
+          <StatusBadge status={e.status} />
+        </p>
+      </div>
+
+      <dl className="mt-5 overflow-hidden rounded-2xl border border-line bg-card">
+        {facts.map(([k, v], i) => (
+          <div key={k} className={`flex items-baseline justify-between gap-4 px-4 py-3 ${i ? "border-t border-line" : ""}`}>
+            <dt className="shrink-0 text-ink-soft">{k}</dt>
+            <dd className="text-right font-semibold">{v}</dd>
+          </div>
+        ))}
+      </dl>
+
+      <SectionTitle>{t("expenses.bill")}</SectionTitle>
+      {e.attachmentIds.length ? (
+        <ul className="flex flex-wrap gap-2">
+          {e.attachmentIds.map((fileId) => (
+            <li key={fileId}>
+              <BillThumb id={fileId} />
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-ink-soft">{t("expenses.noBill")}</p>
+      )}
+
+      <div className="mt-6 space-y-3">
+        {error && !asking && <Notice>{error}</Notice>}
+        {waitsForTrustee && <Notice tone="info">{t("expenses.needsTrustee")}</Notice>}
+        {e.canCheck && !asking && (
+          <Button
+            variant="ok"
+            disabled={busy}
+            icon={<CheckIcon className="size-6 shrink-0" aria-hidden />}
+            onClick={() => act("check", {}, t("expenses.checked"))}
+          >
+            {t("expenses.check")}
+          </Button>
+        )}
+        {e.canEdit && !asking && (
+          <Link to={`/expenses/${e.id}/edit`} className={plainLink}>
+            <Pencil className="size-5" aria-hidden />
+            {t("common.edit")}
+          </Link>
+        )}
+        {canSeeHistory && !asking && (
+          <Link to={`/history?entity=expense&entityId=${e.id}`} className={plainLink}>
+            <History className="size-5" aria-hidden />
+            {t("common.history")}
+          </Link>
+        )}
+        {e.canReject && !asking && (
+          <Button variant="danger" onClick={() => setAsking(true)}>
+            {t("expenses.reject")}
+          </Button>
+        )}
+        {asking && (
+          <div className="space-y-3 rounded-2xl border-2 border-bad bg-card p-4">
+            <p>{t("expenses.rejectHelp")}</p>
+            <Field label={t("expenses.rejectWhy")}>
+              <TextInput autoFocus value={reason} onChange={(ev) => setReason(ev.target.value)} maxLength={200} />
+            </Field>
+            {error && <Notice>{error}</Notice>}
+            <Button
+              variant="bad"
+              disabled={busy}
+              onClick={() =>
+                reason.trim() ? act("reject", { reason }, t("expenses.rejected")) : setError(t("errors.reason_required"))
+              }
+            >
+              {t("expenses.rejectConfirm")}
+            </Button>
+            <Button variant="plain" onClick={() => setAsking(false)}>
+              {t("common.back")}
+            </Button>
+          </div>
+        )}
+      </div>
+    </Shell>
+  );
+}
+
+// ---- The month added up three ways, and the Excel file
+
+function Totals({ title, rows }: { title: string; rows: [string, number][] }) {
+  const top = Math.max(1, ...rows.map(([, paise]) => paise));
+  return (
+    <section className="mt-5">
+      <h2 className="mb-2 text-xl font-bold">{title}</h2>
+      <ul className="overflow-hidden rounded-2xl border border-line bg-card">
+        {rows.map(([name, paise], i) => (
+          <li key={name} className={`px-4 py-2.5 ${i ? "border-t border-line" : ""}`}>
+            <div className="flex items-baseline justify-between gap-3 text-lg">
+              <span>{name}</span>
+              <span className="font-bold tabular-nums">{formatRupees(paise)}</span>
+            </div>
+            <div className="mt-1 h-2 rounded-full bg-m-expense/15 print:hidden">
+              <div className="h-2 rounded-full bg-m-expense" style={{ width: `${(paise / top) * 100}%` }} />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function grouped(list: Expense[], nameOf: (e: Expense) => string): [string, number][] {
+  const totals = new Map<string, number>();
+  for (const e of list) totals.set(nameOf(e), (totals.get(nameOf(e)) ?? 0) + e.amountPaise);
+  return [...totals].sort((a, b) => b[1] - a[1]);
+}
+
+export function ExpenseReport() {
+  const { t } = useTranslation();
+  const seesAll = useCan("expenses.view_all");
+  const [params, setParams] = useSearchParams();
+  const month = params.get("month") ?? todayIST().slice(0, 7);
+  const scope = seesAll && params.get("scope") !== "mine" ? "all" : "mine";
+  const expenses = useExpenses(month, scope);
+  const names = useNames();
+  const list = counted(expenses.data ?? []);
+  const paidName = (e: Expense) => (e.paidFrom === "own" ? t("expenses.paidOwnOther") : t(`expenses.paid.${e.paidFrom}`));
+
+  const download = () => {
+    const cell = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+    const lines = [
+      [t("expenses.date"), t("expenses.amount"), t("expenses.category"), t("expenses.where"), t("expenses.paidFrom"), t("expenses.spentBy"), t("expenses.vendor"), t("expenses.note"), t("history.fields.status")],
+      ...[...list]
+        .reverse()
+        .map((e) => [e.date, e.amountPaise / 100, names.category(e), names.where(e), paidName(e), names.person(e.spentBy), e.vendor ?? "", e.note ?? "", t(`expenses.status.${e.status}`)]),
+    ];
+    // The mark at the start tells Excel the file is Unicode, so Gujarati shows correctly.
+    const csv = "﻿" + lines.map((l) => l.map(cell).join(",")).join("\r\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    a.download = `expenses-${month}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+
+  return (
+    <Shell title={t("expenses.report")} back={`${BACK}?month=${month}&scope=${scope}`}>
+      <MonthNav
+        month={month}
+        onChange={(m) => {
+          const next = new URLSearchParams(params);
+          next.set("month", m);
+          setParams(next, { replace: true });
+        }}
+      />
+      {expenses.isLoading ? (
+        <Loading />
+      ) : list.length === 0 ? (
+        <div className="mt-4">
+          <Empty>{t("expenses.empty")}</Empty>
+        </div>
+      ) : (
+        <>
+          <div className="mt-4 rounded-3xl bg-m-expense px-5 py-4 text-white print:bg-transparent print:px-0 print:text-ink">
+            <p className="text-lg opacity-90">
+              {t("expenses.total")} ({t(scope === "all" ? "expenses.all" : "expenses.mine")})
+            </p>
+            <p className="text-5xl font-bold leading-tight tabular-nums">{formatRupees(sum(list))}</p>
+            <p className="opacity-90">{t("expenses.count", { count: list.length })}</p>
+          </div>
+          <Totals title={t("expenses.byCategory")} rows={grouped(list, names.category)} />
+          <Totals title={t("expenses.byWhere")} rows={grouped(list, names.where)} />
+          <Totals title={t("expenses.byPaid")} rows={grouped(list, paidName)} />
+          <div className="mt-5 print:hidden">
+            <Button variant="plain" icon={<Download className="size-5 shrink-0" aria-hidden />} onClick={download}>
+              {t("expenses.download")}
+            </Button>
+          </div>
+        </>
+      )}
+    </Shell>
+  );
+}

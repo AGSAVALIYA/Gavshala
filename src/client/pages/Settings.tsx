@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { ALL, PERMISSIONS } from "../../shared/permissions";
+import { formatRupees } from "../../shared/money";
 import { formatPhone } from "../../shared/phone";
 import { LISTS } from "../../shared/schemas";
 import type { AuditEntry, ListItem, ListName, Named, Place, Role } from "../../shared/types";
@@ -395,10 +396,16 @@ export function AidSettings() {
   const { t } = useTranslation();
   const settings = useSettings();
   if (!settings.data) return <Shell title={t("settings.aid")} back="/settings"><Loading /></Shell>;
-  return <AidForm rupees={settings.data.aidRatePaise / 100} max={settings.data.aidMaxAnimals} />;
+  return (
+    <AidForm
+      rupees={settings.data.aidRatePaise / 100}
+      max={settings.data.aidMaxAnimals}
+      trusteeAbove={settings.data.expenseTrusteeAbovePaise / 100}
+    />
+  );
 }
 
-function AidForm({ rupees, max }: { rupees: number; max: number }) {
+function AidForm({ rupees, max, trusteeAbove }: { rupees: number; max: number; trusteeAbove: number }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -406,6 +413,7 @@ function AidForm({ rupees, max }: { rupees: number; max: number }) {
   const errorText = useErrorText();
   const [rate, setRate] = useState(String(rupees));
   const [most, setMost] = useState(String(max));
+  const [limit, setLimit] = useState(String(trusteeAbove));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -421,6 +429,7 @@ function AidForm({ rupees, max }: { rupees: number; max: number }) {
             await api.put("/settings", {
               aidRatePaise: Math.round(Number(rate) * 100),
               aidMaxAnimals: Math.round(Number(most)),
+              expenseTrusteeAbovePaise: Math.round(Number(limit) * 100),
             });
             await qc.invalidateQueries({ queryKey: ["settings"] });
             toast(t("common.saved"));
@@ -438,6 +447,9 @@ function AidForm({ rupees, max }: { rupees: number; max: number }) {
         <Field label={t("aid.max")} help={t("aid.maxHelp")}>
           <TextInput inputMode="numeric" value={most} onChange={(e) => setMost(e.target.value)} required />
         </Field>
+        <Field label={t("aid.trusteeAbove")}>
+          <TextInput inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value)} required />
+        </Field>
         {error && <Notice>{error}</Notice>}
         <Button type="submit" variant="ok" disabled={busy}>
           {t("common.save")}
@@ -451,6 +463,7 @@ function AidForm({ rupees, max }: { rupees: number; max: number }) {
 
 const PAGE = 50;
 const QUIET = ["login", "logout", "setup", "pin_changed"];
+const SHOW_FIELDS = ["update", "reject"];
 
 export function HistoryList() {
   const { t, i18n } = useTranslation();
@@ -498,7 +511,12 @@ export function HistoryList() {
     if (v === null || v === undefined || v === "") return "—";
     if (typeof v === "boolean") return t(v ? "common.yes" : "common.no");
     if (key === "placeId") return named(places.data, v) ?? "?";
-    if (key === "aidRatePaise") return `₹${Number(v) / 100}`;
+    if (key.endsWith("Paise")) return formatRupees(Number(v));
+    if (key === "teamId") return named(teams.data, v) ?? "?";
+    if (key === "spentBy") return person(v) ?? "?";
+    if (key === "categoryId") return named(lists.data, v) ?? "?";
+    if (key === "paidFrom") return t(`expenses.paid.${v}`);
+    if (key === "status") return t(`expenses.status.${v}`);
     if (key === "reportsTo" || key === "leadPersonId" || key === "personId") return person(v) ?? "?";
     if (key === "kind") return t(`kinds.${v}`);
     if (key === "honorific") return t(`honorific.${v}`);
@@ -523,7 +541,10 @@ export function HistoryList() {
         <>
           <ul className="space-y-2">
             {log.data.map((e) => {
-              const subject = QUIET.includes(e.action) ? null : about(e);
+              const quiet = QUIET.includes(e.action);
+              // Money records have no name; their amount says which one it is.
+              const amount = typeof e.after?.amountPaise === "number" ? formatRupees(e.after.amountPaise) : null;
+              const subject = quiet ? null : (about(e) ?? amount);
               const fields = e.after ? Object.keys(e.after) : [];
               return (
                 <li key={e.id} className="rounded-2xl border border-line bg-card px-4 py-3">
@@ -531,16 +552,18 @@ export function HistoryList() {
                     <span className="font-semibold">{e.userName ?? t("history.system")}</span>{" "}
                     {t(`history.actions.${e.action}`, e.action)}
                   </p>
-                  {subject && (
+                  {!quiet && e.entity !== "user" && (
                     <p className="font-semibold">
                       <span className="font-normal text-ink-soft">
-                        {t(`history.entities.${e.entity}`, e.entity)}:
+                        {t(`history.entities.${e.entity}`, e.entity)}
+                        {subject && ":"}
                       </span>{" "}
                       {subject}
                     </p>
                   )}
+                  {!quiet && e.entity === "user" && subject && <p className="font-semibold">{subject}</p>}
                   <p className="text-sm text-ink-soft">{when.format(e.at)}</p>
-                  {e.action === "update" && fields.length > 0 && (
+                  {SHOW_FIELDS.includes(e.action) && fields.length > 0 && (
                     <dl className="mt-2 space-y-1.5 border-t border-line pt-2">
                       {fields.map((k) => (
                         <div key={k}>

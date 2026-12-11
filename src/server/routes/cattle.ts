@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { dailyCounts, lowestFrom } from "../../shared/cattle";
 import { daysBetween, isDay, todayIST } from "../../shared/dates";
@@ -7,7 +7,8 @@ import { cancelSchema, cattleEntrySchema, cattleMoveSchema } from "../../shared/
 import type { CattleDaily, CattleEntry, CattleSummary } from "../../shared/types";
 import { requirePermission } from "../auth/middleware";
 import { audit } from "../db/audit";
-import { cattleMovements, masterItems, places, users } from "../db/schema";
+import { personOfLogin } from "../db/lookup";
+import { cattleMovements, masterItems, places } from "../db/schema";
 import type { AppEnv, Auth, DB } from "../env";
 import { ApiError, notFound } from "../errors";
 import { body } from "../validate";
@@ -31,13 +32,7 @@ function mayCancel(auth: Auth, row: Row): boolean {
 }
 
 async function toEntries(db: DB, auth: Auth, rows: Row[]): Promise<CattleEntry[]> {
-  const userIds = [...new Set(rows.flatMap((r) => [r.createdBy, r.cancelledBy]))].filter(
-    (id): id is string => !!id,
-  );
-  const owners = userIds.length
-    ? await db.select({ id: users.id, personId: users.personId }).from(users).where(inArray(users.id, userIds))
-    : [];
-  const personOf = new Map(owners.map((o) => [o.id, o.personId]));
+  const personOf = await personOfLogin(db);
   return rows.map((r) => ({
     id: r.id,
     date: r.date,
@@ -49,9 +44,9 @@ async function toEntries(db: DB, auth: Auth, rows: Row[]): Promise<CattleEntry[]
     note: r.note,
     transferId: r.transferId,
     createdAt: r.createdAt,
-    byPersonId: (r.createdBy && personOf.get(r.createdBy)) || null,
+    byPersonId: personOf(r.createdBy),
     cancelledAt: r.cancelledAt,
-    cancelledByPersonId: (r.cancelledBy && personOf.get(r.cancelledBy)) || null,
+    cancelledByPersonId: personOf(r.cancelledBy),
     cancelReason: r.cancelReason,
     canCancel: mayCancel(auth, r),
   }));

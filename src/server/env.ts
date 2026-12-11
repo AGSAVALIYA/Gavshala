@@ -3,6 +3,8 @@ import type * as schema from "./db/schema";
 
 export interface Env {
   DB: D1Database;
+  /** Bill photos and other uploaded files. */
+  FILES: R2Bucket;
   /** Mixed into every PIN hash, so a copied database alone cannot be brute-forced. */
   PIN_PEPPER: string;
   /** One-time code needed to create the first admin. */

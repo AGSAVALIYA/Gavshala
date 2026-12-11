@@ -8,6 +8,7 @@ import type { AppEnv } from "./env";
 import { ApiError } from "./errors";
 import { privateAuth, publicAuth } from "./routes/auth";
 import { cattleRoutes } from "./routes/cattle";
+import { expenseRoutes } from "./routes/expenses";
 import { listRoutes } from "./routes/lists";
 import { orgRoutes } from "./routes/org";
 import { peopleRoutes } from "./routes/people";
@@ -29,6 +30,7 @@ app.route("/", peopleRoutes);
 app.route("/", orgRoutes);
 app.route("/", listRoutes);
 app.route("/", cattleRoutes);
+app.route("/", expenseRoutes);
 
 app.notFound((c) => c.json<ApiErrorBody>({ error: "not_found" }, 404));
 app.onError((err, c) => {

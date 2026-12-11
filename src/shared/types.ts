@@ -78,7 +78,7 @@ export interface AuditEntry {
   after: Record<string, unknown> | null;
 }
 
-export type ListName = "cattle_type" | "cattle_in" | "cattle_out";
+export type ListName = "cattle_type" | "cattle_in" | "cattle_out" | "expense_category";
 
 /** One line of a list that admins can extend, such as a cattle type or a reason. */
 export interface ListItem extends Named {
@@ -92,6 +92,7 @@ export interface ListItem extends Named {
 export interface Settings {
   aidRatePaise: number;
   aidMaxAnimals: number;
+  expenseTrusteeAbovePaise: number;
 }
 
 /** One line of the cattle register: animals that came (+1) or left (-1). */
@@ -124,6 +125,35 @@ export interface CattleDaily {
   from: string;
   to: string;
   days: { date: string; counts: Record<string, number> }[];
+}
+
+export type PaidFrom = "cash" | "own" | "bank" | "upi";
+/** open = saved but not yet checked by the treasurer or a manager. */
+export type ExpenseStatus = "open" | "checked" | "rejected";
+
+export interface Expense {
+  id: string;
+  date: string;
+  amountPaise: number;
+  categoryId: string;
+  /** Where it belongs: a place, a mandal, or neither for the trust in general. */
+  placeId: string | null;
+  teamId: string | null;
+  paidFrom: PaidFrom;
+  spentBy: string;
+  vendor: string | null;
+  note: string | null;
+  status: ExpenseStatus;
+  checkedAt: number | null;
+  checkedByPersonId: string | null;
+  rejectReason: string | null;
+  createdAt: number;
+  createdByPersonId: string | null;
+  /** Bill photos. Each is shown from /api/files/<id>. */
+  attachmentIds: string[];
+  canEdit: boolean;
+  canCheck: boolean;
+  canReject: boolean;
 }
 
 export interface ApiErrorBody {

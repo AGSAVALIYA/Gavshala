@@ -15,6 +15,7 @@ import {
   CattleReport,
 } from "./pages/Cattle";
 import { ChangePin } from "./pages/ChangePin";
+import { ExpenseForm, ExpenseReport, ExpensesHome, ExpenseView } from "./pages/Expenses";
 import { Home } from "./pages/Home";
 import { Login } from "./pages/Login";
 import { MePage } from "./pages/Me";
@@ -99,6 +100,11 @@ function App() {
       <Route path="/cattle/entries" element={<CattleEntries />} />
       <Route path="/cattle/entries/:id" element={<CattleEntryView />} />
       <Route path="/cattle/report" element={<CattleReport />} />
+      <Route path="/expenses" element={<ExpensesHome />} />
+      <Route path="/expenses/new" element={<ExpenseForm />} />
+      <Route path="/expenses/report" element={<ExpenseReport />} />
+      <Route path="/expenses/:id" element={<ExpenseView />} />
+      <Route path="/expenses/:id/edit" element={<ExpenseForm />} />
       <Route path="/settings" element={<SettingsMenu />} />
       <Route path="/settings/lists" element={<ListsPage />} />
       <Route path="/settings/lists/new" element={<ListItemForm />} />

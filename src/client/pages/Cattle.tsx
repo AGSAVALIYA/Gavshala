@@ -1,7 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeftRight,
-  ChevronLeft,
   ChevronRight,
   Download,
   ListChecks,
@@ -14,7 +13,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
 import { aidEstimate } from "../../shared/cattle";
-import { addMonths, monthRange, todayIST } from "../../shared/dates";
+import { monthRange, todayIST } from "../../shared/dates";
 import type { CattleDaily, CattleEntry, ListItem, Place } from "../../shared/types";
 import { Shell } from "../components/Shell";
 import {
@@ -24,6 +23,7 @@ import {
   Empty,
   Field,
   Loading,
+  MonthNav,
   Notice,
   SectionTitle,
   Stepper,
@@ -566,8 +566,7 @@ export function CattleReport() {
   const lists = useLists();
   const settings = useSettings();
   const today = todayIST();
-  const thisMonth = today.slice(0, 7);
-  const [month, setMonth] = useState(thisMonth);
+  const [month, setMonth] = useState(today.slice(0, 7));
   const [placeId, setPlaceId] = useState<string | null>(null);
 
   const range = monthRange(month);
@@ -616,25 +615,10 @@ export function CattleReport() {
     URL.revokeObjectURL(a.href);
   };
 
-  const arrow = "pressable flex size-14 shrink-0 items-center justify-center rounded-2xl border-x border-t border-line bg-card disabled:opacity-40";
   return (
     <Shell title={t("cattle.report")} back={BACK}>
       <div className="print:hidden">
-        <div className="flex items-center gap-3">
-          <button type="button" className={arrow} aria-label={t("cattle.prevMonth")} onClick={() => setMonth(addMonths(month, -1))}>
-            <ChevronLeft className="size-7" aria-hidden />
-          </button>
-          <p className="flex-1 text-center text-2xl font-bold">{monthName}</p>
-          <button
-            type="button"
-            className={arrow}
-            aria-label={t("cattle.nextMonth")}
-            disabled={month >= thisMonth}
-            onClick={() => setMonth(addMonths(month, 1))}
-          >
-            <ChevronRight className="size-7" aria-hidden />
-          </button>
-        </div>
+        <MonthNav month={month} onChange={setMonth} />
         <div className="mt-3">
           <Choices
             value={placeId}

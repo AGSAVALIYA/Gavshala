@@ -14,6 +14,8 @@ export default defineConfig({
     },
     env: {
       DB: bindings.d1({ name: database.name, id: database.id }),
+      // Bill photos and other uploaded files.
+      FILES: bindings.r2({ name: "gau-setu-files" }),
       // Set locally in .dev.vars; in production upload with `cf deploy --secrets-file`.
       PIN_PEPPER: bindings.secret(),
       SETUP_TOKEN: bindings.secret(),

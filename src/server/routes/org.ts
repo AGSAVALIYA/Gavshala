@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, lt } from "drizzle-orm";
+import { and, asc, desc, eq, lt } from "drizzle-orm";
 import { Hono } from "hono";
 import { ALL, PERMISSIONS } from "../../shared/permissions";
 import {
@@ -12,6 +12,7 @@ import {
 import type { AuditEntry, Place, Role, Team } from "../../shared/types";
 import { requirePermission } from "../auth/middleware";
 import { audit, changed } from "../db/audit";
+import { personOfLogin } from "../db/lookup";
 import {
   auditLog,
   people,
@@ -217,15 +218,7 @@ export const orgRoutes = new Hono<AppEnv>()
       .limit(limit);
     // An entry about a login is really about a person; send who, so the
     // screen can show a name instead of an id.
-    const loginIds = [...new Set(rows.filter((r) => r.log.entity === "user").map((r) => r.log.entityId))]
-      .filter((id): id is string => !!id);
-    const owners = loginIds.length
-      ? await db
-          .select({ id: users.id, personId: users.personId })
-          .from(users)
-          .where(inArray(users.id, loginIds))
-      : [];
-    const ownerOf = new Map(owners.map((o) => [o.id, o.personId]));
+    const personOf = await personOfLogin(db);
     const out: AuditEntry[] = rows.map(({ log, userName }) => ({
       id: log.id,
       at: log.at,
@@ -233,7 +226,7 @@ export const orgRoutes = new Hono<AppEnv>()
       action: log.action,
       entity: log.entity,
       entityId: log.entityId,
-      aboutPersonId: log.entity === "user" && log.entityId ? (ownerOf.get(log.entityId) ?? null) : null,
+      aboutPersonId: log.entity === "user" ? personOf(log.entityId) : null,
       before: log.before,
       after: log.after,
     }));

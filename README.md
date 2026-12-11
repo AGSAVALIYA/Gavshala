@@ -16,12 +16,19 @@ built so that a volunteer who rarely uses apps can still use it.
   writes both sides. The count can never go below zero. A wrong entry is cancelled with a reason, not erased.
 - Day-wise cattle register for any month, with animal-days and the expected government aid
   (₹30 per animal per day by default), as an Excel file or a printout.
-- Lists (cattle types, reasons) and the aid rate can be changed by an admin, without a programmer.
+- Expenses: amount, kind, for which place or mandal, where the money came from, and a photo of the bill
+  (shrunk on the phone before upload, so it works on a slow network). Volunteers see their own;
+  the treasurer, manager and trustees see all.
+- An expense counts as soon as it is saved. Someone else then ticks it as checked; nobody can check their
+  own, and above ₹10,000 (changeable) a trustee must. A wrong expense is rejected with a reason, not erased.
+- The month's expenses added up by kind, by place or mandal, and by where the money came from, with an Excel file.
+- Lists (cattle types, reasons, kinds of expense), the aid rate and the expense limit can be changed by an
+  admin, without a programmer.
 - Roles and rights that an admin can change from the Settings screen.
 - History: every change is recorded with who made it, when, and the old and new value.
 - Gujarati and English, switchable at any time.
 
-Expenses, slip books, events and bank are shown on the home screen as "coming soon".
+Slip books, events and bank are shown on the home screen as "coming soon".
 
 ## Run it on your computer
 
@@ -55,10 +62,11 @@ Open http://localhost:5173 and log in with any of these, PIN `246810`:
 | Mobile number | Who | Sees |
 |---|---|---|
 | 90000 00001 | મહેશ પટેલ, admin | Everything |
-| 90000 00002 | ગીતા જાની, trustee | History, hidden numbers |
-| 90000 00004 | ભરત ડાભી, manager | Can add and edit members and mandals, record and cancel cattle entries |
-| 90000 00005 | ડૉ. હિતેશ ભટ્ટ, doctor | Can record cattle entries |
-| 90000 00009 | સંજય પરમાર, volunteer | Members, mandals and the cattle count (view only) |
+| 90000 00002 | ગીતા જાની, trustee | History, hidden numbers, all expenses; checks large expenses |
+| 90000 00003 | કિશોર ગોહિલ, treasurer | All expenses; checks them |
+| 90000 00004 | ભરત ડાભી, manager | Adds and edits members and mandals, records cattle entries, sees and checks expenses |
+| 90000 00005 | ડૉ. હિતેશ ભટ્ટ, doctor | Records cattle entries and his own expenses (medicine is pre-selected) |
+| 90000 00009 | સંજય પરમાર, volunteer | Members, mandals, the cattle count (view only), his own expenses |
 
 All demo names and numbers are made up. The seed script refuses to run against
 anything except `localhost`.
@@ -74,7 +82,7 @@ npm run db:reset:local
 | Command | What it does |
 |---|---|
 | `npm run dev` | Runs the app locally with a local database |
-| `npm run seed` | Adds demo members, logins, mandals and six weeks of cattle entries to the local app |
+| `npm run seed` | Adds demo members, logins, mandals, six weeks of cattle entries and 15 expenses to the local app |
 | `npm test` | Runs the unit tests |
 | `npm run typecheck` | Checks the code for type errors |
 | `npm run build` | Builds the app for deployment |
@@ -101,7 +109,8 @@ on the Roles screen by itself. All screen text lives in `src/client/i18n/gu.ts` 
 Not needed while building. When the time comes, the steps are:
 
 1. Create a Cloudflare account owned by the trust and sign in with `npx cf auth login`.
-2. Create the D1 database (`npx cf d1 create`) and put its id in `database.json`.
+2. Create the D1 database (`npx cf d1 create`) and put its id in `database.json`. The file bucket for
+   bill photos (`gau-setu-files`) is declared in `cloudflare.config.ts` and is created on deploy.
 3. `npm run db:migrate:remote`
 4. Store two long random values as Worker secrets named `PIN_PEPPER` and `SETUP_TOKEN`
    (`npx cf workers secrets update`).

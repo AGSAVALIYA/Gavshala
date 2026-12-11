@@ -5,6 +5,7 @@ import { addDays, todayIST } from "../../shared/dates";
 import type {
   CattleEntry,
   CattleSummary,
+  Expense,
   Honorific,
   ListItem,
   ListName,
@@ -64,6 +65,12 @@ export const useCattleEntries = (limit: number) =>
   useQuery({
     queryKey: ["cattle", "entries", limit],
     queryFn: () => api.get<CattleEntry[]>(`/cattle/entries?limit=${limit}`),
+  });
+
+export const useExpenses = (month: string, scope: "mine" | "all") =>
+  useQuery({
+    queryKey: ["expenses", month, scope],
+    queryFn: () => api.get<Expense[]>(`/expenses?month=${month}&scope=${scope}`),
   });
 
 /** Writes a stored day ("2026-12-11") the way people say it. */
