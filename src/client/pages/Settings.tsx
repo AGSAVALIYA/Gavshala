@@ -524,7 +524,7 @@ export function HistoryList() {
             ? (events.data?.find((x) => x.id === e.entityId)?.name ?? null)
           : e.entity === "staff_pay"
             ? person(e.entityId)
-          : e.entity === "salary_payment"
+          : e.entity === "salary_payment" || e.entity === "reimbursement"
             ? person(e.after?.personId ?? e.before?.personId)
           : e.entity === "asset"
             ? (assets.data?.find((x) => x.id === e.entityId)?.name ?? null)

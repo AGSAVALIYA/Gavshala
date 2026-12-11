@@ -257,6 +257,8 @@ export const expenses = sqliteTable(
     checkedAt: time("checked_at"),
     checkedBy: text("checked_by"),
     rejectReason: text("reject_reason"),
+    /** For own-pocket expenses: the payment that gave the money back. */
+    reimbursementId: text("reimbursement_id"),
     ...stamps,
   },
   (t) => [
@@ -550,4 +552,24 @@ export const bankTxns = sqliteTable(
     fingerprint: text("fingerprint").notNull(),
   },
   (t) => [uniqueIndex("bank_txns_fingerprint_idx").on(t.accountId, t.fingerprint), index("bank_txns_date_idx").on(t.accountId, t.date)],
+);
+
+/**
+ * One payment that gives a member back what they spent from their own
+ * pocket. It covers one or more checked expenses of that member.
+ */
+export const reimbursements = sqliteTable(
+  "reimbursements",
+  {
+    id: id(),
+    personId: text("person_id").notNull().references(() => people.id),
+    date: text("date").notNull(),
+    amountPaise: integer("amount_paise").notNull(),
+    mode: text("mode", { enum: ["cash", "upi", "bank"] }).notNull(),
+    note: text("note"),
+    status: text("status", { enum: ["ok", "cancelled"] }).notNull().default("ok"),
+    cancelReason: text("cancel_reason"),
+    ...stamps,
+  },
+  (t) => [index("reimbursements_person_idx").on(t.personId)],
 );

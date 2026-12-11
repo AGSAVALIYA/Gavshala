@@ -33,6 +33,7 @@ import {
   SlipsHome,
 } from "./pages/Slips";
 import { ExpenseForm, ExpenseReport, ExpensesHome, ExpenseView } from "./pages/Expenses";
+import { PaybackHome, PaybackPerson } from "./pages/Payback";
 import { Home } from "./pages/Home";
 import { Login } from "./pages/Login";
 import { MePage } from "./pages/Me";
@@ -160,6 +161,8 @@ function App() {
       <Route path="/expenses" element={<ExpensesHome />} />
       <Route path="/expenses/new" element={<ExpenseForm />} />
       <Route path="/expenses/report" element={<ExpenseReport />} />
+      <Route path="/expenses/payback" element={<PaybackHome />} />
+      <Route path="/expenses/payback/:personId" element={<PaybackPerson />} />
       <Route path="/expenses/:id" element={<ExpenseView />} />
       <Route path="/expenses/:id/edit" element={<ExpenseForm />} />
       <Route path="/settings" element={<SettingsMenu />} />

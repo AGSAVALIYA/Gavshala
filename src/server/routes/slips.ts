@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, isNotNull, isNull, lte, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, lte, ne, or, sql, type SQL } from "drizzle-orm";
 import { Hono } from "hono";
 import { isDay, monthRange, todayIST } from "../../shared/dates";
 import { can } from "../../shared/permissions";
@@ -15,6 +15,7 @@ import {
 import type { CashRow, Donation, Handover, SlipBook } from "../../shared/types";
 import { requirePermission } from "../auth/middleware";
 import { audit, changed } from "../db/audit";
+import { fileChange, filesOf, linkFiles } from "../db/files";
 import { personOfLogin } from "../db/lookup";
 import { attachments, cashHandovers, donations, masterItems, people, slipBooks } from "../db/schema";
 import type { AppEnv, Auth, DB } from "../env";
@@ -85,10 +86,10 @@ async function toDonations(db: DB, auth: Auth, rows: DonationRow[], where: SQL |
   const [books, files] = await Promise.all([
     db.select().from(slipBooks),
     db
-      .select({ id: attachments.id, donationId: attachments.entityId })
+      .select({ id: attachments.id, entity: attachments.entity, entityId: attachments.entityId })
       .from(attachments)
       .innerJoin(donations, eq(donations.id, attachments.entityId))
-      .where(and(eq(attachments.entity, "donation"), where)),
+      .where(and(inArray(attachments.entity, ["donation", "donation_pay"]), where)),
   ]);
   return rows.map((r) => ({
     id: r.id,
@@ -109,7 +110,8 @@ async function toDonations(db: DB, auth: Auth, rows: DonationRow[], where: SQL |
     status: r.status,
     cancelReason: r.cancelReason,
     createdAt: r.createdAt,
-    attachmentIds: files.filter((f) => f.donationId === r.id).map((f) => f.id),
+    attachmentIds: filesOf(files, "donation", r.id),
+    payPhotoIds: filesOf(files, "donation_pay", r.id),
     ...donationRights(auth, r, books.find((b) => b.id === r.bookId)),
   }));
 }
@@ -135,22 +137,6 @@ async function assertPurpose(db: DB, purposeId: string | null | undefined) {
     .from(masterItems)
     .where(and(eq(masterItems.id, purposeId), eq(masterItems.list, "donation_purpose")));
   if (!found) throw new ApiError(400, "invalid_input");
-}
-
-/** Photos are uploaded first, then tied to the record when it is saved. */
-function linkFiles(db: DB, auth: Auth, entity: "donation" | "handover", entityId: string, ids: string[]) {
-  return ids.map((id) =>
-    db
-      .update(attachments)
-      .set({ entity, entityId })
-      .where(
-        and(
-          eq(attachments.id, id),
-          eq(attachments.createdBy, auth.userId),
-          or(isNull(attachments.entityId), eq(attachments.entityId, entityId)),
-        ),
-      ),
-  );
 }
 
 /** Cash from donations each person collected, and how much of it they have handed over. */
@@ -341,7 +327,7 @@ export const slipRoutes = new Hono<AppEnv>()
   .post("/donations", requirePermission("slips.fill"), body(donationSchema), async (c) => {
     const db = c.get("db");
     const auth = c.get("auth");
-    const { attachmentIds, ...input } = c.req.valid("json");
+    const { attachmentIds, payPhotoIds, ...input } = c.req.valid("json");
     if (input.date > todayIST()) throw new ApiError(400, "date_in_future");
     await assertPurpose(db, input.purposeId);
     await assertOpenEvent(db, input.eventId);
@@ -363,11 +349,12 @@ export const slipRoutes = new Hono<AppEnv>()
     await db.batch([
       db.insert(donations).values({ id, ...input, collectedBy, createdAt: now, updatedAt: now, createdBy: auth.userId }),
       ...linkFiles(db, auth, "donation", id, attachmentIds),
+      ...linkFiles(db, auth, "donation_pay", id, payPhotoIds),
       audit(c, {
         action: "create",
         entity: "donation",
         entityId: id,
-        after: { ...input, collectedBy, photos: attachmentIds.length },
+        after: { ...input, collectedBy, photos: attachmentIds.length, payPhotos: payPhotoIds.length },
       }),
     ]);
     return c.json({ id }, 201);
@@ -411,27 +398,24 @@ export const slipRoutes = new Hono<AppEnv>()
     const row = await loadDonation(db, auth, c.req.param("id"));
     const [book] = row.bookId ? await db.select().from(slipBooks).where(eq(slipBooks.id, row.bookId)) : [];
     if (!donationRights(auth, row, book).canEdit) throw forbidden();
-    const { attachmentIds, ...patch } = c.req.valid("json");
+    const { attachmentIds, payPhotoIds, ...patch } = c.req.valid("json");
     if (patch.date && patch.date > todayIST()) throw new ApiError(400, "date_in_future");
     await assertPurpose(db, patch.purposeId);
     if (patch.eventId !== undefined && patch.eventId !== row.eventId) await assertOpenEvent(db, patch.eventId);
 
-    const before = await db
-      .select({ id: attachments.id })
-      .from(attachments)
-      .where(and(eq(attachments.entity, "donation"), eq(attachments.entityId, row.id)));
-    const removed = attachmentIds ? before.filter((f) => !attachmentIds.includes(f.id)).map((f) => f.id) : [];
-    const added = (attachmentIds ?? []).filter((id) => !before.some((f) => f.id === id));
+    const [slipPhotos, pays] = await Promise.all([
+      fileChange(db, auth, "donation", row.id, attachmentIds),
+      fileChange(db, auth, "donation_pay", row.id, payPhotoIds),
+    ]);
     const diff = changed(
-      { ...row, photos: before.length },
-      { ...patch, ...(attachmentIds ? { photos: attachmentIds.length } : {}) },
+      { ...row, photos: slipPhotos.before, payPhotos: pays.before },
+      { ...patch, photos: slipPhotos.after, payPhotos: pays.after },
     );
-    if (!diff && !removed.length && !added.length) return c.json({ ok: true });
+    if (!diff && !slipPhotos.touched && !pays.touched) return c.json({ ok: true });
     await db.batch([
       db.update(donations).set({ ...patch, updatedAt: Date.now() }).where(eq(donations.id, row.id)),
-      // A removed photo is only untied; the file itself is kept.
-      ...removed.map((id) => db.update(attachments).set({ entity: "removed" }).where(eq(attachments.id, id))),
-      ...linkFiles(db, auth, "donation", row.id, added),
+      ...slipPhotos.statements,
+      ...pays.statements,
       audit(c, { action: "update", entity: "donation", entityId: row.id, ...(diff ?? { after: {} }) }),
     ]);
     return c.json({ ok: true });

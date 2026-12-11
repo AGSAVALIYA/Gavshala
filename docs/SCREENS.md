@@ -125,6 +125,25 @@ Trustees and the treasurer see everyone's salary; only the treasurer can change 
 |---|
 | <img src="screenshots/62-my-pay.png" width="250" alt="What a worker sees of their own salary"> |
 
+## Payment photos and giving money back (પાછા આપવાના પૈસા)
+
+A slip or donation that came by UPI, cheque or bank can carry a photo of the payment, apart from the slip photo.
+An expense can carry a payment screenshot, apart from the bill. When a member pays from their own pocket,
+the expense shows up for the treasurer once it is checked; the treasurer records giving the money back, with a
+screenshot, and the member sees that it came.
+
+| Donation by cheque with a photo of the cheque | Expense paid by UPI with the payment screenshot | Treasurer: how much is still to be given back |
+|---|---|---|
+| <img src="screenshots/70-slip-pay-photo.png" width="250" alt="Donation by cheque with a photo of the cheque"> | <img src="screenshots/69-expense-pay-photo.png" width="250" alt="Expense paid by UPI with the payment screenshot"> | <img src="screenshots/65-expenses-payback-card.png" width="250" alt="Treasurer: how much is still to be given back"> |
+
+| Who is owed how much, and what was given | Giving a member their money back, with a screenshot | The expense shows the money has come back |
+|---|---|---|
+| <img src="screenshots/66-payback.png" width="250" alt="Who is owed how much, and what was given"> | <img src="screenshots/67-payback-give.png" width="250" alt="Giving a member their money back, with a screenshot"> | <img src="screenshots/68-expense-paid-back.png" width="250" alt="The expense shows the money has come back"> |
+
+| What a volunteer sees of their own money |
+|---|
+| <img src="screenshots/71-my-payback.png" width="250" alt="What a volunteer sees of their own money"> |
+
 ## Equipment (સાધન સામગ્રી)
 
 Every member can see what the two places, each mandal and the trust own, and who keeps it.

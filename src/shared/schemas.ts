@@ -203,6 +203,8 @@ const expenseFields = z.object({
   vendor: z.string().trim().max(80).nullable(),
   note: z.string().trim().max(300).nullable(),
   attachmentIds: z.array(z.string()).max(6),
+  /** Screenshot of the UPI or bank payment, apart from the bill. */
+  payPhotoIds: z.array(z.string()).max(4),
 });
 export const expenseSchema = expenseFields.extend({
   placeId: z.string().nullable().default(null),
@@ -212,8 +214,20 @@ export const expenseSchema = expenseFields.extend({
   vendor: expenseFields.shape.vendor.default(null),
   note: expenseFields.shape.note.default(null),
   attachmentIds: expenseFields.shape.attachmentIds.default([]),
+  payPhotoIds: expenseFields.shape.payPhotoIds.default([]),
 });
 export const expensePatchSchema = expenseFields.partial();
+
+/** One payment that gives a member back what they spent from their own pocket, for one or more expenses. */
+export const REFUND_MODES = ["cash", "upi", "bank"] as const;
+export const reimbursementSchema = z.object({
+  personId: z.string().min(1),
+  expenseIds: z.array(z.string()).min(1, "expense_required").max(40),
+  date: day,
+  mode: z.enum(REFUND_MODES, "pay_mode_required"),
+  note: z.string().trim().max(200).nullable().default(null),
+  attachmentIds: z.array(z.string()).max(4).default([]),
+});
 
 // ---- Slip books, donations and cash handed over
 
@@ -260,6 +274,8 @@ const donationFields = z.object({
   eventId: z.string().nullable(),
   note: short(300),
   attachmentIds: z.array(z.string()).max(6),
+  /** Screenshot of the UPI payment or a photo of the cheque, apart from the slip itself. */
+  payPhotoIds: z.array(z.string()).max(4),
 });
 export const donationSchema = donationFields.extend({
   /** With a book, the slip number is needed too. Without one it is a direct donation. */
@@ -273,6 +289,7 @@ export const donationSchema = donationFields.extend({
   eventId: z.string().nullable().default(null),
   note: donationFields.shape.note.default(null),
   attachmentIds: donationFields.shape.attachmentIds.default([]),
+  payPhotoIds: donationFields.shape.payPhotoIds.default([]),
 });
 export const donationPatchSchema = donationFields.partial();
 /** A torn or spoiled paper slip: the number is used up, no money came. */

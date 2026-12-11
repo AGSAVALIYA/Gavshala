@@ -32,12 +32,15 @@ export function PhotoPicker({
   onChange,
   onBusy,
   max = 6,
+  label,
 }: {
   ids: string[];
   onChange: (ids: string[]) => void;
   /** Told while a photo is on its way, so the form can hold its save button. */
   onBusy?: (busy: boolean) => void;
   max?: number;
+  /** What the add button says; the slip-photo wording when left out. */
+  label?: string;
 }) {
   const { t } = useTranslation();
   const errorText = useErrorText();
@@ -99,7 +102,7 @@ export function PhotoPicker({
           icon={<Camera className="size-6 shrink-0" aria-hidden />}
           onClick={() => picker.current?.click()}
         >
-          {uploading ? t("slips.uploading") : t("slips.addPhoto")}
+          {uploading ? t("slips.uploading") : (label ?? t("slips.addPhoto"))}
         </Button>
       )}
       {error && (
@@ -108,5 +111,18 @@ export function PhotoPicker({
         </div>
       )}
     </div>
+  );
+}
+
+/** A row of stored photos, for a screen that only shows them. */
+export function PhotoRow({ ids }: { ids: string[] }) {
+  return (
+    <ul className="flex flex-wrap gap-2">
+      {ids.map((id) => (
+        <li key={id}>
+          <PhotoThumb id={id} />
+        </li>
+      ))}
+    </ul>
   );
 }

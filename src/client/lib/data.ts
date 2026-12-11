@@ -22,9 +22,11 @@ import type {
   ListName,
   Me,
   Named,
+  PaybackRow,
   Person,
   Place,
   Pledge,
+  Reimbursement,
   Role,
   SalaryPayment,
   Settings,
@@ -89,6 +91,18 @@ export const useExpenses = (month: string, scope: "mine" | "all") =>
   useQuery({
     queryKey: ["expenses", month, scope],
     queryFn: () => api.get<Expense[]>(`/expenses?month=${month}&scope=${scope}`),
+  });
+
+export const usePayback = () =>
+  useQuery({
+    queryKey: ["expenses", "payback"],
+    queryFn: () => api.get<{ rows: PaybackRow[]; reimbursements: Reimbursement[] }>("/payback"),
+  });
+export const usePaybackOf = (personId: string) =>
+  useQuery({
+    queryKey: ["expenses", "payback", personId],
+    queryFn: () => api.get<Expense[]>(`/payback/${personId}`),
+    enabled: !!personId,
   });
 
 export const useBooks = () =>

@@ -166,6 +166,10 @@ export interface Expense {
   createdByPersonId: string | null;
   /** Bill photos. Each is shown from /api/files/<id>. */
   attachmentIds: string[];
+  /** Screenshots of the UPI or bank payment. */
+  payPhotoIds: string[];
+  /** Set once own-pocket money was given back; points at the payment that did it. */
+  reimbursementId: string | null;
   canEdit: boolean;
   canCheck: boolean;
   canReject: boolean;
@@ -217,6 +221,8 @@ export interface Donation {
   cancelReason: string | null;
   createdAt: number;
   attachmentIds: string[];
+  /** Screenshot of the UPI payment or a photo of the cheque. */
+  payPhotoIds: string[];
   canEdit: boolean;
   canCancel: boolean;
 }
@@ -336,6 +342,32 @@ export interface Asset {
   condition: "good" | "repair" | "unusable";
   note: string | null;
   isActive: boolean;
+}
+
+/** One payment giving a member back what they spent from their own pocket. */
+export interface Reimbursement {
+  id: string;
+  personId: string;
+  date: string;
+  amountPaise: number;
+  mode: "cash" | "upi" | "bank";
+  note: string | null;
+  status: "ok" | "cancelled";
+  cancelReason: string | null;
+  paidByPersonId: string | null;
+  expenseIds: string[];
+  /** Screenshot of the transfer, or a signed note for cash. */
+  attachmentIds: string[];
+}
+
+/** Own-pocket money one member is still owed. */
+export interface PaybackRow {
+  personId: string;
+  /** Checked expenses: ready to be paid back. */
+  readyPaise: number;
+  readyCount: number;
+  /** Not checked yet: cannot be paid back until someone checks them. */
+  waitingPaise: number;
 }
 
 export interface BankTxn {

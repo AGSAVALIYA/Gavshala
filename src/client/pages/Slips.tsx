@@ -22,7 +22,7 @@ import { formatRupees, rupeesToPaise } from "../../shared/money";
 import { formatPhone } from "../../shared/phone";
 import { HANDOVER_TO, PAY_MODES } from "../../shared/schemas";
 import type { BookStatus, Donation, Handover, PayMode, SlipBook } from "../../shared/types";
-import { PhotoPicker, PhotoThumb } from "../components/Photos";
+import { PhotoPicker, PhotoRow, PhotoThumb } from "../components/Photos";
 import { EventChoice } from "./Events";
 import { Shell } from "../components/Shell";
 import {
@@ -651,6 +651,7 @@ function DonationFormInner({ existing, book, slipNo }: { existing?: Donation; bo
   const [eventId, setEventId] = useState<string | null>(existing ? existing.eventId : (book?.eventId ?? query.get("event")));
   const [note, setNote] = useState(existing?.note ?? "");
   const [photos, setPhotos] = useState<string[]>(existing?.attachmentIds ?? []);
+  const [payPhotos, setPayPhotos] = useState<string[]>(existing?.payPhotoIds ?? []);
   const [uploading, setUploading] = useState(false);
   const [spoiling, setSpoiling] = useState(false);
   const [reason, setReason] = useState("");
@@ -697,6 +698,8 @@ function DonationFormInner({ existing, book, slipNo }: { existing?: Donation; bo
       pan: pan.trim() || null,
       note: note.trim() || null,
       attachmentIds: photos,
+      // A screenshot or cheque photo only makes sense when the money did not come as cash.
+      payPhotoIds: mode === "cash" ? [] : payPhotos,
     };
     try {
       if (existing) await api.patch(`/donations/${existing.id}`, data);
@@ -754,9 +757,21 @@ function DonationFormInner({ existing, book, slipNo }: { existing?: Donation; bo
               />
             </div>
             {mode && mode !== "cash" && (
-              <Field label={t("slips.reference")}>
-                <TextInput value={reference} onChange={(e) => setReference(e.target.value)} maxLength={60} />
-              </Field>
+              <>
+                <Field label={t("slips.reference")}>
+                  <TextInput value={reference} onChange={(e) => setReference(e.target.value)} maxLength={60} />
+                </Field>
+                <div>
+                  <p className="mb-1.5 font-semibold">{t("slips.payPhoto")}</p>
+                  <PhotoPicker
+                    ids={payPhotos}
+                    onChange={setPayPhotos}
+                    onBusy={setUploading}
+                    max={4}
+                    label={t(mode === "cheque" ? "slips.addChequePhoto" : "slips.addPayPhoto")}
+                  />
+                </div>
+              </>
             )}
             <Field label={t("slips.donor")}>
               <TextInput value={donorName} onChange={(e) => setDonorName(e.target.value)} maxLength={80} />
@@ -938,6 +953,12 @@ export function DonationView() {
         </ul>
       ) : (
         <p className="text-ink-soft">{t("slips.noPhoto")}</p>
+      )}
+      {d.payPhotoIds.length > 0 && (
+        <>
+          <SectionTitle>{t("slips.payPhotoTitle")}</SectionTitle>
+          <PhotoRow ids={d.payPhotoIds} />
+        </>
       )}
 
       <div className="mt-6 space-y-3">

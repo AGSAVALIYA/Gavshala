@@ -80,6 +80,12 @@ if ((await api("GET", "/expenses?scope=all")).length) {
   await seedExpenses();
 }
 
+if ((await api("GET", "/payback")).reimbursements.length) {
+  console.log("Pay-backs are already here.");
+} else {
+  await seedPayback();
+}
+
 if ((await api("GET", "/slips/books")).length) {
   console.log("Receipt books are already here.");
 } else {
@@ -196,6 +202,16 @@ async function seedSlips() {
   const who = (name) => people.find((p) => p.name === name).id;
   const slipPhoto = readFileSync(new URL("./demo-slip.jpg", import.meta.url));
   const photo = async (as) => [(await as("POST", "/files", new Blob([slipPhoto], { type: "image/jpeg" }))).id];
+  // Made-up pictures of a UPI payment and a cheque, for slips where the money did not come as cash.
+  const payPictures = {
+    upi: readFileSync(new URL("./demo-upi.jpg", import.meta.url)),
+    cheque: readFileSync(new URL("./demo-cheque.jpg", import.meta.url)),
+  };
+  let payCount = 0;
+  const payPhoto = async (as, mode) =>
+    payPictures[mode] && payCount++ % 2 === 0
+      ? [(await as("POST", "/files", new Blob([payPictures[mode]], { type: "image/jpeg" }))).id]
+      : [];
 
   // The same "random" numbers every time, so the demo looks the same on every computer.
   let seed = 7;
@@ -245,6 +261,7 @@ async function seedSlips() {
         reference: mode === "upi" ? `UPI${400000 + rand(99999)}` : mode === "cheque" ? `00${1000 + rand(900)}` : null,
         purposeId: purpose && `donation_purpose:${purpose}`,
         attachmentIds: [],
+        payPhotoIds: await payPhoto(as, mode),
       });
     }
   };
@@ -716,6 +733,8 @@ async function seedExpenses() {
   const teams = await api("GET", "/teams");
   const bill = readFileSync(new URL("./demo-bill.jpg", import.meta.url));
   const withBill = async (as) => [(await as("POST", "/files", new Blob([bill], { type: "image/jpeg" }))).id];
+  const upiShot = readFileSync(new URL("./demo-upi.jpg", import.meta.url));
+  const withPayShot = async (as) => [(await as("POST", "/files", new Blob([upiShot], { type: "image/jpeg" }))).id];
 
   // who, days ago, rupees, category, where, paid from, paid to, note, then: who checks it (or rejects it)
   const rows = [
@@ -729,7 +748,7 @@ async function seedExpenses() {
     [jayesh, 6, 2500, "sound", { teamId: teams[0]?.id }, "own", "ઓમ સાઉન્ડ", "માઈક રિપેર", treasurer],
     [jayesh, 6, 1200, "travel", { teamId: teams[0]?.id }, "own", null, "ધૂન માટે ગાડી ભાડું", null],
     [manager, 5, 7250, "feed", { placeId: nandi }, "cash", "પટેલ ખાણ-દાણ", null, null],
-    [rekha, 4, 800, "travel", { teamId: teams[1]?.id }, "own", null, null, null],
+    [rekha, 4, 800, "travel", { teamId: teams[1]?.id }, "own", null, null, treasurer],
     [doctor, 3, 1850, "medical", { placeId: virdi }, "own", "કિસાન મેડિકલ", null, null, true],
     [manager, 2, 18500, "fodder", { placeId: virdi }, "cash", "શ્રી રામ ઘાસ ભંડાર", null, null, true],
     [sanjay, 1, 900, "vehicle", { placeId: virdi }, "own", null, "ટ્રેક્ટરનું ડીઝલ", null],
@@ -745,11 +764,34 @@ async function seedExpenses() {
       vendor,
       note,
       attachmentIds: hasBill ? await withBill(as) : [],
+      // The first UPI payment carries a screenshot of the payment.
+      payPhotoIds: paidFrom === "upi" ? await withPayShot(as) : [],
     });
     if (then?.reject) await then.reject("POST", `/expenses/${id}/reject`, { reason: then.reason });
     else if (then) await then("POST", `/expenses/${id}/check`);
   }
   console.log("  + expenses: 15 entries, some checked, one rejected, one waiting for a trustee");
+}
+
+/** Own-pocket money: the doctor already got his back; two volunteers are still owed theirs. */
+async function seedPayback() {
+  const day = (ago) => new Date(Date.now() + 5.5 * 3600_000 - ago * 86400_000).toISOString().slice(0, 10);
+  const treasurer = client();
+  await treasurer("POST", "/auth/login", { phone: "9000000003", pin: DEMO_PIN });
+  const doctor = (await api("GET", "/people")).find((p) => p.name === "ડૉ. હિતેશ ભટ્ટ");
+  const owed = doctor ? (await treasurer("GET", `/payback/${doctor.id}`)).filter((e) => e.status === "checked") : [];
+  if (!owed.length) return console.log("  (no checked own-pocket expense to pay back)");
+  const shot = readFileSync(new URL("./demo-upi.jpg", import.meta.url));
+  const { id: fileId } = await treasurer("POST", "/files", new Blob([shot], { type: "image/jpeg" }));
+  await treasurer("POST", "/payback", {
+    personId: doctor.id,
+    expenseIds: owed.map((e) => e.id),
+    date: day(14),
+    mode: "upi",
+    note: "રસીના પૈસા",
+    attachmentIds: [fileId],
+  });
+  console.log("  + pay-backs: the doctor's own-pocket money given back by UPI with a screenshot, two volunteers still owed");
 }
 
 /** About six weeks of a cattle register: an opening count, then daily life. */

@@ -273,6 +273,51 @@ const PIN = "246810";
   await page.getByRole("link", { name: "મારો પગાર" }).click();
   await shot("62-my-pay");
 
+  // Payment photos and giving own-pocket money back
+  const loginAs = async (phone) => {
+    await context.clearCookies();
+    await go("/login");
+    await page.evaluate(() => localStorage.clear());
+    await go("/login");
+    await page.locator("input").fill(phone);
+    await page.keyboard.press("Enter");
+    await page.keyboard.type(PIN);
+    await page.waitForURL(BASE + "/");
+  };
+  const attach = async (file, nth = 0) => {
+    const before = await page.locator('img[src^="/api/files/"]').count();
+    await page.locator('input[type="file"]').nth(nth).setInputFiles(path.join(__dirname, file));
+    await page.locator('img[src^="/api/files/"]').nth(before).waitFor();
+  };
+  await loginAs("9000000003");
+  await go("/expenses");
+  await shot("65-expenses-payback-card", false);
+  await go("/expenses/payback");
+  await shot("66-payback");
+  await openRow("જયેશ");
+  await page.getByRole("radio", { name: "UPI" }).click();
+  await attach("demo-upi.jpg");
+  await shot("67-payback-give");
+  const paidBack = await page.evaluate(async () => (await (await fetch("/api/payback")).json()).reimbursements[0].expenseIds[0]);
+  await go(`/expenses/${paidBack}`);
+  await shot("68-expense-paid-back");
+  await go("/expenses/new");
+  await page.locator("form input").first().fill("1850");
+  await page.getByRole("radio", { name: "UPI" }).click();
+  await attach("demo-upi.jpg", 1);
+  await page.getByText("પેમેન્ટનો સ્ક્રીનશોટ (હોય તો)").scrollIntoViewIfNeeded();
+  await shot("69-expense-pay-photo");
+  await go("/slips/new");
+  await page.locator("form input").first().fill("5001");
+  await page.getByRole("radio", { name: "ચેક" }).click();
+  await attach("demo-cheque.jpg");
+  await shot("70-slip-pay-photo");
+  await loginAs("9000000006");
+  await go("/expenses");
+  await page.getByRole("link", { name: /મારા પાછા આવવાના પૈસા/ }).click();
+  await page.waitForLoadState("networkidle");
+  await shot("71-my-payback");
+
   await browser.close();
   if (problems.length) {
     console.log("\nBrowser errors:\n" + [...new Set(problems)].join("\n"));

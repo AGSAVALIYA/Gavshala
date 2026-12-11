@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Camera, Check as CheckIcon, ChevronRight, Download, FileText, History, Paperclip, Pencil, Plus, TableProperties, X } from "lucide-react";
+import { Camera, Check as CheckIcon, ChevronRight, Download, FileText, HandCoins, History, Paperclip, Pencil, Plus, TableProperties, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
@@ -7,6 +7,7 @@ import { todayIST } from "../../shared/dates";
 import { formatRupees, rupeesToPaise } from "../../shared/money";
 import { PAID_FROM } from "../../shared/schemas";
 import type { Expense, ExpenseStatus, PaidFrom } from "../../shared/types";
+import { PhotoPicker, PhotoRow } from "../components/Photos";
 import { Shell } from "../components/Shell";
 import {
   Button,
@@ -35,6 +36,7 @@ import {
   useLabel,
   useLists,
   useMe,
+  usePayback,
   usePeople,
   usePlaces,
   useSettings,
@@ -108,6 +110,13 @@ export function ExpensesHome() {
   const expenses = useExpenses(month, scope);
   const names = useNames();
   const dayText = useDayText();
+  const me = useMe();
+  const canRefund = useCan("expenses.refund");
+  const payback = usePayback();
+  const owed = payback.data?.rows ?? [];
+  const mine = owed.find((r) => r.personId === me.data?.personId);
+  const mineOwed = (mine?.readyPaise ?? 0) + (mine?.waitingPaise ?? 0);
+  const toGive = owed.filter((r) => r.readyPaise > 0);
   const all = expenses.data ?? [];
   const shown = onlyOpen ? all.filter((e) => e.status === "open") : all;
   const open = all.filter((e) => e.status === "open").length;
@@ -121,6 +130,46 @@ export function ExpensesHome() {
         >
           <Plus className="size-7" aria-hidden />
           {t("expenses.add")}
+        </Link>
+      )}
+      {canRefund && toGive.length > 0 && (
+        <Link
+          to="/expenses/payback"
+          className="mb-4 flex min-h-16 items-center gap-3 rounded-2xl border-2 border-saffron bg-saffron/20 px-4 py-2.5"
+        >
+          <HandCoins className="size-8 shrink-0 text-m-expense" aria-hidden />
+          <span className="min-w-0 flex-1">
+            <span className="block text-lg font-semibold leading-tight">{t("payback.toGive")}</span>
+            <span className="block text-sm text-ink-soft">{t("payback.people", { count: toGive.length })}</span>
+          </span>
+          <span className="text-2xl font-bold tabular-nums">{formatRupees(toGive.reduce((s, r) => s + r.readyPaise, 0))}</span>
+          <ChevronRight className="size-5 shrink-0 text-ink-soft" aria-hidden />
+        </Link>
+      )}
+      {mine && mineOwed > 0 && (
+        <Link
+          to={`/expenses/payback/${mine.personId}`}
+          className="mb-4 flex min-h-16 items-center gap-3 rounded-2xl border border-line bg-card px-4 py-2.5"
+        >
+          <HandCoins className="size-8 shrink-0 text-m-expense" aria-hidden />
+          <span className="min-w-0 flex-1">
+            <span className="block text-lg font-semibold leading-tight">{t("payback.mine")}</span>
+            <span className="block text-sm text-ink-soft">{t("payback.mineHelp")}</span>
+          </span>
+          <span className="text-2xl font-bold tabular-nums">{formatRupees(mineOwed)}</span>
+          <ChevronRight className="size-5 shrink-0 text-ink-soft" aria-hidden />
+        </Link>
+      )}
+      {!canRefund && !mineOwed && (payback.data?.reimbursements.length ?? 0) > 0 && (
+        <Link to={`/expenses/payback/${me.data?.personId}`} className={`${plainLink} mb-4`}>
+          <HandCoins className="size-6 shrink-0" aria-hidden />
+          {t("payback.given")}
+        </Link>
+      )}
+      {canRefund && toGive.length === 0 && (
+        <Link to="/expenses/payback" className={`${plainLink} mb-4`}>
+          <HandCoins className="size-6 shrink-0" aria-hidden />
+          {t("payback.title")}
         </Link>
       )}
       <MonthNav month={month} onChange={(m) => set("month", m)} />
@@ -242,6 +291,8 @@ function ExpenseFormInner({ existing }: { existing?: Expense }) {
   const [vendor, setVendor] = useState(existing?.vendor ?? "");
   const [note, setNote] = useState(existing?.note ?? "");
   const [bills, setBills] = useState<string[]>(existing?.attachmentIds ?? []);
+  const [payPhotos, setPayPhotos] = useState<string[]>(existing?.payPhotoIds ?? []);
+  const [payBusy, setPayBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -290,6 +341,7 @@ function ExpenseFormInner({ existing }: { existing?: Expense }) {
       vendor: vendor.trim() || null,
       note: note.trim() || null,
       attachmentIds: bills,
+      payPhotoIds: payPhotos,
     };
     try {
       const expenseId = existing
@@ -393,6 +445,13 @@ function ExpenseFormInner({ existing }: { existing?: Expense }) {
           )}
         </div>
 
+        {paidFrom && paidFrom !== "cash" && (
+          <div>
+            <p className="mb-1.5 font-semibold">{t("expenses.payPhoto")}</p>
+            <PhotoPicker ids={payPhotos} onChange={setPayPhotos} onBusy={setPayBusy} max={4} label={t("expenses.addPayPhoto")} />
+          </div>
+        )}
+
         <Field label={t("expenses.vendor")}>
           <TextInput value={vendor} onChange={(e) => setVendor(e.target.value)} maxLength={80} />
         </Field>
@@ -413,7 +472,7 @@ function ExpenseFormInner({ existing }: { existing?: Expense }) {
           <TextInput value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} />
         </Field>
         {error && <Notice>{error}</Notice>}
-        <Button type="submit" variant="ok" disabled={busy || uploading}>
+        <Button type="submit" variant="ok" disabled={busy || uploading || payBusy}>
           {t("common.save")}
         </Button>
       </form>
@@ -458,6 +517,7 @@ export function ExpenseView() {
   const checksSmall = useCan("expenses.check");
   const checksLarge = useCan("expenses.check_large");
   const expense = useQuery({ queryKey: ["expenses", "one", id], queryFn: () => api.get<Expense>(`/expenses/${id}`) });
+  const payback = usePayback();
   const [asking, setAsking] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -499,6 +559,10 @@ export function ExpenseView() {
     checksSmall &&
     !checksLarge &&
     e.amountPaise > (settings.data?.expenseTrusteeAbovePaise ?? Infinity);
+
+  // Money from someone's own pocket: has it come back to them yet?
+  const paidBack = payback.data?.reimbursements.find((r) => r.id === e.reimbursementId);
+  const owes = e.paidFrom === "own" && e.status !== "rejected";
 
   const act = async (path: string, data: unknown, done: string) => {
     setBusy(true);
@@ -547,6 +611,47 @@ export function ExpenseView() {
         </ul>
       ) : (
         <p className="text-ink-soft">{t("expenses.noBill")}</p>
+      )}
+      {e.payPhotoIds.length > 0 && (
+        <>
+          <SectionTitle>{t("expenses.payPhotoTitle")}</SectionTitle>
+          <PhotoRow ids={e.payPhotoIds} />
+        </>
+      )}
+
+      {owes && (
+        <>
+          <SectionTitle>{t("payback.section")}</SectionTitle>
+          {e.reimbursementId ? (
+            <div className="rounded-2xl border-2 border-ok bg-card p-4">
+              <p className="flex items-center gap-2 text-lg font-bold text-ok">
+                <CheckIcon className="size-6 shrink-0" aria-hidden />
+                {t("payback.done")}
+              </p>
+              {paidBack && (
+                <>
+                  <p className="mt-1 text-ink-soft">
+                    {dayText(paidBack.date, true)}, {t(`payback.modes.${paidBack.mode}`)}, {names.person(paidBack.paidByPersonId)}
+                  </p>
+                  {paidBack.attachmentIds.length > 0 && (
+                    <div className="mt-3">
+                      <PhotoRow ids={paidBack.attachmentIds} />
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          ) : (
+            <Link
+              to={`/expenses/payback/${e.spentBy}`}
+              className="flex min-h-14 items-center gap-3 rounded-2xl border-2 border-saffron bg-saffron/20 px-4 py-3"
+            >
+              <HandCoins className="size-7 shrink-0 text-m-expense" aria-hidden />
+              <span className="min-w-0 flex-1 font-semibold">{t(e.status === "checked" ? "payback.pending" : "payback.afterCheck")}</span>
+              <ChevronRight className="size-5 shrink-0 text-ink-soft" aria-hidden />
+            </Link>
+          )}
+        </>
       )}
 
       <div className="mt-6 space-y-3">

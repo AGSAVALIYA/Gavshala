@@ -48,6 +48,12 @@ built so that a volunteer who rarely uses apps can still use it.
 - Salaries (પગાર): monthly pay for each paid worker, and each payment recorded as salary, advance or bonus
   with how and when it was given. The month shows who is paid in full and who is waiting. Trustees and the
   treasurer see all of it, only the treasurer can change it, and each worker sees only their own.
+- Payment photos: a slip or donation that came by UPI, cheque or bank can carry a photo of the payment
+  (screenshot or cheque), and an expense can carry a payment screenshot next to the bill.
+- Giving money back (પાછા આપવાના પૈસા): an expense a member paid from their own pocket shows up for the
+  treasurer once it is checked. The treasurer records giving the money back (cash, UPI or bank, with a
+  screenshot); the member sees that it came. Nobody can record a pay-back to themselves, and a wrong entry
+  is cancelled with a reason.
 - Equipment (સાધન સામગ્રી): what each place, each mandal and the trust own, how many, who keeps it and what
   needs repair. Everyone can see it; the treasurer, manager and mandal leads can change it. A mandal's page
   lists its own equipment.
@@ -114,7 +120,7 @@ npm run db:reset:local
 | Command | What it does |
 |---|---|
 | `npm run dev` | Runs the app locally with a local database |
-| `npm run seed` | Adds demo members, logins, mandals, six weeks of cattle entries, 15 expenses, 11 responsibilities, six receipt books with about 140 slips, four programs and events (one big event with duties, money and announcements), three bank accounts (one with six weeks of statement lines), four FDs, salaries for four workers and 27 pieces of equipment to the local app |
+| `npm run seed` | Adds demo members, logins, mandals, six weeks of cattle entries, 15 expenses, 11 responsibilities, six receipt books with about 140 slips, four programs and events (one big event with duties, money and announcements), three bank accounts (one with six weeks of statement lines), four FDs, salaries for four workers, 27 pieces of equipment, payment photos and one pay-back to the local app |
 | `npm test` | Runs the unit tests |
 | `npm run typecheck` | Checks the code for type errors |
 | `npm run build` | Builds the app for deployment |
