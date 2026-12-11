@@ -7,8 +7,9 @@ import { cancelSchema, cattleEntrySchema, cattleMoveSchema } from "../../shared/
 import type { CattleDaily, CattleEntry, CattleSummary } from "../../shared/types";
 import { requirePermission } from "../auth/middleware";
 import { audit } from "../db/audit";
+import { filesOf, linkFiles } from "../db/files";
 import { personOfLogin } from "../db/lookup";
-import { cattleMovements, masterItems, places } from "../db/schema";
+import { attachments, cattleMovements, masterItems, places } from "../db/schema";
 import type { AppEnv, Auth, DB } from "../env";
 import { ApiError, notFound } from "../errors";
 import { body } from "../validate";
@@ -33,6 +34,13 @@ function mayCancel(auth: Auth, row: Row): boolean {
 
 async function toEntries(db: DB, auth: Auth, rows: Row[]): Promise<CattleEntry[]> {
   const personOf = await personOfLogin(db);
+  // Few entries carry a photo, so the whole short list of cattle photos is read once.
+  const files = rows.length
+    ? await db
+        .select({ id: attachments.id, entity: attachments.entity, entityId: attachments.entityId })
+        .from(attachments)
+        .where(eq(attachments.entity, "cattle"))
+    : [];
   return rows.map((r) => ({
     id: r.id,
     date: r.date,
@@ -49,6 +57,7 @@ async function toEntries(db: DB, auth: Auth, rows: Row[]): Promise<CattleEntry[]
     cancelledByPersonId: personOf(r.cancelledBy),
     cancelReason: r.cancelReason,
     canCancel: mayCancel(auth, r),
+    attachmentIds: filesOf(files, "cattle", r.id),
   }));
 }
 
@@ -147,7 +156,7 @@ export const cattleRoutes = new Hono<AppEnv>()
 
   .post("/cattle/entries", requirePermission("cattle.record"), body(cattleEntrySchema), async (c) => {
     const db = c.get("db");
-    const { direction, ...input } = c.req.valid("json");
+    const { direction, attachmentIds, ...input } = c.req.valid("json");
     assertNotFuture(input.date);
     await assertPlace(db, input.placeId);
     await listItem(db, input.typeId, "cattle_type");
@@ -168,7 +177,13 @@ export const cattleRoutes = new Hono<AppEnv>()
     };
     await db.batch([
       db.insert(cattleMovements).values(values),
-      audit(c, { action: "create", entity: "cattle_entry", entityId: id, after: { ...input, direction } }),
+      ...linkFiles(db, c.get("auth"), "cattle", id, attachmentIds),
+      audit(c, {
+        action: "create",
+        entity: "cattle_entry",
+        entityId: id,
+        after: { ...input, direction, ...(attachmentIds.length ? { photos: attachmentIds.length } : {}) },
+      }),
     ]);
     return c.json({ id }, 201);
   })

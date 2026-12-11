@@ -20,6 +20,10 @@ and list screens show their totals and main buttons beside the list. Nothing is 
 |---|---|
 | <img src="screenshots/desktop-5-cattle-report.png" width="420" alt="Day-wise cattle report for the aid claim"> | <img src="screenshots/desktop-6-expense-form.png" width="420" alt="Forms stay narrow so they are easy to fill"> |
 
+| Land and map: totals and use at the left, the map and the land of each place beside them |
+|---|
+| <img src="screenshots/desktop-7-land.png" width="420" alt="Land and map on a computer"> |
+
 ## Login
 
 | Mobile number | 6-digit PIN on a big number pad | Changing the PIN |
@@ -160,6 +164,33 @@ screenshot, and the member sees that it came.
 | What a volunteer sees of their own money |
 |---|
 | <img src="screenshots/71-my-payback.png" width="250" alt="What a volunteer sees of their own money"> |
+
+## Land and map (જમીન અને નકશો)
+
+Every member can see the land of the two places and where they are. The manager and treasurer add land and
+its use; an admin puts each place on the map. The map pins in the demo data are rough spots, not the real ones.
+
+| Total land, the map of the two places, land by place and by use | One piece of land: size, ownership, what each part is used for, papers | Adding land with its uses |
+|---|---|---|
+| <img src="screenshots/72-land.png" width="250" alt="Total land, the map of the two places, land by place and by use"> | <img src="screenshots/73-land-parcel.png" width="250" alt="One piece of land: size, ownership, what each part is used for, papers"> | <img src="screenshots/74-land-add.png" width="250" alt="Adding land with its uses"> |
+
+| Putting a place on the map: stand there and press the button, or touch the map |
+|---|
+| <img src="screenshots/75-place-on-map.png" width="250" alt="Putting a place on the map"> |
+
+## Government aid claims (સરકારી સહાય)
+
+The amount comes from the cattle register. A claim is saved when it is made and marked when the money comes.
+
+| What is awaited and what has come | Marking that the money came | A new claim: the app works out the amount |
+|---|---|---|
+| <img src="screenshots/76-aid-claims.png" width="250" alt="What is awaited and what has come"> | <img src="screenshots/77-aid-claim-money-came.png" width="250" alt="Marking that the money came"> | <img src="screenshots/78-aid-claim-add.png" width="250" alt="A new claim: the app works out the amount"> |
+
+## Photos on cattle entries and WhatsApp messages
+
+| A photo with a cattle entry | The entry shows its photo | Thanking a donor on WhatsApp from the slip |
+|---|---|---|
+| <img src="screenshots/79-cattle-came-photo.png" width="250" alt="A photo with a cattle entry"> | <img src="screenshots/80-cattle-entry-photo.png" width="250" alt="The entry shows its photo"> | <img src="screenshots/81-slip-thank-on-whatsapp.png" width="250" alt="Thanking a donor on WhatsApp from the slip"> |
 
 ## Equipment (સાધન સામગ્રી)
 

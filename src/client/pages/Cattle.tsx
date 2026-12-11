@@ -3,6 +3,7 @@ import {
   ArrowLeftRight,
   ChevronRight,
   Download,
+  HandCoins,
   ListChecks,
   Minus,
   Plus,
@@ -15,6 +16,8 @@ import { Link, useNavigate, useParams } from "react-router";
 import { aidEstimate } from "../../shared/cattle";
 import { monthRange, todayIST } from "../../shared/dates";
 import type { CattleDaily, CattleEntry, ListItem, Place } from "../../shared/types";
+import { PhotoPicker, PhotoRow } from "../components/Photos";
+import { WhatsAppButton } from "../components/Share";
 import { Shell } from "../components/Shell";
 import {
   Button,
@@ -68,6 +71,7 @@ export function CattleHome() {
   const lists = useLists();
   const recent = useCattleEntries(5);
   const label = useLabel();
+  const dayText = useDayText();
   const canRecord = useCan("cattle.record");
 
   const rows = summary.data?.rows ?? [];
@@ -75,6 +79,20 @@ export function CattleHome() {
   const types = (lists.data ?? []).filter((i) => i.list === "cattle_type");
 
   const loading = summary.isLoading || places.isLoading || lists.isLoading;
+  // Today's count as a short message: one line per place, then the total.
+  const shareText = [
+    `${t("app.org")}: ${t("cattle.shareTitle", { day: dayText(todayIST(), true) })}`,
+    ...activePlaces(places.data).flatMap((place) => {
+      const here = rows.filter((r) => r.placeId === place.id && r.count !== 0);
+      if (!here.length) return [];
+      const kinds = types.flatMap((type) => {
+        const n = countOf(here, place.id, type.id);
+        return n ? [`${label(type)} ${n}`] : [];
+      });
+      return [`${label(place)}: ${here.reduce((s, r) => s + r.count, 0)} (${kinds.join(", ")})`];
+    }),
+    `${t("cattle.total")}: ${total}`,
+  ].join("\n");
   const side = !loading && (
         <>
           <div className="rounded-3xl bg-m-cattle px-5 py-4 text-white">
@@ -119,7 +137,16 @@ export function CattleHome() {
               <ListChecks className="size-6 shrink-0" aria-hidden />
               {t("cattle.entries")}
             </Link>
+            <Link to="/cattle/aid" className={`${plainLink} col-span-2`}>
+              <HandCoins className="size-6 shrink-0" aria-hidden />
+              {t("aid.title")}
+            </Link>
           </div>
+          {total > 0 && (
+            <div className="mt-3">
+              <WhatsAppButton text={shareText} label={t("cattle.share")} />
+            </div>
+          )}
 
         </>
   );
@@ -283,6 +310,8 @@ export function CattleAdd({ direction }: { direction: "in" | "out" }) {
   const [reasonId, setReasonId] = useState<string | null>(null);
   const [date, setDate] = useState(todayIST());
   const [note, setNote] = useState("");
+  const [photos, setPhotos] = useState<string[]>([]);
+  const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -305,6 +334,7 @@ export function CattleAdd({ direction }: { direction: "in" | "out" }) {
         count,
         reasonId,
         note: note.trim() || null,
+        attachmentIds: photos,
       });
       await saved();
     } catch (err) {
@@ -341,8 +371,12 @@ export function CattleAdd({ direction }: { direction: "in" | "out" }) {
         <Field label={t("cattle.note")}>
           <TextInput value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} />
         </Field>
+        <div>
+          <p className="mb-1.5 font-semibold">{t("cattle.photo")}</p>
+          <PhotoPicker ids={photos} onChange={setPhotos} onBusy={setUploading} max={4} label={t("cattle.addPhoto")} />
+        </div>
         {error && <Notice>{error}</Notice>}
-        <Button type="submit" variant="ok" disabled={busy}>
+        <Button type="submit" variant="ok" disabled={busy || uploading}>
           {t("common.save")}
         </Button>
       </form>
@@ -535,6 +569,13 @@ export function CattleEntryView() {
           </div>
         ))}
       </dl>
+
+      {e.attachmentIds.length > 0 && (
+        <>
+          <SectionTitle>{t("cattle.photo")}</SectionTitle>
+          <PhotoRow ids={e.attachmentIds} />
+        </>
+      )}
 
       {e.canCancel && !asking && (
         <div className="mt-5">

@@ -24,6 +24,7 @@ import { HANDOVER_TO, PAY_MODES } from "../../shared/schemas";
 import type { BookStatus, Donation, Handover, PayMode, SlipBook } from "../../shared/types";
 import { PhotoPicker, PhotoRow, PhotoThumb } from "../components/Photos";
 import { EventChoice } from "./Events";
+import { WhatsAppButton } from "../components/Share";
 import { Shell } from "../components/Shell";
 import {
   Button,
@@ -967,6 +968,19 @@ export function DonationView() {
       )}
 
       <div className="mt-6 space-y-3">
+        {!cancelled && d.amountPaise > 0 && !asking && (
+          <WhatsAppButton
+            phone={d.phone}
+            label={t("slips.thank")}
+            text={t("slips.thankText", {
+              org: t("app.org"),
+              name: d.donorName ? ` ${d.donorName}` : "",
+              amount: formatRupees(d.amountPaise),
+              day: dayText(d.date, true),
+              slip: book ? t("slips.thankSlip", { book: book.bookNo, no: d.slipNo }) : "",
+            })}
+          />
+        )}
         {d.canEdit && !asking && (
           <Link to={`/slips/d/${d.id}/edit`} className={plainLink}>
             <Pencil className="size-5" aria-hidden />

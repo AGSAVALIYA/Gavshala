@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { can, type Permission } from "../../shared/permissions";
 import { addDays, todayIST } from "../../shared/dates";
 import type {
+  AidClaim,
   Asset,
   BankAccount,
   BankImport,
@@ -18,6 +19,7 @@ import type {
   GsEvent,
   Handover,
   Honorific,
+  LandParcel,
   ListItem,
   ListName,
   Me,
@@ -104,6 +106,9 @@ export const usePaybackOf = (personId: string) =>
     queryFn: () => api.get<Expense[]>(`/payback/${personId}`),
     enabled: !!personId,
   });
+
+export const useLand = () => useQuery({ queryKey: ["land"], queryFn: () => api.get<LandParcel[]>("/land") });
+export const useAid = () => useQuery({ queryKey: ["aid"], queryFn: () => api.get<AidClaim[]>("/aid") });
 
 export const useBooks = () =>
   useQuery({ queryKey: ["slips", "books"], queryFn: () => api.get<SlipBook[]>("/slips/books") });

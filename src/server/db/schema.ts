@@ -1,4 +1,5 @@
-import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import type { LandUse } from "../../shared/types";
 
 const id = () => text("id").primaryKey();
 const bool = (name: string) => integer(name, { mode: "boolean" });
@@ -15,6 +16,9 @@ export const places = sqliteTable("places", {
   id: id(),
   nameGu: text("name_gu").notNull(),
   nameEn: text("name_en").notNull(),
+  /** Where it is on the map. Empty until someone sets it. */
+  lat: real("lat"),
+  lng: real("lng"),
   isActive: bool("is_active").notNull().default(true),
   ...stamps,
 });
@@ -572,4 +576,54 @@ export const reimbursements = sqliteTable(
     ...stamps,
   },
   (t) => [index("reimbursements_person_idx").on(t.personId)],
+);
+
+/**
+ * A piece of land of one place: its survey number, how big it is, whose it is,
+ * and what it is used for. The uses are a short list kept with the parcel.
+ */
+export const landParcels = sqliteTable("land_parcels", {
+  id: id(),
+  placeId: text("place_id").notNull().references(() => places.id),
+  name: text("name").notNull(),
+  surveyNo: text("survey_no"),
+  village: text("village"),
+  /** The area as written on the papers, in hundredths: 12.5 vigha is 1250. */
+  areaValue: integer("area_value").notNull(),
+  areaUnit: text("area_unit", { enum: ["vigha", "guntha", "acre", "sqm"] }).notNull(),
+  ownership: text("ownership", { enum: ["owned", "leased", "donated"] }).notNull().default("owned"),
+  /** The donor or the owner it is leased from. */
+  fromWhom: text("from_whom"),
+  note: text("note"),
+  uses: text("uses", { mode: "json" }).$type<LandUse[]>().notNull().default([]),
+  isActive: bool("is_active").notNull().default(true),
+  ...stamps,
+});
+
+/**
+ * One application for the government's per-animal aid: the period, what the
+ * register says it should bring, and what actually came.
+ */
+export const aidClaims = sqliteTable(
+  "aid_claims",
+  {
+    id: id(),
+    /** Empty when one application covers every place. */
+    placeId: text("place_id").references(() => places.id),
+    fromDate: text("from_date").notNull(),
+    toDate: text("to_date").notNull(),
+    /** Worked out from the register on the day the claim was entered, and kept. */
+    animalDays: integer("animal_days").notNull(),
+    ratePaise: integer("rate_paise").notNull(),
+    expectedPaise: integer("expected_paise").notNull(),
+    appliedOn: text("applied_on").notNull(),
+    applicationNo: text("application_no"),
+    status: text("status", { enum: ["applied", "received", "rejected"] }).notNull().default("applied"),
+    receivedPaise: integer("received_paise"),
+    receivedOn: text("received_on"),
+    rejectReason: text("reject_reason"),
+    note: text("note"),
+    ...stamps,
+  },
+  (t) => [index("aid_claims_from_idx").on(t.fromDate)],
 );

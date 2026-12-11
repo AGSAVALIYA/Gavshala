@@ -6,6 +6,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import { todayIST } from "../../shared/dates";
 import { formatRupees, rupeesToPaise } from "../../shared/money";
 import type { GsEvent, Pledge } from "../../shared/types";
+import { WhatsAppButton } from "../components/Share";
 import { Shell } from "../components/Shell";
 import {
   Button,
@@ -569,9 +570,22 @@ export function EventAccountPage() {
       <div className="mt-4">
         <Money e={e} />
       </div>
-      {e.inPaise === 0 && e.outPaise === 0 && (
+      {e.inPaise === 0 && e.outPaise === 0 ? (
         <div className="mt-4">
           <Empty>{t("events.noMoney")}</Empty>
+        </div>
+      ) : (
+        <div className="mt-3">
+          <WhatsAppButton
+            label={t("events.share")}
+            text={[
+              `${t("app.org")}: ${e.name}`,
+              dates(e),
+              `${t("events.moneyIn")}: ${formatRupees(e.inPaise)}`,
+              `${t("events.moneyOut")}: ${formatRupees(e.outPaise)}`,
+              `${t(left >= 0 ? "events.left" : "events.short")}: ${formatRupees(Math.abs(left))}`,
+            ].join("\n")}
+          />
         </div>
       )}
 

@@ -73,7 +73,8 @@ export function Choices<T extends string | null>({
   value,
   onChange,
 }: {
-  options: { value: T; label: string }[];
+  /** `icon` is a small picture shown before the words. */
+  options: { value: T; label: string; icon?: ReactNode }[];
   value: T;
   onChange: (value: T) => void;
 }) {
@@ -88,10 +89,11 @@ export function Choices<T extends string | null>({
             role="radio"
             aria-checked={on}
             onClick={() => onChange(o.value)}
-            className={`min-h-12 rounded-full border-2 px-5 text-base font-semibold ${
+            className={`flex min-h-12 items-center gap-2 rounded-full border-2 px-5 text-base font-semibold ${
               on ? "border-brand bg-brand text-white" : "border-line bg-card text-ink"
             }`}
           >
+            {o.icon}
             {o.label}
           </button>
         );

@@ -33,6 +33,8 @@ const checks = (auth: Auth) =>
   can(auth.permissions, "expenses.check") || can(auth.permissions, "expenses.check_large");
 /** Those who look after pay-backs see everyone's own-pocket money. */
 const seesPayback = (auth: Auth) => seesAll(auth) || can(auth.permissions, "expenses.refund");
+/** Whoever enters records that can carry a photo may upload one. */
+const UPLOADERS: Permission[] = ["expenses.add", "expenses.refund", "slips.fill", "finance.manage", "cattle.record", "land.manage"];
 /** The two groups of photos an expense has: the bill, and the payment screenshot. */
 const EXPENSE_FILES = ["expense", "expense_pay"];
 type FileRow = { id: string; entity: string | null; entityId: string | null };
@@ -112,7 +114,7 @@ export const expenseRoutes = new Hono<AppEnv>()
   .post("/files", async (c) => {
     // Photos go with expenses, slips and cash handed over.
     const held = c.get("auth").permissions;
-    if (!["expenses.add", "expenses.refund", "slips.fill", "finance.manage"].some((p) => can(held, p as Permission))) {
+    if (!UPLOADERS.some((p) => can(held, p))) {
       throw new ApiError(403, "forbidden");
     }
     const contentType = (c.req.header("content-type") ?? "").split(";")[0]!.trim();
@@ -146,6 +148,8 @@ export const expenseRoutes = new Hono<AppEnv>()
     else if ((file.entity === "donation" || file.entity === "donation_pay") && file.entityId) await loadDonation(db, auth, file.entityId);
     else if (file.entity === "handover" && file.entityId) await loadHandover(db, auth, file.entityId);
     else if (file.entity === "deposit") assertSeesDeposits(auth);
+    // Photos of animals and land papers are open to every member, like the records they belong to.
+    else if (file.entity === "cattle" || file.entity === "land") void 0;
     else if (file.createdBy !== auth.userId) throw new ApiError(403, "forbidden");
     const object = await c.env.FILES.get(file.key);
     if (!object) throw notFound();

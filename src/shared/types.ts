@@ -51,6 +51,55 @@ export interface Person {
 
 export interface Place extends Named {
   isActive: boolean;
+  /** Map position, when someone has set it. */
+  lat: number | null;
+  lng: number | null;
+}
+
+export type AreaUnit = "vigha" | "guntha" | "acre" | "sqm";
+
+/** One use of part of a piece of land: cow shed, fodder crop, godown and so on. */
+export interface LandUse {
+  useId: string;
+  /** Hundredths of a unit. */
+  areaValue: number;
+  areaUnit: AreaUnit;
+  note: string | null;
+}
+
+export interface LandParcel {
+  id: string;
+  placeId: string;
+  name: string;
+  surveyNo: string | null;
+  village: string | null;
+  areaValue: number;
+  areaUnit: AreaUnit;
+  ownership: "owned" | "leased" | "donated";
+  fromWhom: string | null;
+  note: string | null;
+  uses: LandUse[];
+  isActive: boolean;
+  /** Photos of the papers. */
+  attachmentIds: string[];
+}
+
+/** One application for the per-animal government aid. */
+export interface AidClaim {
+  id: string;
+  placeId: string | null;
+  fromDate: string;
+  toDate: string;
+  animalDays: number;
+  ratePaise: number;
+  expectedPaise: number;
+  appliedOn: string;
+  applicationNo: string | null;
+  status: "applied" | "received" | "rejected";
+  receivedPaise: number | null;
+  receivedOn: string | null;
+  rejectReason: string | null;
+  note: string | null;
 }
 
 export interface Team extends Named {
@@ -92,7 +141,7 @@ export interface AuditEntry {
   after: Record<string, unknown> | null;
 }
 
-export type ListName = "cattle_type" | "cattle_in" | "cattle_out" | "expense_category" | "donation_purpose" | "asset_kind";
+export type ListName = "cattle_type" | "cattle_in" | "cattle_out" | "expense_category" | "donation_purpose" | "asset_kind" | "land_use";
 
 /** One line of a list that admins can extend, such as a cattle type or a reason. */
 export interface ListItem extends Named {
@@ -128,6 +177,8 @@ export interface CattleEntry {
   cancelReason: string | null;
   /** Whether the person asking may cancel this entry. */
   canCancel: boolean;
+  /** Photos added with the entry. */
+  attachmentIds: string[];
 }
 
 export interface CattleSummary {

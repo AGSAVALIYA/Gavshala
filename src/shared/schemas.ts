@@ -84,11 +84,22 @@ export const userPatchSchema = z.object({
 });
 export const resetPinSchema = z.object({ pin: newPin });
 
-const placeFields = z.object({ nameGu: name, nameEn: name, isActive: z.boolean() });
-export const placeSchema = placeFields.extend({ isActive: z.boolean().default(true) });
+const placeFields = z.object({
+  nameGu: name,
+  nameEn: name,
+  isActive: z.boolean(),
+  /** Map position; both or neither. */
+  lat: z.number().min(-90).max(90).nullable(),
+  lng: z.number().min(-180).max(180).nullable(),
+});
+export const placeSchema = placeFields.extend({
+  isActive: z.boolean().default(true),
+  lat: placeFields.shape.lat.default(null),
+  lng: placeFields.shape.lng.default(null),
+});
 export const placePatchSchema = placeFields.partial();
 
-const teamFields = placeFields.extend({ leadPersonId: z.string().nullable() });
+const teamFields = z.object({ nameGu: name, nameEn: name, isActive: z.boolean(), leadPersonId: z.string().nullable() });
 export const teamSchema = teamFields.extend({
   leadPersonId: z.string().nullable().default(null),
   isActive: z.boolean().default(true),
@@ -128,7 +139,7 @@ export const dutyPatchSchema = dutyFields.partial();
 
 // ---- Lists that admins can extend (cattle types, reasons, and later more)
 
-export const LISTS = ["cattle_type", "cattle_in", "cattle_out", "expense_category", "donation_purpose", "asset_kind"] as const;
+export const LISTS = ["cattle_type", "cattle_in", "cattle_out", "expense_category", "donation_purpose", "asset_kind", "land_use"] as const;
 const listItemFields = z.object({
   nameGu: name,
   nameEn: name,
@@ -173,6 +184,8 @@ export const cattleEntrySchema = z.object({
   count: headCount,
   reasonId: z.string().min(1, "reason_required"),
   note,
+  /** A photo of the animal, when that helps later (a newborn calf, an animal that died). */
+  attachmentIds: z.array(z.string()).max(4).default([]),
 });
 export const cattleMoveSchema = z.object({
   date: day,
@@ -430,6 +443,59 @@ export const assetSchema = assetFields.extend({
   isActive: z.boolean().default(true),
 });
 export const assetPatchSchema = assetFields.partial();
+
+// ---- Land
+
+export const AREA_UNITS = ["vigha", "guntha", "acre", "sqm"] as const;
+export const OWNERSHIPS = ["owned", "leased", "donated"] as const;
+/** Hundredths of a unit, so 12.5 vigha is 1250. */
+const area = z.number().int().min(1, "area_required").max(100_000_000);
+const landUse = z.object({
+  useId: z.string().min(1),
+  areaValue: area,
+  areaUnit: z.enum(AREA_UNITS),
+  note: z.string().trim().max(120).nullable().default(null),
+});
+const landFields = z.object({
+  placeId: z.string().min(1, "place_required"),
+  name,
+  surveyNo: short(40),
+  village: short(60),
+  areaValue: area,
+  areaUnit: z.enum(AREA_UNITS),
+  ownership: z.enum(OWNERSHIPS),
+  fromWhom: short(80),
+  note: short(300),
+  uses: z.array(landUse).max(12),
+  isActive: z.boolean(),
+  /** Photos of the papers (7/12, 8-A, lease or gift deed). */
+  attachmentIds: z.array(z.string()).max(8),
+});
+export const landSchema = landFields.extend({
+  surveyNo: landFields.shape.surveyNo.default(null),
+  village: landFields.shape.village.default(null),
+  ownership: landFields.shape.ownership.default("owned"),
+  fromWhom: landFields.shape.fromWhom.default(null),
+  note: landFields.shape.note.default(null),
+  uses: landFields.shape.uses.default([]),
+  isActive: z.boolean().default(true),
+  attachmentIds: landFields.shape.attachmentIds.default([]),
+});
+export const landPatchSchema = landFields.partial();
+
+// ---- Government aid claims
+
+export const aidClaimSchema = z
+  .object({
+    placeId: z.string().nullable().default(null),
+    fromDate: day,
+    toDate: day,
+    appliedOn: day,
+    applicationNo: short(40).default(null),
+    note: short(200).default(null),
+  })
+  .refine((v) => v.fromDate <= v.toDate, "bad_dates");
+export const aidReceiveSchema = z.object({ receivedPaise: amountPaise, receivedOn: day });
 
 // ---- Bank statement upload
 

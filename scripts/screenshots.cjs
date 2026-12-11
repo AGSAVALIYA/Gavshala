@@ -318,6 +318,52 @@ const PIN = "246810";
   await page.waitForLoadState("networkidle");
   await shot("71-my-payback");
 
+  // Land, the map, government aid claims, photos on cattle entries, WhatsApp messages
+  const mapReady = async (p = page) => {
+    await p.waitForSelector(".leaflet-tile-loaded");
+    await p.waitForLoadState("networkidle");
+    await p.waitForTimeout(900);
+  };
+  const api = (to) => page.evaluate(async (to) => (await fetch(`/api${to}`)).json(), to);
+  await loginAs("9000000004");
+  await go("/land");
+  await mapReady();
+  await shot("72-land");
+  await openRow("ગૌશાળાની મુખ્ય જમીન");
+  await shot("73-land-parcel");
+  await go("/land/new");
+  await page.getByRole("radio", { name: "નંદીશાળા" }).click();
+  await page.locator("label", { hasText: "જમીનનું નામ" }).locator("input").fill("પાછળનો વાડો");
+  await page.locator("label", { hasText: "માપ" }).locator("input").first().fill("2.5");
+  await page.getByRole("button", { name: "ઉપયોગ ઉમેરો" }).click();
+  await page.getByPlaceholder("માપ").fill("1");
+  await shot("74-land-add");
+  await go("/cattle/aid");
+  await shot("76-aid-claims");
+  const awaited = (await api("/aid")).find((c) => c.status === "applied");
+  await go(`/cattle/aid/${awaited.id}`);
+  await page.getByRole("button", { name: "પૈસા આવ્યા" }).click();
+  await shot("77-aid-claim-money-came");
+  await go("/cattle/aid/new");
+  await page.locator("p.text-4xl").waitFor();
+  await shot("78-aid-claim-add");
+  await go("/cattle/in");
+  await page.getByRole("radio", { name: "બહારથી લાવ્યા" }).click();
+  await attach("demo-cow.jpg");
+  await shot("79-cattle-came-photo");
+  const withPhoto = (await api("/cattle/entries?limit=40")).find((e) => e.attachmentIds.length);
+  await go(`/cattle/entries/${withPhoto.id}`);
+  await shot("80-cattle-entry-photo");
+  await loginAs("9000000001");
+  const places = await api("/places");
+  await go(`/settings/places/${places[0].id}`);
+  await mapReady();
+  await shot("75-place-on-map");
+  const month = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 7);
+  const thanked = (await api(`/donations?month=${month}&scope=all`)).find((d) => d.phone && d.donorName && d.status === "ok");
+  await go(`/slips/d/${thanked.id}`);
+  await shot("81-slip-thank-on-whatsapp");
+
   // The same app on a computer screen: menu down the left, totals beside the list
   const desk = await browser.newContext({ viewport: { width: 1366, height: 800 }, deviceScaleFactor: SCALE, locale: "gu-IN" });
   const wide = await desk.newPage();
@@ -334,8 +380,10 @@ const PIN = "246810";
     ["desktop-4-bank", "/money"],
     ["desktop-5-cattle-report", "/cattle/report"],
     ["desktop-6-expense-form", "/expenses/new"],
+    ["desktop-7-land", "/land"],
   ]) {
     await wide.goto(BASE + to);
+    if (to === "/land") await mapReady(wide);
     await wide.waitForLoadState("networkidle");
     await wide.evaluate(() => document.fonts.ready);
     await wide.waitForTimeout(350);

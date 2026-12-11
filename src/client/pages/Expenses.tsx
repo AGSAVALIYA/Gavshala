@@ -43,6 +43,7 @@ import {
   useTeams,
 } from "../lib/data";
 import { uploadFile } from "../lib/image";
+import { KindIcon } from "../lib/pictures";
 import { EventChoice } from "./Events";
 
 const BACK = "/expenses";
@@ -390,7 +391,7 @@ function ExpenseFormInner({ existing }: { existing?: Expense }) {
         </Field>
         <div>
           <p className="mb-1.5 font-semibold">{t("expenses.category")}</p>
-          <Choices value={category} onChange={setCategoryId} options={categories.map((c) => ({ value: c.id, label: label(c) }))} />
+          <Choices value={category} onChange={setCategoryId} options={categories.map((c) => ({ value: c.id, label: label(c), icon: <KindIcon id={c.id} /> }))} />
         </div>
         <div>
           <p className="mb-1.5 font-semibold">{t("expenses.where")}</p>

@@ -39,6 +39,8 @@
   --color-m-pay-deep: #4b470c;
   --color-m-events: #6a3fa0;
   --color-m-events-deep: #4c2d74;
+  --color-m-land: #7a4a21;
+  --color-m-land-deep: #573417;
   --color-m-settings: #57504a;
   --color-m-settings-deep: #3d3834;
 }
@@ -131,4 +133,23 @@ body {
   .pressable:hover:not(:disabled) {
     filter: brightness(1.06);
   }
+}
+
+/* Place names on the map, in the app's own lettering. */
+.leaflet-container {
+  font-family: var(--font-sans);
+  background: #efe9da;
+}
+.leaflet-tooltip.map-name {
+  border: 0;
+  border-radius: 999px;
+  padding: 2px 10px;
+  background: var(--color-brand);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.3);
+}
+.leaflet-tooltip.map-name::before {
+  display: none;
 }

@@ -14,6 +14,7 @@ import {
   CattleMove,
   CattleReport,
 } from "./pages/Cattle";
+import { AidHome, AidNew, AidView } from "./pages/Aid";
 import { ChangePin } from "./pages/ChangePin";
 import { DutyForm, DutyList, OrgChart } from "./pages/Duties";
 import { EventAccountPage, EventForm, EventList, EventView, PledgeForm, PledgeList } from "./pages/Events";
@@ -35,6 +36,7 @@ import {
 import { ExpenseForm, ExpenseReport, ExpensesHome, ExpenseView } from "./pages/Expenses";
 import { PaybackHome, PaybackPerson } from "./pages/Payback";
 import { Home } from "./pages/Home";
+import { LandHome, ParcelForm, ParcelView } from "./pages/Land";
 import { Login } from "./pages/Login";
 import { MePage } from "./pages/Me";
 import { PeopleList, PersonForm, PersonView } from "./pages/People";
@@ -158,6 +160,13 @@ function App() {
       <Route path="/cattle/entries" element={<CattleEntries />} />
       <Route path="/cattle/entries/:id" element={<CattleEntryView />} />
       <Route path="/cattle/report" element={<CattleReport />} />
+      <Route path="/cattle/aid" element={<AidHome />} />
+      <Route path="/cattle/aid/new" element={<AidNew />} />
+      <Route path="/cattle/aid/:id" element={<AidView />} />
+      <Route path="/land" element={<LandHome />} />
+      <Route path="/land/new" element={<ParcelForm />} />
+      <Route path="/land/:id" element={<ParcelView />} />
+      <Route path="/land/:id/edit" element={<ParcelForm />} />
       <Route path="/expenses" element={<ExpensesHome />} />
       <Route path="/expenses/new" element={<ExpenseForm />} />
       <Route path="/expenses/report" element={<ExpenseReport />} />
@@ -180,6 +189,11 @@ function App() {
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
+}
+
+// The app's own files are kept on the phone so it opens fast. Not while developing: there the files change all the time.
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => void navigator.serviceWorker.register("/sw.js").catch(() => undefined));
 }
 
 createRoot(document.getElementById("root")!).render(

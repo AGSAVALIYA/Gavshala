@@ -4,10 +4,11 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { ALL, PERMISSIONS } from "../../shared/permissions";
+import { areaNumber } from "../../shared/land";
 import { formatRupees } from "../../shared/money";
 import { formatPhone } from "../../shared/phone";
 import { LISTS } from "../../shared/schemas";
-import type { AuditEntry, ListItem, ListName, Named, Place, Role } from "../../shared/types";
+import type { AuditEntry, LandUse, ListItem, ListName, Named, Place, Role } from "../../shared/types";
 import { Shell } from "../components/Shell";
 import {
   Button,
@@ -21,6 +22,7 @@ import {
   useToast,
 } from "../components/ui";
 import { api } from "../lib/api";
+import { PositionPicker } from "./Land";
 import {
   fullName,
   useAssets,
@@ -31,6 +33,7 @@ import {
   useDuties,
   useEvents,
   useFinance,
+  useLand,
   useLists,
   usePeople,
   usePlaces,
@@ -125,6 +128,9 @@ function PlaceFormInner({ existing }: { existing?: Place }) {
   const [nameGu, setNameGu] = useState(existing?.nameGu ?? "");
   const [nameEn, setNameEn] = useState(existing?.nameEn ?? "");
   const [isActive, setIsActive] = useState(existing?.isActive ?? true);
+  const [position, setPosition] = useState(
+    existing && existing.lat !== null && existing.lng !== null ? { lat: existing.lat, lng: existing.lng } : null,
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -137,7 +143,7 @@ function PlaceFormInner({ existing }: { existing?: Place }) {
           setBusy(true);
           setError(null);
           try {
-            const data = { nameGu, nameEn, isActive };
+            const data = { nameGu, nameEn, isActive, lat: position?.lat ?? null, lng: position?.lng ?? null };
             if (existing) await api.patch(`/places/${existing.id}`, data);
             else await api.post("/places", data);
             await qc.invalidateQueries({ queryKey: ["places"] });
@@ -156,6 +162,7 @@ function PlaceFormInner({ existing }: { existing?: Place }) {
         <Field label={t("common.nameEn")}>
           <TextInput value={nameEn} onChange={(e) => setNameEn(e.target.value)} required />
         </Field>
+        <PositionPicker value={position} onChange={setPosition} name={nameGu} />
         {existing && <Check checked={isActive} onChange={setIsActive} label={t("common.active")} />}
         {error && <Notice>{error}</Notice>}
         <Button type="submit" variant="ok" disabled={busy}>
@@ -490,6 +497,7 @@ export function HistoryList() {
   const duties = useDuties();
   const events = useEvents();
   const assets = useAssets();
+  const land = useLand();
   const finance = useFinance(useCan("finance.view"));
   const dayText = useDayText();
   const lists = useLists();
@@ -532,6 +540,12 @@ export function HistoryList() {
             ? (finance.data?.accounts.find((x) => x.id === e.entityId)?.name ?? null)
           : e.entity === "deposit"
             ? (finance.data?.deposits.find((x) => x.id === e.entityId)?.bankName ?? null)
+          : e.entity === "land"
+            ? (land.data?.find((x) => x.id === e.entityId)?.name ?? null)
+          : e.entity === "aid_claim"
+            ? (e.after?.expectedPaise ?? e.before?.expectedPaise) !== undefined
+              ? formatRupees(Number(e.after?.expectedPaise ?? e.before?.expectedPaise))
+              : null
           : named({ team: teams.data, place: places.data, role: roles.data, list_item: lists.data }[e.entity], e.entityId);
 
   /** A stored value, in words a person would use. */
@@ -546,7 +560,17 @@ export function HistoryList() {
     if (key === "condition") return t(`things.conditions.${v}`);
     if (key === "rateBp") return `${Number(v) / 100}%`;
     if (key === "paidFrom") return t(`expenses.paid.${v}`);
-    if (key === "status") return t([`expenses.status.${v}`, `slips.status.${v}`, `slips.hStatus.${v}`]);
+    if (key === "status") return t([`expenses.status.${v}`, `slips.status.${v}`, `slips.hStatus.${v}`, `aid.status.${v}`]);
+    if (key === "ownership") return t(`land.ownership.${v}`);
+    if (key === "areaUnit") return t(`land.units.${v}`);
+    if (key === "areaValue") return areaNumber(Number(v));
+    if (key === "uses" && Array.isArray(v)) {
+      return (
+        (v as LandUse[])
+          .map((u) => `${named(lists.data, u.useId) ?? "?"} ${areaNumber(u.areaValue)} ${t(`land.units.${u.areaUnit}`)}`)
+          .join(", ") || "—"
+      );
+    }
     if (key === "purposeId") return named(lists.data, v) ?? "?";
     if (key === "mode") return t(`slips.modes.${v}`);
     if (key === "month") return monthText(String(v));
@@ -554,7 +578,7 @@ export function HistoryList() {
     if (["reportsTo", "leadPersonId", "personId", "mainPersonId", "backupPersonId", "collectedBy", "withPersonId"].includes(key)) return person(v) ?? "?";
     if (key === "kind") return t([`kinds.${v}`, `events.pledgeKind.${v}`, `money.kinds.${v}`, `pay.kinds.${v}`]);
     if (key === "eventId") return events.data?.find((x) => x.id === v)?.name ?? "?";
-    if (["fromDate", "toDate", "date", "balanceOn", "startDate", "maturityDate", "closedOn", "boughtOn"].includes(key)) {
+    if (["fromDate", "toDate", "date", "balanceOn", "startDate", "maturityDate", "closedOn", "boughtOn", "appliedOn", "receivedOn"].includes(key)) {
       return dayText(String(v), true);
     }
     if (key === "honorific") return t(`honorific.${v}`);

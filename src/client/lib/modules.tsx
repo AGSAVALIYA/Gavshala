@@ -1,4 +1,4 @@
-import { Drum, House, Landmark, NotebookTabs, ReceiptIndianRupee, Settings, Tent, Tractor, UsersRound, Wallet, type LucideIcon } from "lucide-react";
+import { Drum, House, Landmark, MapPinned, NotebookTabs, ReceiptIndianRupee, Settings, Tent, Tractor, UsersRound, Wallet, type LucideIcon } from "lucide-react";
 import type { ComponentType } from "react";
 import { CowIcon } from "../components/CowIcon";
 import { useCan } from "./data";
@@ -31,6 +31,7 @@ export function useModules(): Module[] {
     money && { key: "bank", to: "/money", Icon: Landmark, color: "bg-m-bank border-m-bank-deep" },
     pay && { key: "pay", to: "/pay", Icon: Wallet, color: "bg-m-pay border-m-pay-deep" },
     { key: "things", to: "/things", Icon: Tractor, color: "bg-m-things border-m-things-deep" },
+    { key: "land", to: "/land", Icon: MapPinned, color: "bg-m-land border-m-land-deep" },
     settings && { key: "settings", to: "/settings", Icon: Settings, color: "bg-m-settings border-m-settings-deep" },
   ];
   return all.filter((m): m is Module => !!m);

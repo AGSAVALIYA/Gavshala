@@ -36,7 +36,7 @@ export const orgRoutes = new Hono<AppEnv>()
   // ---- Places
   .get("/places", async (c) => {
     const rows = await c.get("db").select().from(places).orderBy(asc(places.createdAt));
-    const out: Place[] = rows.map(({ id, nameGu, nameEn, isActive }) => ({ id, nameGu, nameEn, isActive }));
+    const out: Place[] = rows.map(({ id, nameGu, nameEn, isActive, lat, lng }) => ({ id, nameGu, nameEn, isActive, lat, lng }));
     return c.json(out);
   })
   .post("/places", requirePermission("places.manage"), body(placeSchema), async (c) => {

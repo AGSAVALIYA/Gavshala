@@ -56,6 +56,21 @@ built so that a volunteer who rarely uses apps can still use it.
   treasurer once it is checked. The treasurer records giving the money back (cash, UPI or bank, with a
   screenshot); the member sees that it came. Nobody can record a pay-back to themselves, and a wrong entry
   is cancelled with a reason.
+- Land and map (જમીન અને નકશો): each piece of land of the two places with its survey number, size (vigha,
+  guntha, acre or square metres), whether it is owned, rented or gifted, what each part is used for (shed,
+  fodder, grazing, water…) and photos of its papers. The app adds it up in vigha, by place and by use.
+  A map shows both places; tapping one shows its cattle, members and land, with a button that opens the
+  way there in Google Maps. An admin puts a place on the map by pressing "use the spot where I am now"
+  while standing there, or by touching the map. Everyone can read it; the manager and treasurer can change it.
+- Government aid claims (સરકારી સહાય): for a finished month (or three), the app works out the amount from the
+  cattle register. The claim is saved with the day it was made and its number, and later marked "money came"
+  with what actually came, or refused with a reason. The same days cannot be claimed twice.
+- A photo can be added to a cattle entry (an animal brought in, a birth, a death).
+- Kinds of expense carry a small picture, for people who read slowly.
+- WhatsApp buttons with the words already typed: thank a donor from their slip (opens their own chat when
+  the slip has their number), send today's cattle count, send an event's account.
+- Opens fast and with weak network: once the live app has been opened, the phone keeps the app's own screens.
+  Lists and saving still need the network; entries cannot be made without it yet.
 - Equipment (સાધન સામગ્રી): what each place, each mandal and the trust own, how many, who keeps it and what
   needs repair. Everyone can see it; the treasurer, manager and mandal leads can change it. A mandal's page
   lists its own equipment.
@@ -67,7 +82,9 @@ built so that a volunteer who rarely uses apps can still use it.
 - History: every change is recorded with who made it, when, and the old and new value.
 - Gujarati and English, switchable at any time.
 
-Slip books, events and bank are shown on the home screen as "coming soon".
+The map needs the internet (it uses OpenStreetMap) and the demo map pins are rough spots near Virdi, not the
+real ones. One vigha is counted as 16 guntha, as on land papers in Saurashtra; if the trust's papers use
+another vigha, it is one number in `src/shared/land.ts`.
 
 ## Run it on your computer
 
@@ -122,7 +139,7 @@ npm run db:reset:local
 | Command | What it does |
 |---|---|
 | `npm run dev` | Runs the app locally with a local database |
-| `npm run seed` | Adds demo members, logins, mandals, six weeks of cattle entries, 15 expenses, 11 responsibilities, six receipt books with about 140 slips, four programs and events (one big event with duties, money and announcements), three bank accounts (one with six weeks of statement lines), four FDs, salaries for four workers, 27 pieces of equipment, payment photos and one pay-back to the local app |
+| `npm run seed` | Adds demo members, logins, mandals, six weeks of cattle entries, 15 expenses, 11 responsibilities, six receipt books with about 140 slips, four programs and events (one big event with duties, money and announcements), three bank accounts (one with six weeks of statement lines), four FDs, salaries for four workers, 27 pieces of equipment, payment photos, one pay-back, four pieces of land with rough map pins, and two aid claims to the local app |
 | `npm test` | Runs the unit tests |
 | `npm run typecheck` | Checks the code for type errors |
 | `npm run build` | Builds the app for deployment |

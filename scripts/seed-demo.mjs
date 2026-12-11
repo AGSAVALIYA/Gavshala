@@ -74,6 +74,18 @@ if ((await api("GET", "/cattle/entries?limit=1")).length) {
   await seedCattle();
 }
 
+if ((await api("GET", "/land")).length) {
+  console.log("Land and map positions are already here.");
+} else {
+  await seedLand();
+}
+
+if ((await api("GET", "/aid")).length) {
+  console.log("Aid claims are already here.");
+} else {
+  await seedAid();
+}
+
 if ((await api("GET", "/expenses?scope=all")).length) {
   console.log("Expenses are already here.");
 } else {
@@ -244,6 +256,7 @@ async function seedSlips() {
           amountPaise: 1001_00,
           donorName: "રમણીકભાઈ પટેલ",
           village: "પરવડી",
+          phone: "9000010001",
           mode: "cash",
           purposeId: "donation_purpose:general",
           attachmentIds: await photo(as),
@@ -257,6 +270,8 @@ async function seedSlips() {
         amountPaise: pick(AMOUNTS) * 100,
         donorName: pick(DONORS),
         village: pick(VILLAGES),
+        // Every fourth donor left a number. These are made up, like the demo logins.
+        phone: slipNo % 4 === 0 ? `90000${10000 + slipNo}` : null,
         mode,
         reference: mode === "upi" ? `UPI${400000 + rand(99999)}` : mode === "cheque" ? `00${1000 + rand(900)}` : null,
         purposeId: purpose && `donation_purpose:${purpose}`,
@@ -804,7 +819,7 @@ async function seedCattle() {
   };
   const manager = await login("9000000004");
   const doctor = await login("9000000005");
-  const entry = (as, ago, placeId, type, direction, count, reason, note = null) =>
+  const entry = (as, ago, placeId, type, direction, count, reason, note = null, attachmentIds = []) =>
     as("POST", "/cattle/entries", {
       date: day(ago),
       placeId,
@@ -813,7 +828,10 @@ async function seedCattle() {
       count,
       reasonId: `cattle_${direction}:${reason}`,
       note,
+      attachmentIds,
     });
+  const cow = readFileSync(new URL("./demo-cow.jpg", import.meta.url));
+  const photo = async (as) => [(await as("POST", "/files", new Blob([cow], { type: "image/jpeg" }))).id];
   const move = (ago, from, to, type, count, note = null) =>
     manager("POST", "/cattle/moves", {
       date: day(ago),
@@ -849,7 +867,7 @@ async function seedCattle() {
   await entry(doctor, 12, virdi, "buffalo_calf", "in", 1, "birth");
   await entry(manager, 9, nandi, "bullock", "out", 2, "given", "ખેડૂતને ખેતી માટે");
   await move(6, virdi, nandi, "calf", 3, "મોટા થયેલા વાછરડા");
-  await entry(manager, 3, virdi, "cow", "in", 4, "brought");
+  await entry(manager, 3, virdi, "cow", "in", 4, "brought", "રસ્તે રખડતી હતી", await photo(manager));
   await entry(doctor, 2, nandi, "bullock", "out", 1, "death");
   await entry(doctor, 1, virdi, "calf", "in", 1, "birth");
 
@@ -858,7 +876,100 @@ async function seedCattle() {
   await manager("POST", `/cattle/entries/${id}/cancel`, { reason: "ભૂલથી 10 લખાયું, 1 જ ગાય આવી હતી" });
   await entry(manager, 0, virdi, "cow", "in", 1, "brought");
   await entry(doctor, 0, virdi, "calf", "in", 1, "birth");
-  console.log("  + cattle count: opening numbers and six weeks of entries");
+  console.log("  + cattle count: opening numbers and six weeks of entries, one with a picture");
+}
+
+/**
+ * Where the two places are, and the land each one has.
+ * The map pins are rough spots near Virdi for the demo only; the real spot is set
+ * on site from the place's own screen ("use the spot where I am now").
+ */
+async function seedLand() {
+  if (virdi) await api("PATCH", `/places/${virdi}`, { lat: 21.512, lng: 71.618 });
+  if (nandi) await api("PATCH", `/places/${nandi}`, { lat: 21.5205, lng: 71.6265 });
+  const manager = client();
+  await manager("POST", "/auth/login", { phone: "9000000004", pin: DEMO_PIN });
+  const paper = readFileSync(new URL("./demo-paper.jpg", import.meta.url));
+  const { id: paperId } = await manager("POST", "/files", new Blob([paper], { type: "image/jpeg" }));
+  // Sizes are in hundredths: 1400 is 14 vigha.
+  const use = (kind, areaValue, areaUnit = "vigha", note = null) => ({ useId: `land_use:${kind}`, areaValue, areaUnit, note });
+  const parcels = [
+    {
+      placeId: virdi,
+      name: "ગૌશાળાની મુખ્ય જમીન",
+      surveyNo: "142/1",
+      areaValue: 1400,
+      ownership: "owned",
+      uses: [
+        use("fodder", 700, "vigha", "રજકો અને જુવાર"),
+        use("shed", 300, "vigha", "4 શેડ"),
+        use("godown", 2000, "guntha", "ઘાસ અને ખાણ-દાણ"),
+        use("building", 1200, "guntha"),
+        use("water", 1000, "guntha", "કૂવો અને 2 અવેડા"),
+        use("temple", 800, "guntha"),
+      ],
+      attachmentIds: [paperId],
+    },
+    {
+      placeId: virdi,
+      name: "નદી કાંઠાનું ખેતર",
+      surveyNo: "87",
+      areaValue: 900,
+      ownership: "donated",
+      fromWhom: "એક દાતા પરિવાર (ડેમો)",
+      uses: [use("fodder", 600), use("grazing", 300)],
+    },
+    {
+      placeId: nandi,
+      name: "નંદીશાળાની જમીન",
+      surveyNo: "203/2",
+      areaValue: 600,
+      ownership: "owned",
+      uses: [use("grazing", 300), use("shed", 200, "vigha", "2 શેડ"), use("water", 800, "guntha", "બોર")],
+    },
+    {
+      placeId: nandi,
+      name: "ભાડાનું ગોચર",
+      surveyNo: "211",
+      areaValue: 500,
+      areaUnit: "acre",
+      ownership: "leased",
+      fromWhom: "ગ્રામ પંચાયત (ડેમો)",
+      note: "દર વર્ષે ભાડું ભરવાનું",
+      uses: [use("grazing", 500, "acre")],
+    },
+  ];
+  for (const p of parcels) if (p.placeId) await manager("POST", "/land", { village: "વીરડી", areaUnit: "vigha", ...p });
+  console.log("  + land: 4 pieces across the two places with their uses and one paper; rough demo map pins for both places");
+}
+
+/** Two aid claims worked out from the register: the older one paid, the newer one awaited. */
+async function seedAid() {
+  const day = (ago) => new Date(Date.now() + 5.5 * 3600_000 - ago * 86400_000).toISOString().slice(0, 10);
+  const monthOf = (back) => {
+    const [y, m] = day(0).split("-").map(Number);
+    const first = new Date(Date.UTC(y, m - 1 - back, 1));
+    const last = new Date(Date.UTC(y, m - back, 0));
+    return { fromDate: first.toISOString().slice(0, 10), toDate: last.toISOString().slice(0, 10) };
+  };
+  const treasurer = client();
+  await treasurer("POST", "/auth/login", { phone: "9000000003", pin: DEMO_PIN });
+  const year = day(0).slice(0, 4);
+  // The claim for the month before last was made early last month, and its money has come.
+  const older = monthOf(2);
+  const appliedOlder = monthOf(1).fromDate.slice(0, 8) + "06";
+  const first = await treasurer("POST", "/aid", { ...older, appliedOn: appliedOlder, applicationNo: `DEMO/${year}/1187` });
+  if (first.expectedPaise > 0) {
+    await treasurer("POST", `/aid/${first.id}/receive`, { receivedPaise: first.expectedPaise, receivedOn: day(Math.min(9, Number(day(0).slice(8)) - 1)) });
+  }
+  // Last month's claim is made and the money is awaited.
+  await treasurer("POST", "/aid", {
+    ...monthOf(1),
+    appliedOn: day(Math.min(5, Number(day(0).slice(8)) - 1)),
+    applicationNo: `DEMO/${year}/1342`,
+    note: "રજિસ્ટરની નકલ સાથે આપી",
+  });
+  console.log("  + government aid: one claim paid, one awaited");
 }
 
 console.log(`

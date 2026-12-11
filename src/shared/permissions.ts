@@ -15,6 +15,8 @@ export const PERMISSIONS = [
   "lists.manage",
   "cattle.record",
   "cattle.manage",
+  "aid.manage",
+  "land.manage",
   "expenses.add",
   "expenses.view_all",
   "expenses.check",
@@ -91,6 +93,8 @@ export const DEFAULT_ROLES: readonly DefaultRole[] = [
       "assets.manage",
       "salary.view",
       "salary.manage",
+      "aid.manage",
+      "land.manage",
     ],
   },
   {
@@ -98,6 +102,8 @@ export const DEFAULT_ROLES: readonly DefaultRole[] = [
     nameGu: "વ્યવસ્થાપક",
     nameEn: "Manager",
     permissions: [
+      "aid.manage",
+      "land.manage",
       "people.manage",
       "teams.manage",
       "duties.manage",
