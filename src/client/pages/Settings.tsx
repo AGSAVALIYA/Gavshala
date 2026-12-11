@@ -464,7 +464,7 @@ function AidForm({ rupees, max, trusteeAbove }: { rupees: number; max: number; t
 
 const PAGE = 50;
 const QUIET = ["login", "logout", "setup", "pin_changed"];
-const SHOW_FIELDS = ["update", "reject"];
+const SHOW_FIELDS = ["update", "reject", "give"];
 
 export function HistoryList() {
   const { t, i18n } = useTranslation();
@@ -520,8 +520,11 @@ export function HistoryList() {
     if (key === "spentBy") return person(v) ?? "?";
     if (key === "categoryId") return named(lists.data, v) ?? "?";
     if (key === "paidFrom") return t(`expenses.paid.${v}`);
-    if (key === "status") return t(`expenses.status.${v}`);
-    if (["reportsTo", "leadPersonId", "personId", "mainPersonId", "backupPersonId"].includes(key)) return person(v) ?? "?";
+    if (key === "status") return t([`expenses.status.${v}`, `slips.status.${v}`, `slips.hStatus.${v}`]);
+    if (key === "purposeId") return named(lists.data, v) ?? "?";
+    if (key === "mode") return t(`slips.modes.${v}`);
+    if (key === "to") return t(`slips.to.${v}`);
+    if (["reportsTo", "leadPersonId", "personId", "mainPersonId", "backupPersonId", "collectedBy"].includes(key)) return person(v) ?? "?";
     if (key === "kind") return t(`kinds.${v}`);
     if (key === "honorific") return t(`honorific.${v}`);
     if (key === "phone") return formatPhone(String(v));

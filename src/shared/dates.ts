@@ -33,6 +33,12 @@ export function monthRange(month: string): { from: string; to: string } {
   return { from: `${month}-01`, to: `${month}-${String(last).padStart(2, "0")}` };
 }
 
+/** The book year a day falls in. It runs April to March: 2026-04-01 is in "2026-27". */
+export function cycleOf(day: string): string {
+  const year = Number(day.slice(0, 4)) - (Number(day.slice(5, 7)) < 4 ? 1 : 0);
+  return `${year}-${String((year + 1) % 100).padStart(2, "0")}`;
+}
+
 export function addMonths(month: string, n: number): string {
   const [y, m] = month.split("-").map(Number);
   return new Date(Date.UTC(y!, m! - 1 + n, 1)).toISOString().slice(0, 7);

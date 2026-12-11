@@ -12,6 +12,7 @@ import { expenseRoutes } from "./routes/expenses";
 import { listRoutes } from "./routes/lists";
 import { orgRoutes } from "./routes/org";
 import { peopleRoutes } from "./routes/people";
+import { slipRoutes } from "./routes/slips";
 
 const app = new Hono<AppEnv>().basePath("/api");
 
@@ -31,6 +32,7 @@ app.route("/", orgRoutes);
 app.route("/", listRoutes);
 app.route("/", cattleRoutes);
 app.route("/", expenseRoutes);
+app.route("/", slipRoutes);
 
 app.notFound((c) => c.json<ApiErrorBody>({ error: "not_found" }, 404));
 app.onError((err, c) => {

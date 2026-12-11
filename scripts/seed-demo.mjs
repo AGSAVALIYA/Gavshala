@@ -80,6 +80,12 @@ if ((await api("GET", "/expenses?scope=all")).length) {
   await seedExpenses();
 }
 
+if ((await api("GET", "/slips/books")).length) {
+  console.log("Receipt books are already here.");
+} else {
+  await seedSlips();
+}
+
 if ((await api("GET", "/duties")).length) {
   console.log("Responsibilities are already here.");
 } else {
@@ -150,6 +156,130 @@ async function seedMembers() {
   for (const key of LEFT) await api("PATCH", `/people/${ids[key]}`, { isActive: false });
 }
 
+/** Receipt books with volunteers, slips filled over some weeks, and cash handed over. */
+async function seedSlips() {
+  const day = (ago) => new Date(Date.now() + 5.5 * 3600_000 - ago * 86400_000).toISOString().slice(0, 10);
+  const today = day(0);
+  const year = Number(today.slice(0, 4)) - (Number(today.slice(5, 7)) < 4 ? 1 : 0);
+  const cycle = `${year}-${String((year + 1) % 100).padStart(2, "0")}`;
+  const lastCycle = `${year - 1}-${String(year % 100).padStart(2, "0")}`;
+  const login = async (phone) => {
+    const as = client();
+    await as("POST", "/auth/login", { phone, pin: DEMO_PIN });
+    return as;
+  };
+  const people = await api("GET", "/people");
+  const who = (name) => people.find((p) => p.name === name).id;
+  const slipPhoto = readFileSync(new URL("./demo-slip.jpg", import.meta.url));
+  const photo = async (as) => [(await as("POST", "/files", new Blob([slipPhoto], { type: "image/jpeg" }))).id];
+
+  // The same "random" numbers every time, so the demo looks the same on every computer.
+  let seed = 7;
+  const rand = (n) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+  const pick = (list) => list[rand(list.length)];
+  const DONORS = ["રમણીકભાઈ પટેલ", "કાંતાબેન શાહ", "ધીરુભાઈ વઘાસિયા", "મંજુલાબેન ગોહિલ", "નટુભાઈ કાકડિયા", "હંસાબેન ડાભી", "વલ્લભભાઈ સાવલિયા", "ભાવનાબેન જોશી", "અરવિંદભાઈ લાઠિયા", "જશુબેન પરમાર", "ગોરધનભાઈ ધામેલિયા", "પુષ્પાબેન રાઠોડ", "મનસુખભાઈ ગજેરા", "શારદાબેન ભટ્ટ", null];
+  const VILLAGES = ["વીરડી", "ગારિયાધાર", "પરવડી", "રૂપાવટી", "મોટા ચારોડિયા", "લુવારા", "સુરનગર", "નાની વાવડી", "ભાવનગર", "સુરત", null];
+  const AMOUNTS = [51, 101, 101, 151, 201, 251, 251, 501, 501, 1001, 1100, 2100, 2501, 5001];
+  const MODES = ["cash", "cash", "cash", "cash", "cash", "cash", "cash", "upi", "upi", "cheque"];
+  const PURPOSES = ["general", "general", "general", "fodder", "fodder", "medical", "tithi", "building", null];
+
+  const book = async (bookNo, fromNo, toNo, inCycle = cycle) =>
+    (await api("POST", "/slips/books", { bookNo, fromNo, toNo, cycle: inCycle })).id;
+  /** Fills slips from the start of the book, spread over the days since it was given. */
+  const fill = async (as, bookId, fromNo, count, givenAgo, spoiledAt = []) => {
+    for (let i = 0; i < count; i++) {
+      const slipNo = fromNo + i;
+      if (spoiledAt.includes(slipNo)) {
+        await as("POST", "/donations/spoiled", { bookId, slipNo, reason: "પાવતી ફાટી ગઈ" });
+        continue;
+      }
+      const mode = pick(MODES);
+      const purpose = pick(PURPOSES);
+      if (i === count - 1) {
+        // The newest slip matches the made-up photo in demo-slip.jpg.
+        await as("POST", "/donations", {
+          bookId,
+          slipNo,
+          date: day(0),
+          amountPaise: 1001_00,
+          donorName: "રમણીકભાઈ પટેલ",
+          village: "પરવડી",
+          mode: "cash",
+          purposeId: "donation_purpose:general",
+          attachmentIds: await photo(as),
+        });
+        continue;
+      }
+      await as("POST", "/donations", {
+        bookId,
+        slipNo,
+        date: day(Math.round(givenAgo * (1 - i / count))),
+        amountPaise: pick(AMOUNTS) * 100,
+        donorName: pick(DONORS),
+        village: pick(VILLAGES),
+        mode,
+        reference: mode === "upi" ? `UPI${400000 + rand(99999)}` : mode === "cheque" ? `00${1000 + rand(900)}` : null,
+        purposeId: purpose && `donation_purpose:${purpose}`,
+        attachmentIds: [],
+      });
+    }
+  };
+
+  const [treasurer, trustee, jayesh, rekha, vipul, sanjay] = await Promise.all(
+    ["03", "02", "06", "07", "08", "09"].map((tail) => login(`90000000${tail}`)),
+  );
+  // book, slips, with whom, given days ago, how many are filled, spoiled numbers
+  const BOOKS = [
+    ["1", 1, 100, ["જયેશ વાઘેલા", jayesh], 40, 62, [17]],
+    ["2", 101, 200, ["રેખા સોલંકી", rekha], 35, 38, [126]],
+    ["3", 201, 300, ["વિપુલ ચૌહાણ", vipul], 20, 17, []],
+    ["4", 301, 400, ["સંજય પરમાર", sanjay], 10, 6, []],
+  ];
+  for (const [bookNo, fromNo, toNo, [name, as], givenAgo, count, spoiled] of BOOKS) {
+    const id = await book(bookNo, fromNo, toNo);
+    await api("POST", `/slips/books/${id}/give`, { personId: who(name), date: day(givenAgo) });
+    await fill(as, id, fromNo, count, givenAgo, spoiled);
+    console.log(`  + book ${bookNo}: ${count} slips with ${name}`);
+  }
+  await book("5", 401, 500);
+
+  // Last year's book: full, returned and closed.
+  const old = await book("12", 1101, 1120, lastCycle);
+  await api("POST", `/slips/books/${old}/give`, { personId: who("રેખા સોલંકી"), date: day(300) });
+  await fill(rekha, old, 1101, 20, 290);
+  await api("POST", `/slips/books/${old}/return`);
+  await api("POST", `/slips/books/${old}/archive`);
+
+  // Donations that came straight to the bank, without a paper slip.
+  for (const [ago, rupees, donorName, village, mode, reference, pan] of [
+    [18, 25000, "શ્રી હરિ ટ્રેડર્સ", "સુરત", "bank", "NEFT N3462210988", "AAAFS1234K"],
+    [7, 11000, "કિરીટભાઈ માંગુકિયા", "અમદાવાદ", "upi", "UPI629910", null],
+    [2, 5100, "દક્ષાબેન વેકરિયા", "ભાવનગર", "bank", "IMPS 634100211", null],
+  ]) {
+    await treasurer("POST", "/donations", {
+      date: day(ago),
+      amountPaise: rupees * 100,
+      donorName,
+      village,
+      mode,
+      reference,
+      pan,
+      purposeId: "donation_purpose:general",
+    });
+  }
+
+  // Cash handed over: some confirmed by the treasurer, some still waiting.
+  const give = async (as, ago, rupees, to, note = null) =>
+    (await as("POST", "/cash/handovers", { date: day(ago), amountPaise: rupees * 100, to, note })).id;
+  for (const id of [await give(jayesh, 25, 12000, "treasurer"), await give(jayesh, 9, 8000, "treasurer"), await give(rekha, 15, 6500, "treasurer")]) {
+    await treasurer("POST", `/cash/handovers/${id}/confirm`);
+  }
+  await give(jayesh, 0, 3000, "treasurer");
+  await give(vipul, 1, 2500, "bank", "બેંક ઓફ બરોડા, ગારિયાધાર");
+  await trustee("POST", "/auth/logout");
+  console.log("  + receipt books: 6 books, direct donations, cash handed over");
+}
+
 /** Who looks after what at each place, with someone to ask when they are away. */
 async function seedDuties() {
   const people = await api("GET", "/people");
@@ -160,7 +290,7 @@ async function seedDuties() {
     ["પાણી અને સફાઈ", virdi, "રાજુ ભરવાડ", "સંજય પરમાર", null],
     ["દવાખાનું અને બીમાર પશુ", virdi, "ડૉ. હિતેશ ભટ્ટ", "ભરત ડાભી", null],
     ["લાઈટ અને મોટર", virdi, "સંજય પરમાર", null, null],
-    ["દાન પહોંચ બુક", virdi, "કિશોર ગોહિલ", "ગીતા જાની", null],
+    ["દાન પાવતી બુક", virdi, "કિશોર ગોહિલ", "ગીતા જાની", null],
     ["ચારો અને પાણી", nandi, "લાલજી ભરવાડ", "વિપુલ ચૌહાણ", null],
     ["દવા અને રસી", nandi, "ડૉ. હિતેશ ભટ્ટ", "લાલજી ભરવાડ", null],
     ["વાડ અને દરવાજા", nandi, null, null, "ચોમાસા પહેલાં રીપેર કરવાનું છે"],

@@ -59,6 +59,7 @@ export function Home({ me }: { me: Me }) {
   ].some(Boolean);
 
   const expenses = [useCan("expenses.add"), useCan("expenses.view_all")].some(Boolean);
+  const slips = [useCan("slips.fill"), useCan("slips.view_all"), useCan("slips.manage"), useCan("cash.confirm")].some(Boolean);
 
   const ready: TileDef[] = [
     { key: "people", to: "/people", icon: <UsersRound className={icon} strokeWidth={2.2} />, color: "bg-m-people border-m-people-deep" },
@@ -67,13 +68,15 @@ export function Home({ me }: { me: Me }) {
     ...(expenses
       ? [{ key: "expense", to: "/expenses", icon: <ReceiptIndianRupee className={icon} strokeWidth={2.2} />, color: "bg-m-expense border-m-expense-deep" }]
       : []),
+    ...(slips
+      ? [{ key: "slips", to: "/slips", icon: <NotebookTabs className={icon} strokeWidth={2.2} />, color: "bg-m-slips border-m-slips-deep" }]
+      : []),
     ...(settings
       ? [{ key: "settings", to: "/settings", icon: <Settings className={icon} strokeWidth={2.2} />, color: "bg-m-settings border-m-settings-deep" }]
       : []),
   ];
   // Shown greyed so people can see what is coming; they open nothing yet.
   const coming: TileDef[] = [
-    { key: "slips", icon: <NotebookTabs className={icon} strokeWidth={2.2} />, color: "bg-m-slips border-m-slips-deep" },
     { key: "events", icon: <Tent className={icon} strokeWidth={2.2} />, color: "bg-m-events border-m-events-deep" },
     { key: "bank", icon: <Landmark className={icon} strokeWidth={2.2} />, color: "bg-m-bank border-m-bank-deep" },
   ];

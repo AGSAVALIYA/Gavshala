@@ -24,6 +24,16 @@ built so that a volunteer who rarely uses apps can still use it.
 - The month's expenses added up by kind, by place or mandal, and by where the money came from, with an Excel file.
 - "Who looks after what": each kind of work at each place has a main person and someone to ask when they are away, with a call button. Everyone can see it; the manager and admin can change it.
 - An organisation chart drawn from "works under" on each member.
+- Receipt books (પાવતી બુક): a book with its slip numbers is given to a volunteer, who sees it as a grid of
+  numbers: empty, filled or cancelled. Tapping a number fills that slip: amount, how the money came
+  (cash, UPI, cheque, bank, card), donor, village, what it is for, and a photo of the paper slip.
+  A torn slip is marked cancelled, so every number is accounted for. A donation that came straight
+  to the bank is entered without a book.
+- Cash with each person: the app adds up the cash each volunteer collected. They record handing it to the
+  treasurer or putting it in the bank; it counts once someone else confirms it. One screen shows who holds how much.
+- The month's donations added up by how they came, what for and who took them, with an Excel file.
+- Books belong to a year (April to March). A book can be moved to another volunteer, taken back, and
+  closed at the end of the year; a closed book can be read but not changed.
 - Lists (cattle types, reasons, kinds of expense), the aid rate and the expense limit can be changed by an
   admin, without a programmer.
 - Roles and rights that an admin can change from the Settings screen.
@@ -65,9 +75,10 @@ Open http://localhost:5173 and log in with any of these, PIN `246810`:
 |---|---|---|
 | 90000 00001 | મહેશ પટેલ, admin | Everything |
 | 90000 00002 | ગીતા જાની, trustee | History, hidden numbers, all expenses; checks large expenses |
-| 90000 00003 | કિશોર ગોહિલ, treasurer | All expenses; checks them |
+| 90000 00003 | કિશોર ગોહિલ, treasurer | All expenses; checks them. Adds and gives out receipt books; confirms cash handed over |
 | 90000 00004 | ભરત ડાભી, manager | Adds and edits members, mandals and responsibilities, records cattle entries, sees and checks expenses |
 | 90000 00005 | ડૉ. હિતેશ ભટ્ટ, doctor | Records cattle entries and his own expenses (medicine is pre-selected) |
+| 90000 00006 | જયેશ વાઘેલા, mandal lead | Has receipt book 1: fills slips, sees his cash, hands it over |
 | 90000 00009 | સંજય પરમાર, volunteer | Members, mandals, the cattle count (view only), his own expenses |
 
 All demo names and numbers are made up. The seed script refuses to run against
@@ -84,7 +95,7 @@ npm run db:reset:local
 | Command | What it does |
 |---|---|
 | `npm run dev` | Runs the app locally with a local database |
-| `npm run seed` | Adds demo members, logins, mandals, six weeks of cattle entries, 15 expenses and 11 responsibilities to the local app |
+| `npm run seed` | Adds demo members, logins, mandals, six weeks of cattle entries, 15 expenses, 11 responsibilities, and six receipt books with about 140 slips to the local app |
 | `npm test` | Runs the unit tests |
 | `npm run typecheck` | Checks the code for type errors |
 | `npm run build` | Builds the app for deployment |

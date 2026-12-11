@@ -130,6 +130,14 @@ const PIN = "246810";
   await go("/people/chart");
   await shot("37-org-chart");
 
+  // Receipt books, as the admin sees them: every book, the month's donations, everyone's cash
+  await go("/slips/books");
+  await shot("44-books");
+  await go("/slips/month");
+  await shot("45-donations-month", false);
+  await go("/slips/cash");
+  await shot("46-cash-all");
+
   // The same home screen in English
   await page.evaluate(() => localStorage.setItem("gs_lang", "en"));
   await go("/");
@@ -151,6 +159,38 @@ const PIN = "246810";
   await go("/people");
   await openRow("કાજલ");
   await shot("21-member-hidden-number");
+
+  // Receipt books, as a volunteer with a book sees them
+  await context.clearCookies();
+  await page.evaluate(() => {
+    localStorage.clear();
+  });
+  await go("/login");
+  await page.locator("input").fill("9000000006");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type(PIN);
+  await page.waitForURL(BASE + "/");
+  await go("/slips");
+  await shot("38-slips-home");
+  await openRow("બુક 1");
+  await shot("39-slip-book");
+  await page.getByRole("link", { name: /ભરો/ }).click();
+  await page.locator("input").first().fill("501");
+  await page.getByRole("radio", { name: "રોકડ" }).click();
+  await page.locator("input").nth(1).fill("રમેશભાઈ સાવલિયા");
+  await page.locator("input").nth(2).fill("વીરડી");
+  await page.getByRole("radio", { name: "ઘાસચારો" }).click();
+  await shot("40-slip-add");
+  await page.goBack();
+  await page.waitForLoadState("networkidle");
+  await page.getByRole("link", { name: /^પાવતી નં. 62:/ }).click();
+  await page.waitForSelector("img");
+  await shot("41-slip");
+  await go("/slips/cash");
+  await shot("42-cash-mine");
+  await go("/slips/cash/give");
+  await page.getByRole("button", { name: /બધી/ }).click();
+  await shot("43-cash-give");
 
   await browser.close();
   if (problems.length) {

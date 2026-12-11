@@ -1,0 +1,1392 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  Archive,
+  BookOpen,
+  ChevronRight,
+  Download,
+  HandCoins,
+  History,
+  Paperclip,
+  Pencil,
+  Plus,
+  TableProperties,
+  Undo2,
+  UserRoundCheck,
+  Wallet,
+} from "lucide-react";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { cycleOf, todayIST } from "../../shared/dates";
+import { formatRupees, rupeesToPaise } from "../../shared/money";
+import { formatPhone } from "../../shared/phone";
+import { HANDOVER_TO, PAY_MODES } from "../../shared/schemas";
+import type { BookStatus, Donation, Handover, PayMode, SlipBook } from "../../shared/types";
+import { PhotoPicker, PhotoThumb } from "../components/Photos";
+import { Shell } from "../components/Shell";
+import {
+  Button,
+  Choices,
+  DayChoice,
+  Empty,
+  Field,
+  inputClass,
+  Loading,
+  MonthNav,
+  Notice,
+  SectionTitle,
+  TextInput,
+  useToast,
+} from "../components/ui";
+import { api } from "../lib/api";
+import {
+  fullName,
+  useBook,
+  useBooks,
+  useCan,
+  useCash,
+  useDayText,
+  useDonations,
+  useErrorText,
+  useItems,
+  useLabel,
+  useLists,
+  useMe,
+  usePeople,
+} from "../lib/data";
+
+const BACK = "/slips";
+const plainLink =
+  "pressable flex min-h-14 items-center justify-center gap-2 rounded-2xl border-x border-t border-line bg-card px-4 text-center text-lg font-semibold leading-tight";
+const bigLink =
+  "pressable flex min-h-16 items-center justify-center gap-2 rounded-2xl border-m-slips-deep bg-m-slips px-5 text-center text-xl font-bold leading-tight text-white";
+
+const bookBadge: Record<BookStatus, string> = {
+  stock: "bg-line text-ink",
+  issued: "bg-ok text-white",
+  returned: "bg-saffron text-ink",
+  archived: "bg-ink-soft text-white",
+};
+
+/** Names for the ids a donation carries. */
+function useNames() {
+  const { t } = useTranslation();
+  const people = usePeople();
+  const lists = useLists();
+  const label = useLabel();
+  return {
+    person: (id: string | null) => {
+      const p = people.data?.find((x) => x.id === id);
+      return p ? fullName(p.name, p.honorific) : "—";
+    },
+    purpose: (d: Donation) => label(lists.data?.find((i) => i.id === d.purposeId)) || t("slips.noPurpose"),
+  };
+}
+
+const counted = (list: Donation[]) => list.filter((d) => d.status === "ok");
+const sum = (list: { amountPaise: number }[]) => list.reduce((s, d) => s + d.amountPaise, 0);
+const slipCount = (b: SlipBook) => b.toNo - b.fromNo + 1;
+
+// ---- First screen: my cash, my books, and the doors to everything else
+
+function BookCard({ book, showHolder }: { book: SlipBook; showHolder?: boolean }) {
+  const { t } = useTranslation();
+  const names = useNames();
+  const used = book.filled + book.cancelled;
+  return (
+    <Link
+      to={`/slips/books/${book.id}`}
+      className={`block rounded-2xl border border-line bg-card px-4 py-3 ${book.status === "archived" ? "opacity-70" : ""}`}
+    >
+      <span className="flex items-baseline justify-between gap-3">
+        <span className="text-2xl font-bold leading-tight">{t("slips.book", { no: book.bookNo })}</span>
+        <span className="text-xl font-bold tabular-nums">{formatRupees(book.amountPaise)}</span>
+      </span>
+      <span className="mt-0.5 flex items-center justify-between gap-3 text-ink-soft">
+        <span className="leading-snug">
+          {t("slips.range", { from: book.fromNo, to: book.toNo })}
+          {showHolder && book.holderId && `, ${names.person(book.holderId)}`}
+        </span>
+        {showHolder && (
+          <span className={`shrink-0 rounded-full px-3 py-0.5 text-sm font-semibold ${bookBadge[book.status]}`}>
+            {t(`slips.status.${book.status}`)}
+          </span>
+        )}
+      </span>
+      <span className="mt-2 block h-2.5 rounded-full bg-m-slips/15">
+        <span className="block h-2.5 rounded-full bg-m-slips" style={{ width: `${(used / slipCount(book)) * 100}%` }} />
+      </span>
+      <span className="mt-1 block text-sm text-ink-soft">
+        {t("slips.filledOf", { filled: used, total: slipCount(book) })}
+      </span>
+    </Link>
+  );
+}
+
+export function SlipsHome() {
+  const { t } = useTranslation();
+  const me = useMe();
+  const books = useBooks();
+  const cash = useCash();
+  const canFill = useCan("slips.fill");
+  const viewsAll = useCan("slips.view_all");
+  const manages = useCan("slips.manage");
+  const confirms = useCan("cash.confirm");
+  const seesAll = viewsAll || manages;
+
+  const myId = me.data?.personId;
+  const mine = (books.data ?? []).filter((b) => b.holderId === myId && b.status === "issued");
+  const myCash = cash.data?.rows.find((r) => r.personId === myId);
+  const holding = myCash ? myCash.collectedPaise - myCash.confirmedPaise : 0;
+  const toConfirm = (cash.data?.handovers ?? []).filter((h) => h.canDecide).length;
+
+  return (
+    <Shell title={t("slips.title")} back="/">
+      {canFill && (
+        <Link to="/slips/cash" className="pressable mb-5 block rounded-3xl border-m-slips-deep bg-m-slips px-5 py-4 text-white">
+          <span className="flex items-center justify-between gap-3">
+            <span>
+              <span className="block text-lg opacity-90">{t("slips.myCash")}</span>
+              <span className="block text-5xl font-bold leading-tight tabular-nums">{formatRupees(holding)}</span>
+            </span>
+            <Wallet className="size-12 shrink-0 opacity-80" aria-hidden />
+          </span>
+          {!!myCash?.waitingPaise && (
+            <span className="block opacity-90">{t("slips.waiting", { amount: formatRupees(myCash.waitingPaise) })}</span>
+          )}
+          <span className="mt-1 flex items-center gap-1 text-lg font-semibold">
+            {t("slips.giveCash")}
+            <ChevronRight className="size-5" aria-hidden />
+          </span>
+        </Link>
+      )}
+
+      {canFill && (
+        <>
+          <h2 className="mb-2 text-xl font-bold">{t("slips.myBooks")}</h2>
+          {books.isLoading ? (
+            <Loading />
+          ) : mine.length === 0 ? (
+            <Empty>{t("slips.noBooks")}</Empty>
+          ) : (
+            <ul className="space-y-3">
+              {mine.map((b) => (
+                <li key={b.id}>
+                  <BookCard book={b} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+
+      <div className="mt-6 space-y-3">
+        {canFill && (
+          <Link to="/slips/new" className={plainLink}>
+            <Plus className="size-6 shrink-0" aria-hidden />
+            {t("slips.direct")}
+          </Link>
+        )}
+        <Link to="/slips/month" className={plainLink}>
+          <TableProperties className="size-6 shrink-0" aria-hidden />
+          {t("slips.monthLink")}
+        </Link>
+        {seesAll && (
+          <Link to="/slips/books" className={plainLink}>
+            <BookOpen className="size-6 shrink-0" aria-hidden />
+            {t("slips.allBooks")}
+          </Link>
+        )}
+        {(seesAll || confirms) && (
+          <Link to="/slips/cash" className={plainLink}>
+            <HandCoins className="size-6 shrink-0" aria-hidden />
+            <span>
+              {t("slips.cashAll")}
+              {toConfirm > 0 && (
+                <span className="ml-2 rounded-full bg-saffron px-2.5 py-0.5 text-sm text-ink">
+                  {t("slips.toConfirm", { count: toConfirm })}
+                </span>
+              )}
+            </span>
+          </Link>
+        )}
+      </div>
+    </Shell>
+  );
+}
+
+// ---- All books of a year
+
+export function BookList() {
+  const { t } = useTranslation();
+  const books = useBooks();
+  const manages = useCan("slips.manage");
+  const [params, setParams] = useSearchParams();
+  const current = cycleOf(todayIST());
+  const cycles = [...new Set([current, ...(books.data ?? []).map((b) => b.cycle)])].sort().reverse();
+  const cycle = params.get("cycle") ?? current;
+  const list = (books.data ?? []).filter((b) => b.cycle === cycle);
+  const order: BookStatus[] = ["issued", "stock", "returned", "archived"];
+  const sorted = [...list].sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || a.fromNo - b.fromNo);
+
+  return (
+    <Shell title={t("slips.allBooks")} back={BACK}>
+      {manages && (
+        <Link to={`/slips/books/new?cycle=${cycle}`} className={`${bigLink} mb-4`}>
+          <Plus className="size-7" aria-hidden />
+          {t("slips.addBook")}
+        </Link>
+      )}
+      {cycles.length > 1 && (
+        <div className="mb-4">
+          <Choices
+            value={cycle}
+            onChange={(v) => setParams({ cycle: v }, { replace: true })}
+            options={cycles.map((c) => ({ value: c, label: c }))}
+          />
+        </div>
+      )}
+      {books.isLoading ? (
+        <Loading />
+      ) : list.length === 0 ? (
+        <Empty>{t("slips.noBooksYet")}</Empty>
+      ) : (
+        <>
+          <div className="rounded-3xl bg-m-slips px-5 py-4 text-white">
+            <p className="text-lg opacity-90">
+              {t("slips.total")} ({cycle})
+            </p>
+            <p className="text-5xl font-bold leading-tight tabular-nums">{formatRupees(sum(list))}</p>
+            <p className="opacity-90">{t("slips.books", { count: list.length })}</p>
+          </div>
+          <ul className="mt-4 space-y-3">
+            {sorted.map((b) => (
+              <li key={b.id}>
+                <BookCard book={b} showHolder />
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </Shell>
+  );
+}
+
+export function BookForm() {
+  const { id } = useParams();
+  const { t } = useTranslation();
+  const books = useBooks();
+  const existing = id ? books.data?.find((b) => b.id === id) : undefined;
+  const back = id ? `/slips/books/${id}` : "/slips/books";
+  if (books.isLoading) return <Shell title={t("slips.addBook")} back={back}><Loading /></Shell>;
+  if (id && !existing) return <Shell title={t("slips.editBook")} back={back}><Empty>{t("errors.not_found")}</Empty></Shell>;
+  return <BookFormInner key={id ?? "new"} existing={existing} all={books.data ?? []} />;
+}
+
+function BookFormInner({ existing, all }: { existing?: SlipBook; all: SlipBook[] }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const errorText = useErrorText();
+  const [params] = useSearchParams();
+  const current = cycleOf(todayIST());
+  const [cycle, setCycle] = useState(existing?.cycle ?? params.get("cycle") ?? current);
+
+  // A new book usually follows the last one: next book number, next hundred slips.
+  const last = all.filter((b) => b.cycle === cycle).sort((a, b) => b.toNo - a.toNo)[0];
+  const size = last ? slipCount(last) : 100;
+  const guess = {
+    bookNo: last && /^\d+$/.test(last.bookNo) ? String(Number(last.bookNo) + 1) : last ? "" : "1",
+    fromNo: last ? last.toNo + 1 : 1,
+    toNo: last ? last.toNo + size : 100,
+  };
+  const [bookNo, setBookNo] = useState(existing?.bookNo ?? guess.bookNo);
+  const [fromNo, setFromNo] = useState(String(existing?.fromNo ?? guess.fromNo));
+  const [toNo, setToNo] = useState(String(existing?.toNo ?? guess.toNo));
+  const [note, setNote] = useState(existing?.note ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const nextCycle = cycleOf(`${Number(current.slice(0, 4)) + 1}-04-01`);
+  const cycles = [...new Set([current, nextCycle, cycle])].sort();
+  const digits = (set: (v: string) => void) => (e: React.ChangeEvent<HTMLInputElement>) =>
+    set(e.target.value.replace(/\D/g, ""));
+
+  return (
+    <Shell
+      title={t(existing ? "slips.editBook" : "slips.addBook")}
+      back={existing ? `/slips/books/${existing.id}` : "/slips/books"}
+    >
+      <form
+        className="space-y-5"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!bookNo.trim()) return setError(t("errors.book_no_required"));
+          setBusy(true);
+          setError(null);
+          const data = { bookNo, fromNo: Number(fromNo), toNo: Number(toNo), cycle, note: note.trim() || null };
+          try {
+            const bookId = existing
+              ? (await api.patch(`/slips/books/${existing.id}`, data), existing.id)
+              : (await api.post<{ id: string }>("/slips/books", data)).id;
+            await qc.invalidateQueries({ queryKey: ["slips"] });
+            toast(t("common.saved"));
+            navigate(`/slips/books/${bookId}`, { replace: true });
+          } catch (err) {
+            setError(errorText(err));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <div>
+          <p className="mb-1.5 font-semibold">{t("slips.cycle")}</p>
+          <Choices value={cycle} onChange={setCycle} options={cycles.map((c) => ({ value: c, label: c }))} />
+        </div>
+        <Field label={t("slips.bookNo")}>
+          <TextInput value={bookNo} onChange={(e) => setBookNo(e.target.value)} maxLength={20} />
+        </Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label={t("slips.fromNo")}>
+            <TextInput inputMode="numeric" value={fromNo} onChange={digits(setFromNo)} />
+          </Field>
+          <Field label={t("slips.toNo")}>
+            <TextInput inputMode="numeric" value={toNo} onChange={digits(setToNo)} />
+          </Field>
+        </div>
+        <Field label={t("slips.note")}>
+          <TextInput value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} />
+        </Field>
+        {error && <Notice>{error}</Notice>}
+        <Button type="submit" variant="ok" disabled={busy}>
+          {t("common.save")}
+        </Button>
+      </form>
+    </Shell>
+  );
+}
+
+// ---- One book: every slip number at a glance
+
+export function BookView() {
+  const { id = "" } = useParams();
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const errorText = useErrorText();
+  const names = useNames();
+  const dayText = useDayText();
+  const people = usePeople();
+  const manages = useCan("slips.manage");
+  const seesHistory = useCan("audit.view");
+  const viewsAll = useCan("slips.view_all");
+  const data = useBook(id);
+  const [panel, setPanel] = useState<"give" | "archive" | null>(null);
+  const [personId, setPersonId] = useState("");
+  const [date, setDate] = useState(todayIST());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const back = manages || viewsAll ? "/slips/books" : BACK;
+  if (data.isLoading) return <Shell title={t("slips.title")} back={back}><Loading /></Shell>;
+  if (!data.data) return <Shell title={t("slips.title")} back={back}><Empty>{t("errors.not_found")}</Empty></Shell>;
+  const { book, slips } = data.data;
+
+  const byNo = new Map(slips.map((s) => [s.slipNo, s]));
+  const numbers = Array.from({ length: slipCount(book) }, (_, i) => book.fromNo + i);
+  const next = numbers.find((n) => !byNo.has(n));
+  const empty = numbers.length - slips.length;
+
+  const act = async (path: string, body: unknown, done: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post(`/slips/books/${book.id}/${path}`, body);
+      await qc.invalidateQueries({ queryKey: ["slips"] });
+      toast(done);
+      setPanel(null);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const facts: [string, string][] = [
+    [t("slips.holder"), book.holderId ? names.person(book.holderId) : "—"],
+    ...(book.givenOn ? ([[t("slips.givenOn"), dayText(book.givenOn, true)]] as [string, string][]) : []),
+    [t("slips.cycle"), book.cycle],
+    [t("slips.filled"), String(book.filled)],
+    [t("slips.cancelled"), String(book.cancelled)],
+    [t("slips.empty"), String(empty)],
+    ...(book.note ? ([[t("history.fields.note"), book.note]] as [string, string][]) : []),
+  ];
+
+  return (
+    <Shell title={t("slips.book", { no: book.bookNo })} back={back}>
+      <div className="rounded-3xl bg-m-slips px-5 py-4 text-white">
+        <div className="flex items-start justify-between gap-3">
+          <p className="text-lg opacity-90">{t("slips.range", { from: book.fromNo, to: book.toNo })}</p>
+          <span className={`shrink-0 rounded-full px-3 py-0.5 text-sm font-semibold ${bookBadge[book.status]}`}>
+            {t(`slips.status.${book.status}`)}
+          </span>
+        </div>
+        <p className="text-5xl font-bold leading-tight tabular-nums">{formatRupees(book.amountPaise)}</p>
+        <p className="opacity-90">{t("slips.filledOf", { filled: slips.length, total: numbers.length })}</p>
+      </div>
+
+      {book.canFill &&
+        (next !== undefined ? (
+          <Link to={`/slips/new?book=${book.id}&no=${next}`} className={`${bigLink} mt-4`}>
+            <Plus className="size-7" aria-hidden />
+            {t("slips.fillNext", { no: next })}
+          </Link>
+        ) : (
+          <div className="mt-4">
+            <Notice tone="info">{t("slips.bookFull")}</Notice>
+          </div>
+        ))}
+
+      <div className="mt-5 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+        <span className="flex items-center gap-1.5">
+          <span className="size-4 rounded border-2 border-line bg-card" /> {t("slips.empty")}
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="size-4 rounded bg-ok" /> {t("slips.filled")}
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="size-4 rounded bg-bad" /> {t("slips.cancelled")}
+        </span>
+      </div>
+      {book.canFill && <p className="mt-1 text-sm text-ink-soft">{t("slips.tapHelp")}</p>}
+      <ol className="mt-3 grid grid-cols-5 gap-2">
+        {numbers.map((n) => {
+          const slip = byNo.get(n);
+          const shape = "flex min-h-12 items-center justify-center rounded-xl text-lg font-bold tabular-nums";
+          return (
+            <li key={n}>
+              {slip ? (
+                <Link
+                  to={`/slips/d/${slip.id}`}
+                  aria-label={`${t("slips.slipNo", { no: n })}: ${t(slip.status === "ok" ? "slips.filled" : "slips.cancelled")}`}
+                  className={`${shape} text-white ${slip.status === "ok" ? "bg-ok" : "bg-bad line-through"}`}
+                >
+                  {n}
+                </Link>
+              ) : book.canFill ? (
+                <Link
+                  to={`/slips/new?book=${book.id}&no=${n}`}
+                  aria-label={`${t("slips.slipNo", { no: n })}: ${t("slips.empty")}`}
+                  className={`${shape} border-2 border-line bg-card`}
+                >
+                  {n}
+                </Link>
+              ) : (
+                <span className={`${shape} border-2 border-line bg-card text-ink-soft`}>{n}</span>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+
+      <dl className="mt-5 overflow-hidden rounded-2xl border border-line bg-card">
+        {facts.map(([k, v], i) => (
+          <div key={k} className={`flex items-baseline justify-between gap-4 px-4 py-3 ${i ? "border-t border-line" : ""}`}>
+            <dt className="shrink-0 text-ink-soft">{k}</dt>
+            <dd className="text-right font-semibold">{v}</dd>
+          </div>
+        ))}
+      </dl>
+
+      <div className="mt-5 space-y-3">
+        {error && !panel && <Notice>{error}</Notice>}
+        {manages && book.status !== "archived" && panel !== "give" && (
+          <Button
+            variant="plain"
+            icon={<UserRoundCheck className="size-6 shrink-0" aria-hidden />}
+            onClick={() => {
+              setPanel("give");
+              setError(null);
+            }}
+          >
+            {t(book.status === "issued" ? "slips.move" : "slips.give")}
+          </Button>
+        )}
+        {panel === "give" && (
+          <div className="space-y-3 rounded-2xl border-2 border-brand bg-card p-4">
+            <Field label={t("slips.giveTo")}>
+              <select className={inputClass} value={personId} onChange={(e) => setPersonId(e.target.value)}>
+                <option value="">—</option>
+                {(people.data ?? [])
+                  .filter((p) => p.isActive && p.id !== (book.status === "issued" ? book.holderId : null))
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {fullName(p.name, p.honorific)}
+                    </option>
+                  ))}
+              </select>
+            </Field>
+            <div>
+              <p className="mb-1.5 font-semibold">{t("slips.giveDate")}</p>
+              <DayChoice value={date} onChange={setDate} />
+            </div>
+            {error && <Notice>{error}</Notice>}
+            <Button
+              variant="ok"
+              disabled={busy}
+              onClick={() =>
+                personId ? act("give", { personId, date }, t("slips.given")) : setError(t("errors.person_required"))
+              }
+            >
+              {t("slips.give")}
+            </Button>
+            <Button variant="plain" onClick={() => setPanel(null)}>
+              {t("common.back")}
+            </Button>
+          </div>
+        )}
+        {manages && book.status === "issued" && !panel && (
+          <Button
+            variant="plain"
+            disabled={busy}
+            icon={<Undo2 className="size-6 shrink-0" aria-hidden />}
+            onClick={() => act("return", {}, t("slips.returned"))}
+          >
+            {t("slips.returnBook")}
+          </Button>
+        )}
+        {manages && book.status !== "archived" && !panel && (
+          <Link to={`/slips/books/${book.id}/edit`} className={plainLink}>
+            <Pencil className="size-5" aria-hidden />
+            {t("common.edit")}
+          </Link>
+        )}
+        {seesHistory && !panel && (
+          <Link to={`/history?entity=slip_book&entityId=${book.id}`} className={plainLink}>
+            <History className="size-5" aria-hidden />
+            {t("common.history")}
+          </Link>
+        )}
+        {manages && book.status !== "archived" && !panel && (
+          <Button
+            variant="danger"
+            icon={<Archive className="size-5 shrink-0" aria-hidden />}
+            onClick={() => {
+              setPanel("archive");
+              setError(null);
+            }}
+          >
+            {t("slips.archive")}
+          </Button>
+        )}
+        {panel === "archive" && (
+          <div className="space-y-3 rounded-2xl border-2 border-bad bg-card p-4">
+            <p>{t("slips.archiveHelp")}</p>
+            {empty > 0 && <Notice tone="info">{t("slips.archiveEmpty", { count: empty })}</Notice>}
+            {error && <Notice>{error}</Notice>}
+            <Button variant="bad" disabled={busy} onClick={() => act("archive", {}, t("slips.archived"))}>
+              {t("slips.archiveConfirm")}
+            </Button>
+            <Button variant="plain" onClick={() => setPanel(null)}>
+              {t("common.back")}
+            </Button>
+          </div>
+        )}
+        {manages && book.status === "archived" && (
+          <Button variant="plain" disabled={busy} onClick={() => act("reopen", {}, t("slips.reopened"))}>
+            {t("slips.reopen")}
+          </Button>
+        )}
+      </div>
+    </Shell>
+  );
+}
+
+// ---- Filling a slip, or a donation that came without one
+
+export function DonationForm() {
+  const { id } = useParams();
+  const { t } = useTranslation();
+  const [params] = useSearchParams();
+  const existing = useQuery({
+    queryKey: ["slips", "one", id],
+    queryFn: () => api.get<Donation>(`/donations/${id}`),
+    enabled: !!id,
+  });
+  const bookId = existing.data?.bookId ?? params.get("book");
+  const book = useBook(bookId);
+  if ((id && existing.isLoading) || (bookId && book.isLoading)) {
+    return <Shell title={t("slips.title")} back={BACK}><Loading /></Shell>;
+  }
+  if ((id && !existing.data) || (bookId && !book.data)) {
+    return <Shell title={t("slips.title")} back={BACK}><Empty>{t("errors.not_found")}</Empty></Shell>;
+  }
+  const slipNo = existing.data?.slipNo ?? (params.get("no") ? Number(params.get("no")) : null);
+  return <DonationFormInner key={id ?? `${bookId}:${slipNo}`} existing={existing.data} book={book.data?.book} slipNo={slipNo} />;
+}
+
+function DonationFormInner({ existing, book, slipNo }: { existing?: Donation; book?: SlipBook; slipNo: number | null }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const errorText = useErrorText();
+  const label = useLabel();
+  const purposes = useItems("donation_purpose");
+
+  const [amount, setAmount] = useState(existing ? String(existing.amountPaise / 100) : "");
+  const [mode, setMode] = useState<PayMode | null>(existing?.mode ?? null);
+  const [reference, setReference] = useState(existing?.reference ?? "");
+  const [donorName, setDonorName] = useState(existing?.donorName ?? "");
+  const [village, setVillage] = useState(existing?.village ?? "");
+  const [purposeId, setPurposeId] = useState<string | null>(existing?.purposeId ?? null);
+  const [date, setDate] = useState(existing?.date ?? todayIST());
+  const [phone, setPhone] = useState(existing?.phone ?? "");
+  const [pan, setPan] = useState(existing?.pan ?? "");
+  const [note, setNote] = useState(existing?.note ?? "");
+  const [photos, setPhotos] = useState<string[]>(existing?.attachmentIds ?? []);
+  const [uploading, setUploading] = useState(false);
+  const [spoiling, setSpoiling] = useState(false);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const back = existing ? `/slips/d/${existing.id}` : book ? `/slips/books/${book.id}` : BACK;
+  const title = existing
+    ? t("slips.editTitle")
+    : book
+      ? t("slips.slipTitle", { book: book.bookNo, no: slipNo })
+      : t("slips.directTitle");
+
+  const done = async (message: string, to: string) => {
+    await qc.invalidateQueries({ queryKey: ["slips"] });
+    toast(message);
+    navigate(to, { replace: true });
+  };
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const amountPaise = rupeesToPaise(amount);
+    if (!amountPaise) return setError(t("errors.amount_required"));
+    if (!mode) return setError(t("errors.mode_required"));
+    setBusy(true);
+    setError(null);
+    const data = {
+      date,
+      amountPaise,
+      mode,
+      reference: mode === "cash" ? null : reference.trim() || null,
+      donorName: donorName.trim() || null,
+      village: village.trim() || null,
+      purposeId,
+      phone: phone.trim() || null,
+      pan: pan.trim() || null,
+      note: note.trim() || null,
+      attachmentIds: photos,
+    };
+    try {
+      if (existing) await api.patch(`/donations/${existing.id}`, data);
+      else await api.post("/donations", { ...data, bookId: book?.id ?? null, slipNo: book ? slipNo : null });
+      await done(t("common.saved"), back);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const spoil = async () => {
+    if (!reason.trim()) return setError(t("errors.reason_required"));
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post("/donations/spoiled", { bookId: book!.id, slipNo, reason, attachmentIds: photos });
+      await done(t("slips.spoiledDone"), back);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Shell title={title} back={back}>
+      <form className="space-y-5" onSubmit={save}>
+        {existing?.slipNo && book && (
+          <p className="text-lg font-semibold text-ink-soft">
+            {t("slips.slipTitle", { book: book.bookNo, no: existing.slipNo })}
+          </p>
+        )}
+        {!spoiling && (
+          <>
+            <Field label={t("slips.amount")}>
+              <span className="flex items-center gap-2">
+                <span className="text-4xl font-bold text-ink-soft">₹</span>
+                <input
+                  autoFocus={!existing}
+                  inputMode="decimal"
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))}
+                  className="block min-h-16 w-full min-w-0 rounded-2xl border-2 border-line bg-card px-4 text-4xl font-bold tabular-nums text-ink focus:border-brand focus:outline-none"
+                />
+              </span>
+            </Field>
+            <div>
+              <p className="mb-1.5 font-semibold">{t("slips.mode")}</p>
+              <Choices<PayMode | null>
+                value={mode}
+                onChange={setMode}
+                options={PAY_MODES.map((m) => ({ value: m, label: t(`slips.modes.${m}`) }))}
+              />
+            </div>
+            {mode && mode !== "cash" && (
+              <Field label={t("slips.reference")}>
+                <TextInput value={reference} onChange={(e) => setReference(e.target.value)} maxLength={60} />
+              </Field>
+            )}
+            <Field label={t("slips.donor")}>
+              <TextInput value={donorName} onChange={(e) => setDonorName(e.target.value)} maxLength={80} />
+            </Field>
+            <Field label={t("slips.village")}>
+              <TextInput value={village} onChange={(e) => setVillage(e.target.value)} maxLength={60} />
+            </Field>
+            <div>
+              <p className="mb-1.5 font-semibold">{t("slips.purpose")}</p>
+              <Choices
+                value={purposeId}
+                onChange={(v) => setPurposeId(v === purposeId ? null : v)}
+                options={purposes.map((p) => ({ value: p.id as string | null, label: label(p) }))}
+              />
+            </div>
+            <div>
+              <p className="mb-1.5 font-semibold">{t("slips.date")}</p>
+              <DayChoice value={date} onChange={setDate} />
+            </div>
+          </>
+        )}
+        <div>
+          <p className="mb-1.5 font-semibold">{t("slips.photo")}</p>
+          <PhotoPicker ids={photos} onChange={setPhotos} onBusy={setUploading} />
+        </div>
+        {!spoiling && (
+          <>
+            <Field label={t("slips.phone")}>
+              <TextInput inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={15} />
+            </Field>
+            <Field label={t("slips.pan")}>
+              <TextInput
+                value={pan}
+                onChange={(e) => setPan(e.target.value.toUpperCase())}
+                maxLength={10}
+                autoCapitalize="characters"
+              />
+            </Field>
+            <Field label={t("slips.note")}>
+              <TextInput value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} />
+            </Field>
+            {error && <Notice>{error}</Notice>}
+            <Button type="submit" variant="ok" disabled={busy || uploading}>
+              {t("common.save")}
+            </Button>
+            {!existing && book && (
+              <Button
+                variant="danger"
+                onClick={() => {
+                  setSpoiling(true);
+                  setError(null);
+                }}
+              >
+                {t("slips.spoiled")}
+              </Button>
+            )}
+          </>
+        )}
+        {spoiling && (
+          <div className="space-y-3 rounded-2xl border-2 border-bad bg-card p-4">
+            <p>{t("slips.spoiledHelp")}</p>
+            <Field label={t("slips.spoiledWhy")}>
+              <TextInput autoFocus value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} />
+            </Field>
+            {error && <Notice>{error}</Notice>}
+            <Button variant="bad" disabled={busy || uploading} onClick={spoil}>
+              {t("slips.spoiledConfirm")}
+            </Button>
+            <Button variant="plain" onClick={() => setSpoiling(false)}>
+              {t("common.back")}
+            </Button>
+          </div>
+        )}
+      </form>
+    </Shell>
+  );
+}
+
+// ---- One donation
+
+export function DonationView() {
+  const { id = "" } = useParams();
+  const { t, i18n } = useTranslation();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const errorText = useErrorText();
+  const names = useNames();
+  const dayText = useDayText();
+  const books = useBooks();
+  const seesHistory = useCan("audit.view");
+  const donation = useQuery({ queryKey: ["slips", "one", id], queryFn: () => api.get<Donation>(`/donations/${id}`) });
+  const [asking, setAsking] = useState(false);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const d = donation.data;
+  const back = d?.bookId ? `/slips/books/${d.bookId}` : "/slips/month";
+  if (donation.isLoading) return <Shell title={t("slips.viewTitle")} back={BACK}><Loading /></Shell>;
+  if (!d) return <Shell title={t("slips.viewTitle")} back={BACK}><Empty>{t("errors.not_found")}</Empty></Shell>;
+
+  const book = books.data?.find((b) => b.id === d.bookId);
+  const when = new Intl.DateTimeFormat(i18n.language === "en" ? "en-IN" : "gu-IN", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "Asia/Kolkata",
+  });
+  const maybe = (k: string, v: string | null): [string, string][] => (v ? [[k, v]] : []);
+  const cancelled = d.status === "cancelled";
+  const facts: [string, string][] = [
+    [t("history.fields.bookId"), book ? `${t("slips.book", { no: book.bookNo })}, ${t("slips.slipNo", { no: d.slipNo })}` : t("slips.noBook")],
+    [t("slips.date"), dayText(d.date, true)],
+    ...(d.amountPaise > 0
+      ? ([
+          [t("slips.mode"), t(`slips.modes.${d.mode}`)],
+          ...maybe(t("slips.reference"), d.reference),
+          [t("slips.purpose"), names.purpose(d)],
+        ] as [string, string][])
+      : []),
+    ...maybe(t("slips.village"), d.village),
+    ...maybe(t("history.fields.phone"), d.phone && formatPhone(d.phone)),
+    ...maybe(t("history.fields.pan"), d.pan),
+    ...maybe(t("history.fields.note"), d.note),
+    [t("slips.collectedBy"), names.person(d.collectedBy)],
+    [t("slips.enteredAt"), when.format(d.createdAt)],
+    ...(cancelled ? maybe(t("common.reason"), d.cancelReason ?? "—") : []),
+  ];
+
+  const cancel = async () => {
+    if (!reason.trim()) return setError(t("errors.reason_required"));
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post(`/donations/${d.id}/cancel`, { reason });
+      await qc.invalidateQueries({ queryKey: ["slips"] });
+      toast(t("slips.cancelDone"));
+      setAsking(false);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Shell title={t("slips.viewTitle")} back={back}>
+      <div className="text-center">
+        <p className={`text-6xl font-bold tabular-nums ${cancelled ? "text-ink-soft line-through" : ""}`}>
+          {formatRupees(d.amountPaise)}
+        </p>
+        <p className="mt-1 text-2xl font-bold">{d.donorName ?? (cancelled && !d.amountPaise ? "" : t("slips.unnamed"))}</p>
+        {cancelled && (
+          <p className="mt-2">
+            <span className="rounded-full bg-bad px-3 py-0.5 text-sm font-semibold text-white">{t("slips.cancelled")}</span>
+          </p>
+        )}
+      </div>
+
+      <dl className="mt-5 overflow-hidden rounded-2xl border border-line bg-card">
+        {facts.map(([k, v], i) => (
+          <div key={k} className={`flex items-baseline justify-between gap-4 px-4 py-3 ${i ? "border-t border-line" : ""}`}>
+            <dt className="shrink-0 text-ink-soft">{k}</dt>
+            <dd className="text-right font-semibold">{v}</dd>
+          </div>
+        ))}
+      </dl>
+
+      <SectionTitle>{t("slips.photo")}</SectionTitle>
+      {d.attachmentIds.length ? (
+        <ul className="flex flex-wrap gap-2">
+          {d.attachmentIds.map((fileId) => (
+            <li key={fileId}>
+              <PhotoThumb id={fileId} />
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-ink-soft">{t("slips.noPhoto")}</p>
+      )}
+
+      <div className="mt-6 space-y-3">
+        {d.canEdit && !asking && (
+          <Link to={`/slips/d/${d.id}/edit`} className={plainLink}>
+            <Pencil className="size-5" aria-hidden />
+            {t("common.edit")}
+          </Link>
+        )}
+        {seesHistory && !asking && (
+          <Link to={`/history?entity=donation&entityId=${d.id}`} className={plainLink}>
+            <History className="size-5" aria-hidden />
+            {t("common.history")}
+          </Link>
+        )}
+        {d.canCancel && !asking && (
+          <Button variant="danger" onClick={() => setAsking(true)}>
+            {t("slips.cancel")}
+          </Button>
+        )}
+        {asking && (
+          <div className="space-y-3 rounded-2xl border-2 border-bad bg-card p-4">
+            <p>{t("slips.cancelHelp")}</p>
+            <Field label={t("slips.cancelWhy")}>
+              <TextInput autoFocus value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} />
+            </Field>
+            {error && <Notice>{error}</Notice>}
+            <Button variant="bad" disabled={busy} onClick={cancel}>
+              {t("slips.cancelConfirm")}
+            </Button>
+            <Button variant="plain" onClick={() => setAsking(false)}>
+              {t("common.back")}
+            </Button>
+          </div>
+        )}
+      </div>
+    </Shell>
+  );
+}
+
+// ---- The month: total, three ways of adding it up, the Excel file, and every donation
+
+function Totals({ title, rows }: { title: string; rows: [string, number][] }) {
+  const top = Math.max(1, ...rows.map(([, paise]) => paise));
+  return (
+    <section className="mt-5">
+      <h2 className="mb-2 text-xl font-bold">{title}</h2>
+      <ul className="overflow-hidden rounded-2xl border border-line bg-card">
+        {rows.map(([name, paise], i) => (
+          <li key={name} className={`px-4 py-2.5 ${i ? "border-t border-line" : ""}`}>
+            <div className="flex items-baseline justify-between gap-3 text-lg">
+              <span>{name}</span>
+              <span className="font-bold tabular-nums">{formatRupees(paise)}</span>
+            </div>
+            <div className="mt-1 h-2 rounded-full bg-m-slips/15">
+              <div className="h-2 rounded-full bg-m-slips" style={{ width: `${(paise / top) * 100}%` }} />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function grouped(list: Donation[], nameOf: (d: Donation) => string): [string, number][] {
+  const totals = new Map<string, number>();
+  for (const d of list) totals.set(nameOf(d), (totals.get(nameOf(d)) ?? 0) + d.amountPaise);
+  return [...totals].sort((a, b) => b[1] - a[1]);
+}
+
+export function DonationMonth() {
+  const { t } = useTranslation();
+  const viewsAll = useCan("slips.view_all");
+  const manages = useCan("slips.manage");
+  const seesAll = viewsAll || manages;
+  const [params, setParams] = useSearchParams();
+  const month = params.get("month") ?? todayIST().slice(0, 7);
+  const scope = seesAll && params.get("scope") !== "mine" ? "all" : "mine";
+  const set = (key: string, value: string) => {
+    const next = new URLSearchParams(params);
+    next.set(key, value);
+    setParams(next, { replace: true });
+  };
+  const donations = useDonations(month, scope);
+  const books = useBooks();
+  const names = useNames();
+  const dayText = useDayText();
+  const all = donations.data ?? [];
+  const list = counted(all);
+  const bookNo = (d: Donation) => books.data?.find((b) => b.id === d.bookId)?.bookNo ?? "";
+  const modeName = (d: Donation) => t(`slips.modes.${d.mode}`);
+
+  const download = () => {
+    const cell = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+    const lines = [
+      [t("slips.date"), t("slips.bookNo"), t("history.fields.slipNo"), t("slips.amount"), t("slips.donor"), t("slips.village"), t("history.fields.phone"), t("history.fields.pan"), t("slips.purpose"), t("slips.mode"), t("slips.reference"), t("slips.collectedBy"), t("history.fields.status")],
+      ...[...all]
+        .reverse()
+        .map((d) => [d.date, bookNo(d), d.slipNo ?? "", d.amountPaise / 100, d.donorName ?? "", d.village ?? "", d.phone ?? "", d.pan ?? "", d.amountPaise ? names.purpose(d) : "", d.amountPaise ? modeName(d) : "", d.reference ?? "", names.person(d.collectedBy), t(`slips.status.${d.status}`)]),
+    ];
+    // The mark at the start tells Excel the file is Unicode, so Gujarati shows correctly.
+    const csv = "﻿" + lines.map((l) => l.map(cell).join(",")).join("\r\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    a.download = `donations-${month}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+
+  return (
+    <Shell title={t("slips.monthTitle")} back={BACK}>
+      <MonthNav month={month} onChange={(m) => set("month", m)} />
+      {seesAll && (
+        <div className="mt-3">
+          <Choices
+            value={scope}
+            onChange={(v) => set("scope", v)}
+            options={[
+              { value: "all", label: t("slips.all") },
+              { value: "mine", label: t("slips.mine") },
+            ]}
+          />
+        </div>
+      )}
+      {donations.isLoading ? (
+        <Loading />
+      ) : all.length === 0 ? (
+        <div className="mt-4">
+          <Empty>{t("slips.noDonations")}</Empty>
+        </div>
+      ) : (
+        <>
+          <div className="mt-4 rounded-3xl bg-m-slips px-5 py-4 text-white">
+            <p className="text-lg opacity-90">{t("slips.total")}</p>
+            <p className="text-5xl font-bold leading-tight tabular-nums">{formatRupees(sum(list))}</p>
+            <p className="opacity-90">{t("slips.count", { count: list.length })}</p>
+          </div>
+          <Totals title={t("slips.byMode")} rows={grouped(list, modeName)} />
+          <Totals title={t("slips.byPurpose")} rows={grouped(list, names.purpose)} />
+          {scope === "all" && <Totals title={t("slips.byPerson")} rows={grouped(list, (d) => names.person(d.collectedBy))} />}
+          <div className="mt-5">
+            <Button variant="plain" icon={<Download className="size-5 shrink-0" aria-hidden />} onClick={download}>
+              {t("slips.download")}
+            </Button>
+          </div>
+
+          <ul className="mt-5 space-y-2">
+            {all.map((d) => (
+              <li key={d.id}>
+                <Link
+                  to={`/slips/d/${d.id}`}
+                  className={`flex min-h-16 items-center gap-3 rounded-2xl border border-line bg-card px-4 py-2.5 ${d.status === "cancelled" ? "opacity-60" : ""}`}
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-baseline justify-between gap-2">
+                      <span className={`text-2xl font-bold tabular-nums ${d.status === "cancelled" ? "line-through" : ""}`}>
+                        {formatRupees(d.amountPaise)}
+                      </span>
+                      <span className="shrink-0 rounded-full bg-line px-3 py-0.5 text-sm font-semibold">
+                        {d.status === "cancelled" ? t("slips.cancelled") : modeName(d)}
+                      </span>
+                    </span>
+                    <span className="block text-lg font-semibold leading-tight">
+                      {d.donorName ?? (d.amountPaise ? t("slips.unnamed") : t("slips.spoiledDone"))}
+                      {d.village && `, ${d.village}`}
+                    </span>
+                    <span className="block text-sm leading-snug text-ink-soft">
+                      {d.bookId ? `${t("slips.book", { no: bookNo(d) })}, ${t("slips.slipNo", { no: d.slipNo })}` : t("slips.noBook")}
+                      , {dayText(d.date)}
+                      {scope === "all" && `, ${names.person(d.collectedBy)}`}
+                      {d.attachmentIds.length > 0 && <Paperclip className="ml-1.5 inline size-4" aria-label={t("slips.photo")} />}
+                    </span>
+                  </span>
+                  <ChevronRight className="size-5 shrink-0 text-ink-soft" aria-hidden />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </Shell>
+  );
+}
+
+// ---- Cash: who holds how much, handing it over, and confirming it arrived
+
+const handoverBadge: Record<Handover["status"], string> = {
+  open: "bg-saffron text-ink",
+  confirmed: "bg-ok text-white",
+  rejected: "bg-bad text-white",
+};
+
+function HandoverCard({ h, showPerson }: { h: Handover; showPerson: boolean }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const errorText = useErrorText();
+  const names = useNames();
+  const dayText = useDayText();
+  const me = useMe();
+  const [asking, setAsking] = useState(false);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const own = h.personId === me.data?.personId;
+
+  const act = async (path: string, body: unknown, done: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post(`/cash/handovers/${h.id}/${path}`, body);
+      await qc.invalidateQueries({ queryKey: ["slips"] });
+      toast(done);
+      setAsking(false);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <li className={`rounded-2xl border border-line bg-card px-4 py-3 ${h.status === "rejected" ? "opacity-60" : ""}`}>
+      <div className="flex items-baseline justify-between gap-3">
+        <span className={`text-2xl font-bold tabular-nums ${h.status === "rejected" ? "line-through" : ""}`}>
+          {formatRupees(h.amountPaise)}
+        </span>
+        <span className={`shrink-0 rounded-full px-3 py-0.5 text-sm font-semibold ${handoverBadge[h.status]}`}>
+          {t(`slips.hStatus.${h.status}`)}
+        </span>
+      </div>
+      {showPerson && <p className="text-lg font-semibold leading-tight">{names.person(h.personId)}</p>}
+      <p className="text-sm leading-snug text-ink-soft">
+        {t(`slips.to.${h.to}`)}, {dayText(h.date)}
+        {h.note && `, ${h.note}`}
+        {h.status === "rejected" && h.rejectReason && `. ${t("common.reason")}: ${h.rejectReason}`}
+        {h.status === "confirmed" && h.decidedByPersonId && `. ${t("slips.confirmed")}: ${names.person(h.decidedByPersonId)}`}
+      </p>
+      {h.attachmentIds.length > 0 && (
+        <ul className="mt-2 flex flex-wrap gap-2">
+          {h.attachmentIds.map((fileId) => (
+            <li key={fileId}>
+              <PhotoThumb id={fileId} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {h.status === "open" && (h.canDecide || own) && (
+        <div className="mt-3 space-y-2">
+          {error && <Notice>{error}</Notice>}
+          {!asking && h.canDecide && (
+            <Button variant="ok" disabled={busy} onClick={() => act("confirm", {}, t("slips.confirmed"))}>
+              {t("slips.confirm")}
+            </Button>
+          )}
+          {!asking && (
+            <Button variant="danger" onClick={() => setAsking(true)}>
+              {t(own ? "slips.takeBack" : "slips.notReceived")}
+            </Button>
+          )}
+          {asking && (
+            <>
+              <Field label={t(own ? "slips.cancelWhy" : "slips.notReceivedWhy")}>
+                <TextInput autoFocus value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} />
+              </Field>
+              <Button
+                variant="bad"
+                disabled={busy}
+                onClick={() =>
+                  reason.trim()
+                    ? act("reject", { reason }, t(own ? "slips.takenBack" : "slips.notReceivedDone"))
+                    : setError(t("errors.reason_required"))
+                }
+              >
+                {t(own ? "slips.takeBack" : "slips.notReceived")}
+              </Button>
+              <Button variant="plain" onClick={() => setAsking(false)}>
+                {t("common.back")}
+              </Button>
+            </>
+          )}
+        </div>
+      )}
+    </li>
+  );
+}
+
+export function CashPage() {
+  const { t } = useTranslation();
+  const me = useMe();
+  const cash = useCash();
+  const names = useNames();
+  const canFill = useCan("slips.fill");
+  const viewsAll = useCan("slips.view_all");
+  const manages = useCan("slips.manage");
+  const confirms = useCan("cash.confirm");
+  const seesAll = viewsAll || manages || confirms;
+
+  const myId = me.data?.personId;
+  const rows = cash.data?.rows ?? [];
+  const mine = rows.find((r) => r.personId === myId);
+  const holding = mine ? mine.collectedPaise - mine.confirmedPaise : 0;
+  const canGive = mine ? holding - mine.waitingPaise : 0;
+  const holders = rows
+    .map((r) => ({ ...r, holding: r.collectedPaise - r.confirmedPaise }))
+    .filter((r) => r.holding !== 0 || r.waitingPaise > 0)
+    .sort((a, b) => b.holding - a.holding);
+  const handovers = cash.data?.handovers ?? [];
+  const waiting = handovers.filter((h) => h.status === "open");
+  const rest = handovers.filter((h) => h.status !== "open").slice(0, 30);
+
+  return (
+    <Shell title={t("slips.cashTitle")} back={BACK}>
+      {cash.isLoading ? (
+        <Loading />
+      ) : (
+        <>
+          {canFill && (mine || !seesAll) && (
+            <>
+              <div className="rounded-3xl bg-m-slips px-5 py-4 text-white">
+                <p className="text-lg opacity-90">{t("slips.myCash")}</p>
+                <p className="text-5xl font-bold leading-tight tabular-nums">{formatRupees(holding)}</p>
+                {!!mine?.waitingPaise && (
+                  <p className="opacity-90">{t("slips.waiting", { amount: formatRupees(mine.waitingPaise) })}</p>
+                )}
+              </div>
+              {canGive > 0 && (
+                <Link to="/slips/cash/give" className={`${bigLink} mt-3`}>
+                  <HandCoins className="size-7" aria-hidden />
+                  {t("slips.giveCash")}
+                </Link>
+              )}
+            </>
+          )}
+
+          {waiting.length > 0 && (
+            <>
+              <SectionTitle>{t("slips.waitingList")}</SectionTitle>
+              <ul className="space-y-3">
+                {waiting.map((h) => (
+                  <HandoverCard key={h.id} h={h} showPerson={seesAll} />
+                ))}
+              </ul>
+            </>
+          )}
+
+          {seesAll && (
+            <>
+              <SectionTitle>{t("slips.cashAll")}</SectionTitle>
+              {holders.length === 0 ? (
+                <Empty>{t("slips.nobodyHolds")}</Empty>
+              ) : (
+                <ul className="overflow-hidden rounded-2xl border border-line bg-card">
+                  {holders.map((r, i) => (
+                    <li key={r.personId} className={`px-4 py-3 ${i ? "border-t border-line" : ""}`}>
+                      <div className="flex items-baseline justify-between gap-3 text-lg">
+                        <Link to={`/people/${r.personId}`} className="font-semibold">
+                          {names.person(r.personId)}
+                        </Link>
+                        <span className="text-xl font-bold tabular-nums">{formatRupees(r.holding)}</span>
+                      </div>
+                      {r.waitingPaise > 0 && (
+                        <p className="text-sm text-ink-soft">{t("slips.waiting", { amount: formatRupees(r.waitingPaise) })}</p>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          )}
+
+          {rest.length > 0 && (
+            <>
+              <SectionTitle>{t("slips.recent")}</SectionTitle>
+              <ul className="space-y-3">
+                {rest.map((h) => (
+                  <HandoverCard key={h.id} h={h} showPerson={seesAll} />
+                ))}
+              </ul>
+            </>
+          )}
+        </>
+      )}
+    </Shell>
+  );
+}
+
+export function HandoverForm() {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const errorText = useErrorText();
+  const me = useMe();
+  const cash = useCash();
+  const mine = cash.data?.rows.find((r) => r.personId === me.data?.personId);
+  const canGive = mine ? mine.collectedPaise - mine.confirmedPaise - mine.waitingPaise : 0;
+  const [amount, setAmount] = useState("");
+  const [to, setTo] = useState<(typeof HANDOVER_TO)[number]>("treasurer");
+  const [date, setDate] = useState(todayIST());
+  const [note, setNote] = useState("");
+  const [photos, setPhotos] = useState<string[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (cash.isLoading) return <Shell title={t("slips.giveCash")} back="/slips/cash"><Loading /></Shell>;
+  if (canGive <= 0) return <Shell title={t("slips.giveCash")} back="/slips/cash"><Empty>{t("slips.nothingToGive")}</Empty></Shell>;
+
+  return (
+    <Shell title={t("slips.giveCash")} back="/slips/cash">
+      <form
+        className="space-y-5"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const amountPaise = rupeesToPaise(amount);
+          if (!amountPaise) return setError(t("errors.amount_required"));
+          setBusy(true);
+          setError(null);
+          try {
+            await api.post("/cash/handovers", { date, amountPaise, to, note: note.trim() || null, attachmentIds: photos });
+            await qc.invalidateQueries({ queryKey: ["slips"] });
+            toast(t("slips.handoverSaved"));
+            navigate("/slips/cash", { replace: true });
+          } catch (err) {
+            setError(errorText(err));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <Field label={t("slips.handoverAmount")}>
+          <span className="flex items-center gap-2">
+            <span className="text-4xl font-bold text-ink-soft">₹</span>
+            <input
+              autoFocus
+              inputMode="decimal"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))}
+              className="block min-h-16 w-full min-w-0 rounded-2xl border-2 border-line bg-card px-4 text-4xl font-bold tabular-nums text-ink focus:border-brand focus:outline-none"
+            />
+          </span>
+        </Field>
+        <Button variant="plain" onClick={() => setAmount(String(canGive / 100))}>
+          {t("slips.handoverAll", { amount: formatRupees(canGive) })}
+        </Button>
+        <div>
+          <p className="mb-1.5 font-semibold">{t("slips.handoverTo")}</p>
+          <Choices value={to} onChange={setTo} options={HANDOVER_TO.map((x) => ({ value: x, label: t(`slips.to.${x}`) }))} />
+        </div>
+        <div>
+          <p className="mb-1.5 font-semibold">{t("slips.date")}</p>
+          <DayChoice value={date} onChange={setDate} />
+        </div>
+        <div>
+          <p className="mb-1.5 font-semibold">{t("slips.handoverPhoto")}</p>
+          <PhotoPicker ids={photos} onChange={setPhotos} onBusy={setUploading} />
+        </div>
+        <Field label={t("slips.note")}>
+          <TextInput value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} />
+        </Field>
+        {error && <Notice>{error}</Notice>}
+        <Button type="submit" variant="ok" disabled={busy || uploading}>
+          {t("common.save")}
+        </Button>
+      </form>
+    </Shell>
+  );
+}

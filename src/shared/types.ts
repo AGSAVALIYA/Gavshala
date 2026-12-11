@@ -89,7 +89,7 @@ export interface AuditEntry {
   after: Record<string, unknown> | null;
 }
 
-export type ListName = "cattle_type" | "cattle_in" | "cattle_out" | "expense_category";
+export type ListName = "cattle_type" | "cattle_in" | "cattle_out" | "expense_category" | "donation_purpose";
 
 /** One line of a list that admins can extend, such as a cattle type or a reason. */
 export interface ListItem extends Named {
@@ -165,6 +165,80 @@ export interface Expense {
   canEdit: boolean;
   canCheck: boolean;
   canReject: boolean;
+}
+
+/** stock = not given to anyone yet. archived = closed for the year, read only. */
+export type BookStatus = "stock" | "issued" | "returned" | "archived";
+
+export interface SlipBook {
+  id: string;
+  bookNo: string;
+  fromNo: number;
+  toNo: number;
+  cycle: string;
+  /** Who has the book now, or had it last. */
+  holderId: string | null;
+  givenOn: string | null;
+  status: BookStatus;
+  note: string | null;
+  /** Slips with a donation, slips marked spoiled or cancelled, and the money on the filled ones. */
+  filled: number;
+  cancelled: number;
+  amountPaise: number;
+  /** The person asking may write slips in this book. */
+  canFill: boolean;
+}
+
+export type PayMode = "cash" | "upi" | "cheque" | "bank" | "card";
+
+/** One donation. With bookId and slipNo it is a paper slip; without, a direct donation. */
+export interface Donation {
+  id: string;
+  bookId: string | null;
+  slipNo: number | null;
+  date: string;
+  amountPaise: number;
+  donorName: string | null;
+  village: string | null;
+  phone: string | null;
+  pan: string | null;
+  purposeId: string | null;
+  mode: PayMode;
+  reference: string | null;
+  collectedBy: string;
+  note: string | null;
+  status: "ok" | "cancelled";
+  cancelReason: string | null;
+  createdAt: number;
+  attachmentIds: string[];
+  canEdit: boolean;
+  canCancel: boolean;
+}
+
+/** Cash from donations that one person collected and has not yet handed over. */
+export interface CashRow {
+  personId: string;
+  collectedPaise: number;
+  /** Handed over and confirmed by the treasurer. */
+  confirmedPaise: number;
+  /** Handed over, waiting for the treasurer to confirm. */
+  waitingPaise: number;
+}
+
+export interface Handover {
+  id: string;
+  date: string;
+  personId: string;
+  amountPaise: number;
+  to: "treasurer" | "bank";
+  status: "open" | "confirmed" | "rejected";
+  decidedAt: number | null;
+  decidedByPersonId: string | null;
+  rejectReason: string | null;
+  note: string | null;
+  createdAt: number;
+  attachmentIds: string[];
+  canDecide: boolean;
 }
 
 export interface ApiErrorBody {

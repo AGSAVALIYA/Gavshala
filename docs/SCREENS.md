@@ -71,6 +71,22 @@ Both open from the two buttons at the top of the members list.
 |---|---|---|
 | <img src="screenshots/35-duties.png" width="250" alt="Each kind of work, place by place, with a main person and a backup to call"> | <img src="screenshots/36-duty-add.png" width="250" alt="Adding a responsibility"> | <img src="screenshots/37-org-chart.png" width="250" alt="The organisation chart, drawn from works under"> |
 
+## Receipt books (પાવતી બુક): what a volunteer sees
+
+| Cash in hand and my books | One book: every slip number, empty, filled or cancelled | Filling a slip |
+|---|---|---|
+| <img src="screenshots/38-slips-home.png" width="250" alt="Cash in hand and my books"> | <img src="screenshots/39-slip-book.png" width="250" alt="One book: every slip number, empty, filled or cancelled"> | <img src="screenshots/40-slip-add.png" width="250" alt="Filling a slip"> |
+
+| One donation with the photo of its slip | My cash, and what is waiting to be confirmed | Handing cash to the treasurer or the bank |
+|---|---|---|
+| <img src="screenshots/41-slip.png" width="250" alt="One donation with the photo of its slip"> | <img src="screenshots/42-cash-mine.png" width="250" alt="My cash, and what is waiting to be confirmed"> | <img src="screenshots/43-cash-give.png" width="250" alt="Handing cash to the treasurer or the bank"> |
+
+## Receipt books: what the treasurer and trustees see
+
+| All books of the year, with whom, and how full | The month's donations added up | Who holds how much cash, and cash to confirm |
+|---|---|---|
+| <img src="screenshots/44-books.png" width="250" alt="All books of the year, with whom, and how full"> | <img src="screenshots/45-donations-month.png" width="250" alt="The month's donations added up"> | <img src="screenshots/46-cash-all.png" width="250" alt="Who holds how much cash, and cash to confirm"> |
+
 ## Settings
 
 | Settings menu | Places | Roles and what each may do |

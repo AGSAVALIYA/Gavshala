@@ -123,7 +123,7 @@ export const dutyPatchSchema = dutyFields.partial();
 
 // ---- Lists that admins can extend (cattle types, reasons, and later more)
 
-export const LISTS = ["cattle_type", "cattle_in", "cattle_out", "expense_category"] as const;
+export const LISTS = ["cattle_type", "cattle_in", "cattle_out", "expense_category", "donation_purpose"] as const;
 const listItemFields = z.object({
   nameGu: name,
   nameEn: name,
@@ -207,6 +207,80 @@ export const expenseSchema = expenseFields.extend({
   attachmentIds: expenseFields.shape.attachmentIds.default([]),
 });
 export const expensePatchSchema = expenseFields.partial();
+
+// ---- Slip books, donations and cash handed over
+
+const amountPaise = z.number().int().min(1, "amount_required").max(100_00_00_000, "amount_too_big");
+const slipNo = z.number().int().min(1).max(9_999_999);
+const short = (max: number) => z.string().trim().max(max).nullable();
+
+const bookFields = z.object({
+  bookNo: z.string().trim().min(1, "book_no_required").max(20),
+  fromNo: slipNo,
+  toNo: slipNo,
+  /** The book year, like "2026-27". */
+  cycle: z.string().regex(/^\d{4}-\d{2}$/),
+  note: short(200),
+});
+const validRange = (v: { fromNo?: number; toNo?: number }) =>
+  v.fromNo === undefined || v.toNo === undefined || (v.toNo >= v.fromNo && v.toNo - v.fromNo < 500);
+export const bookSchema = bookFields
+  .extend({ note: bookFields.shape.note.default(null) })
+  .refine(validRange, "bad_slip_range");
+export const bookPatchSchema = bookFields.partial().refine(validRange, "bad_slip_range");
+export const bookGiveSchema = z.object({ personId: z.string().min(1, "person_required"), date: day });
+
+export const PAY_MODES = ["cash", "upi", "cheque", "bank", "card"] as const;
+const pan = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^[A-Z]{5}[0-9]{4}[A-Z]$/, "invalid_pan")
+  .nullable();
+const donationFields = z.object({
+  date: day,
+  amountPaise,
+  donorName: short(80),
+  village: short(60),
+  phone: optionalPhone,
+  /** Needed only when the donor wants an 80G receipt. */
+  pan,
+  purposeId: z.string().nullable(),
+  mode: z.enum(PAY_MODES),
+  /** UPI, cheque or bank reference number. */
+  reference: short(60),
+  note: short(300),
+  attachmentIds: z.array(z.string()).max(6),
+});
+export const donationSchema = donationFields.extend({
+  /** With a book, the slip number is needed too. Without one it is a direct donation. */
+  bookId: z.string().nullable().default(null),
+  slipNo: slipNo.nullable().default(null),
+  donorName: donationFields.shape.donorName.default(null),
+  village: donationFields.shape.village.default(null),
+  pan: pan.default(null),
+  purposeId: z.string().nullable().default(null),
+  reference: donationFields.shape.reference.default(null),
+  note: donationFields.shape.note.default(null),
+  attachmentIds: donationFields.shape.attachmentIds.default([]),
+});
+export const donationPatchSchema = donationFields.partial();
+/** A torn or spoiled paper slip: the number is used up, no money came. */
+export const spoiledSlipSchema = z.object({
+  bookId: z.string().min(1),
+  slipNo,
+  reason: z.string().trim().min(1, "reason_required").max(200),
+  attachmentIds: z.array(z.string()).max(6).default([]),
+});
+
+export const HANDOVER_TO = ["treasurer", "bank"] as const;
+export const handoverSchema = z.object({
+  date: day,
+  amountPaise,
+  to: z.enum(HANDOVER_TO),
+  note: short(200).default(null),
+  attachmentIds: z.array(z.string()).max(6).default([]),
+});
 
 export type PersonInput = z.input<typeof personSchema>;
 export type PlaceInput = z.input<typeof placeSchema>;

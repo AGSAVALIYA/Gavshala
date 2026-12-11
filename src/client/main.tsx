@@ -16,6 +16,17 @@ import {
 } from "./pages/Cattle";
 import { ChangePin } from "./pages/ChangePin";
 import { DutyForm, DutyList, OrgChart } from "./pages/Duties";
+import {
+  BookForm,
+  BookList,
+  BookView,
+  CashPage,
+  DonationForm,
+  DonationMonth,
+  DonationView,
+  HandoverForm,
+  SlipsHome,
+} from "./pages/Slips";
 import { ExpenseForm, ExpenseReport, ExpensesHome, ExpenseView } from "./pages/Expenses";
 import { Home } from "./pages/Home";
 import { Login } from "./pages/Login";
@@ -89,6 +100,17 @@ function App() {
       <Route path="/people" element={<PeopleList />} />
       <Route path="/people/new" element={<PersonForm />} />
       <Route path="/people/chart" element={<OrgChart />} />
+      <Route path="/slips" element={<SlipsHome />} />
+      <Route path="/slips/new" element={<DonationForm />} />
+      <Route path="/slips/month" element={<DonationMonth />} />
+      <Route path="/slips/d/:id" element={<DonationView />} />
+      <Route path="/slips/d/:id/edit" element={<DonationForm />} />
+      <Route path="/slips/books" element={<BookList />} />
+      <Route path="/slips/books/new" element={<BookForm />} />
+      <Route path="/slips/books/:id" element={<BookView />} />
+      <Route path="/slips/books/:id/edit" element={<BookForm />} />
+      <Route path="/slips/cash" element={<CashPage />} />
+      <Route path="/slips/cash/give" element={<HandoverForm />} />
       <Route path="/duties" element={<DutyList />} />
       <Route path="/duties/new" element={<DutyForm />} />
       <Route path="/duties/:id" element={<DutyForm />} />

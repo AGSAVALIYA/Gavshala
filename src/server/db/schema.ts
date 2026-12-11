@@ -265,6 +265,85 @@ export const expenses = sqliteTable(
 );
 
 /**
+ * A paper receipt book with numbered slips, given to a volunteer.
+ * Every number in it ends up either filled (a donation) or cancelled.
+ */
+export const slipBooks = sqliteTable(
+  "slip_books",
+  {
+    id: id(),
+    bookNo: text("book_no").notNull(),
+    fromNo: integer("from_no").notNull(),
+    toNo: integer("to_no").notNull(),
+    /** Book year, April to March, like "2026-27". */
+    cycle: text("cycle").notNull(),
+    holderId: text("holder_id").references(() => people.id),
+    givenOn: text("given_on"),
+    status: text("status", { enum: ["stock", "issued", "returned", "archived"] }).notNull().default("stock"),
+    note: text("note"),
+    ...stamps,
+  },
+  (t) => [uniqueIndex("slip_books_no_idx").on(t.cycle, t.bookNo), index("slip_books_holder_idx").on(t.holderId)],
+);
+
+/**
+ * Money received. A slip is a donation with a book and a slip number;
+ * a direct donation (bank transfer, QR) has neither. A spoiled slip is a
+ * cancelled row with no money, so that every number is accounted for.
+ */
+export const donations = sqliteTable(
+  "donations",
+  {
+    id: id(),
+    bookId: text("book_id").references(() => slipBooks.id),
+    slipNo: integer("slip_no"),
+    date: text("date").notNull(),
+    amountPaise: integer("amount_paise").notNull(),
+    donorName: text("donor_name"),
+    village: text("village"),
+    phone: text("phone"),
+    pan: text("pan"),
+    purposeId: text("purpose_id").references(() => masterItems.id),
+    mode: text("mode", { enum: ["cash", "upi", "cheque", "bank", "card"] }).notNull(),
+    reference: text("reference"),
+    collectedBy: text("collected_by").notNull().references(() => people.id),
+    note: text("note"),
+    status: text("status", { enum: ["ok", "cancelled"] }).notNull().default("ok"),
+    cancelledAt: time("cancelled_at"),
+    cancelledBy: text("cancelled_by"),
+    cancelReason: text("cancel_reason"),
+    ...stamps,
+  },
+  (t) => [
+    uniqueIndex("donations_slip_idx").on(t.bookId, t.slipNo),
+    index("donations_date_idx").on(t.date),
+    index("donations_collected_by_idx").on(t.collectedBy),
+  ],
+);
+
+/**
+ * Cash a volunteer gave to the treasurer or put in the bank. It counts
+ * once someone with the right to confirm has confirmed it.
+ */
+export const cashHandovers = sqliteTable(
+  "cash_handovers",
+  {
+    id: id(),
+    date: text("date").notNull(),
+    personId: text("person_id").notNull().references(() => people.id),
+    amountPaise: integer("amount_paise").notNull(),
+    to: text("to", { enum: ["treasurer", "bank"] }).notNull(),
+    status: text("status", { enum: ["open", "confirmed", "rejected"] }).notNull().default("open"),
+    decidedAt: time("decided_at"),
+    decidedBy: text("decided_by"),
+    rejectReason: text("reject_reason"),
+    note: text("note"),
+    ...stamps,
+  },
+  (t) => [index("cash_handovers_person_idx").on(t.personId)],
+);
+
+/**
  * Who looks after what: fodder at Nandishala, lights at Virdi, and so on.
  * Each has a main person and, ideally, a second person who can step in.
  */

@@ -4,9 +4,12 @@ import { can, type Permission } from "../../shared/permissions";
 import { addDays, todayIST } from "../../shared/dates";
 import type {
   CattleEntry,
+  CashRow,
   CattleSummary,
+  Donation,
   Duty,
   Expense,
+  Handover,
   Honorific,
   ListItem,
   ListName,
@@ -16,6 +19,7 @@ import type {
   Place,
   Role,
   Settings,
+  SlipBook,
   Team,
 } from "../../shared/types";
 import { api, ApiError } from "./api";
@@ -75,6 +79,25 @@ export const useExpenses = (month: string, scope: "mine" | "all") =>
   useQuery({
     queryKey: ["expenses", month, scope],
     queryFn: () => api.get<Expense[]>(`/expenses?month=${month}&scope=${scope}`),
+  });
+
+export const useBooks = () =>
+  useQuery({ queryKey: ["slips", "books"], queryFn: () => api.get<SlipBook[]>("/slips/books") });
+export const useBook = (id: string | null) =>
+  useQuery({
+    queryKey: ["slips", "book", id],
+    queryFn: () => api.get<{ book: SlipBook; slips: Donation[] }>(`/slips/books/${id}`),
+    enabled: !!id,
+  });
+export const useDonations = (month: string, scope: "mine" | "all") =>
+  useQuery({
+    queryKey: ["slips", "donations", month, scope],
+    queryFn: () => api.get<Donation[]>(`/donations?month=${month}&scope=${scope}`),
+  });
+export const useCash = () =>
+  useQuery({
+    queryKey: ["slips", "cash"],
+    queryFn: () => api.get<{ rows: CashRow[]; handovers: Handover[] }>("/cash"),
   });
 
 /** Writes a stored day ("2026-12-11") the way people say it. */
