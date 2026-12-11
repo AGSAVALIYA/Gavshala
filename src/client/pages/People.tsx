@@ -1,0 +1,516 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { EyeOff, History, KeyRound, MessageCircle, Pencil, Phone, Search, UserRoundPlus } from "lucide-react";
+import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Link, useNavigate, useParams } from "react-router";
+import { formatPhone } from "../../shared/phone";
+import { HONORIFICS, PERSON_KINDS } from "../../shared/schemas";
+import type { Honorific, Person, PersonKind } from "../../shared/types";
+import { Shell } from "../components/Shell";
+import {
+  Avatar,
+  Button,
+  Check,
+  Choices,
+  Empty,
+  Field,
+  inputClass,
+  Loading,
+  Notice,
+  RowLink,
+  SectionTitle,
+  TextInput,
+  useToast,
+} from "../components/ui";
+import { api } from "../lib/api";
+import {
+  fullName,
+  useCan,
+  useErrorText,
+  useLabel,
+  usePeople,
+  usePlaces,
+  useRoles,
+  useTeams,
+} from "../lib/data";
+
+export function PeopleList() {
+  const { t } = useTranslation();
+  const people = usePeople();
+  const places = usePlaces();
+  const label = useLabel();
+  const canManage = useCan("people.manage");
+  const [query, setQuery] = useState("");
+
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = (people.data ?? []).filter(
+      (p) =>
+        !q ||
+        fullName(p.name, p.honorific).toLowerCase().includes(q) ||
+        (p.phone ?? "").includes(q.replace(/\s/g, "")),
+    );
+    // People not serving now go to the end.
+    return list.sort((a, b) => Number(b.isActive) - Number(a.isActive));
+  }, [people.data, query]);
+
+  return (
+    <Shell title={t("people.title")} back="/">
+      {canManage && (
+        <Link
+          to="/people/new"
+          className="pressable mb-4 flex min-h-14 items-center justify-center gap-2 rounded-2xl border-m-people-deep bg-m-people px-5 text-lg font-semibold text-white"
+        >
+          <UserRoundPlus className="size-6" aria-hidden />
+          {t("people.add")}
+        </Link>
+      )}
+      <div className="relative mb-3">
+        <Search className="pointer-events-none absolute left-4 top-1/2 size-6 -translate-y-1/2 text-ink-soft" aria-hidden />
+        <TextInput
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={t("people.search")}
+          aria-label={t("people.search")}
+          className="pl-12"
+        />
+      </div>
+      {people.isLoading ? (
+        <Loading />
+      ) : shown.length === 0 ? (
+        <Empty>{query ? t("people.noMatch") : t("people.empty")}</Empty>
+      ) : (
+        <>
+          <p className="mb-2 text-sm text-ink-soft">{t("people.count", { count: shown.length })}</p>
+          <ul className="space-y-2">
+            {shown.map((p) => {
+              const place = places.data?.find((x) => x.id === p.placeId);
+              const sub = [p.designation || t(`kinds.${p.kind}`), label(place)].filter(Boolean).join(", ");
+              return (
+                <li key={p.id} className="flex items-stretch gap-2">
+                  <div className="min-w-0 flex-1">
+                    <RowLink
+                      to={`/people/${p.id}`}
+                      lead={<Avatar name={p.name} id={p.id} />}
+                      title={fullName(p.name, p.honorific)}
+                      sub={p.isActive ? sub : t("people.inactiveTag")}
+                      dim={!p.isActive}
+                    />
+                  </div>
+                  {p.phone && (
+                    <a
+                      href={`tel:+91${p.phone}`}
+                      aria-label={`${t("people.call")}: ${p.name}`}
+                      className="pressable flex w-16 shrink-0 items-center justify-center rounded-2xl border-ok-deep bg-ok text-white"
+                    >
+                      <Phone className="size-7" aria-hidden />
+                    </a>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+    </Shell>
+  );
+}
+
+export function PersonView() {
+  const { id = "" } = useParams();
+  const { t } = useTranslation();
+  const people = usePeople();
+  const places = usePlaces();
+  const teams = useTeams();
+  const label = useLabel();
+  const canManage = useCan("people.manage");
+  const canLogins = useCan("users.manage");
+  const canHistory = useCan("audit.view");
+
+  const person = people.data?.find((p) => p.id === id);
+  if (people.isLoading) return <Shell title={t("people.title")} back="/people"><Loading /></Shell>;
+  if (!person) return <Shell title={t("people.title")} back="/people"><Empty>{t("errors.not_found")}</Empty></Shell>;
+
+  const place = places.data?.find((x) => x.id === person.placeId);
+  const boss = people.data?.find((x) => x.id === person.reportsTo);
+  const myTeams = (teams.data ?? []).filter((x) => person.teamIds.includes(x.id));
+
+  return (
+    <Shell title={t("people.title")} back="/people">
+      <div className="flex flex-col items-center text-center">
+        <Avatar name={person.name} id={person.id} size="lg" />
+        <p className="mt-3 text-3xl font-bold leading-tight">{fullName(person.name, person.honorific)}</p>
+        <p className="text-lg text-ink-soft">
+          {[person.designation, t(`kinds.${person.kind}`)].filter(Boolean).join(", ")}
+        </p>
+        {!person.isActive && (
+          <p className="mt-1 rounded-full bg-line px-3 py-0.5 text-sm font-semibold">{t("people.inactiveTag")}</p>
+        )}
+      </div>
+
+      <div className="mt-5 space-y-3">
+        {person.phone ? (
+          <>
+            <p className="text-center text-2xl font-semibold tracking-wide">+91 {formatPhone(person.phone)}</p>
+            <div className="grid grid-cols-2 gap-3">
+              <a
+                href={`tel:+91${person.phone}`}
+                className="pressable flex min-h-14 items-center justify-center gap-2 rounded-2xl border-ok-deep bg-ok text-lg font-semibold text-white"
+              >
+                <Phone className="size-6" aria-hidden />
+                {t("people.call")}
+              </a>
+              <a
+                href={`https://wa.me/91${person.phone}`}
+                target="_blank"
+                rel="noreferrer"
+                className="pressable flex min-h-14 items-center justify-center gap-2 rounded-2xl border-x border-t border-line bg-card text-lg font-semibold text-ok"
+              >
+                <MessageCircle className="size-6" aria-hidden />
+                {t("people.whatsapp")}
+              </a>
+            </div>
+          </>
+        ) : (
+          <p className="flex items-center justify-center gap-2 rounded-2xl bg-line/60 px-4 py-3 text-ink-soft">
+            {person.phoneHidden && <EyeOff className="size-5" aria-hidden />}
+            {person.phoneHidden ? t("people.phoneHidden") : t("people.noPhone")}
+          </p>
+        )}
+      </div>
+
+      <dl className="mt-5 divide-y divide-line rounded-2xl border border-line bg-card">
+        <Detail label={t("people.place")} value={label(place)} />
+        <Detail label={t("people.teams")} value={myTeams.map((x) => label(x)).join(", ")} />
+        <Detail
+          label={t("people.reportsTo")}
+          value={boss && <Link className="font-semibold text-brand underline" to={`/people/${boss.id}`}>{fullName(boss.name, boss.honorific)}</Link>}
+        />
+      </dl>
+
+      <div className="mt-5 space-y-3">
+        {canManage && (
+          <LinkButton to={`/people/${person.id}/edit`} icon={<Pencil className="size-5" aria-hidden />}>
+            {t("common.edit")}
+          </LinkButton>
+        )}
+        {canHistory && (
+          <LinkButton to={`/history?entity=person&entityId=${person.id}`} icon={<History className="size-5" aria-hidden />}>
+            {t("common.history")}
+          </LinkButton>
+        )}
+      </div>
+
+      {canLogins && <LoginSection person={person} />}
+    </Shell>
+  );
+}
+
+function Detail({ label, value }: { label: string; value: React.ReactNode }) {
+  if (!value) return null;
+  return (
+    <div className="flex items-baseline justify-between gap-4 px-4 py-3">
+      <dt className="shrink-0 text-ink-soft">{label}</dt>
+      <dd className="text-right font-semibold">{value}</dd>
+    </div>
+  );
+}
+
+function LinkButton({ to, icon, children }: { to: string; icon?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <Link
+      to={to}
+      className="pressable flex min-h-14 items-center justify-center gap-2 rounded-2xl border-x border-t border-line bg-card px-5 text-lg font-semibold"
+    >
+      {icon}
+      {children}
+    </Link>
+  );
+}
+
+/** Lets an admin give, change or switch off a member's login. */
+function LoginSection({ person }: { person: Person }) {
+  const { t, i18n } = useTranslation();
+  const roles = useRoles();
+  const label = useLabel();
+  const errorText = useErrorText();
+  const toast = useToast();
+  const qc = useQueryClient();
+  const login = person.login ?? null;
+  const volunteer = roles.data?.find((r) => r.key === "volunteer");
+  const [roleIds, setRoleIds] = useState<string[] | null>(null);
+  const [pin, setPin] = useState("");
+  const [showReset, setShowReset] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const chosen = roleIds ?? login?.roleIds ?? (volunteer ? [volunteer.id] : []);
+  const run = async (action: () => Promise<unknown>, done: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+      await qc.invalidateQueries({ queryKey: ["people"] });
+      setPin("");
+      setShowReset(false);
+      setRoleIds(null);
+      toast(done);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const rolePicker = (
+    <div>
+      <p className="mb-1.5 font-semibold">{t("access.roles")}</p>
+      <div className="space-y-2">
+        {(roles.data ?? []).map((r) => (
+          <Check
+            key={r.id}
+            label={label(r)}
+            checked={chosen.includes(r.id)}
+            onChange={(on) => setRoleIds(on ? [...chosen, r.id] : chosen.filter((x) => x !== r.id))}
+          />
+        ))}
+      </div>
+    </div>
+  );
+  const pinInput = (labelText: string) => (
+    <Field label={labelText} help={t("access.tellThem")}>
+      <TextInput
+        inputMode="numeric"
+        maxLength={6}
+        autoComplete="off"
+        value={pin}
+        onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
+        className="text-center text-2xl font-semibold tracking-[0.4em]"
+      />
+    </Field>
+  );
+
+  return (
+    <section>
+      <SectionTitle>{t("access.title")}</SectionTitle>
+      <div className="space-y-4 rounded-2xl border border-line bg-card p-4">
+        {!login ? (
+          !person.phone ? (
+            <p className="text-ink-soft">{t("access.needsPhone")}</p>
+          ) : (
+            <>
+              <p className="text-ink-soft">{t("access.none")}</p>
+              {rolePicker}
+              {pinInput(t("access.firstPin"))}
+              <Button
+                icon={<KeyRound className="size-5" aria-hidden />}
+                disabled={busy || pin.length !== 6}
+                onClick={() => run(() => api.post(`/people/${person.id}/login`, { pin, roleIds: chosen }), t("common.saved"))}
+              >
+                {t("access.give")}
+              </Button>
+            </>
+          )
+        ) : (
+          <>
+            <p className="flex justify-between gap-3">
+              <span className="text-ink-soft">{t("access.lastLogin")}</span>
+              <span className="font-semibold">
+                {login.lastLoginAt
+                  ? new Intl.DateTimeFormat(i18n.language === "en" ? "en-IN" : "gu-IN", {
+                      dateStyle: "medium",
+                      timeStyle: "short",
+                      timeZone: "Asia/Kolkata",
+                    }).format(login.lastLoginAt)
+                  : t("access.never")}
+              </span>
+            </p>
+            {!login.isActive && <Notice tone="info">{t("access.isOff")}</Notice>}
+            {rolePicker}
+            {roleIds && (
+              <Button
+                variant="ok"
+                disabled={busy || chosen.length === 0}
+                onClick={() => run(() => api.patch(`/users/${login.userId}`, { roleIds: chosen }), t("common.saved"))}
+              >
+                {t("common.save")}
+              </Button>
+            )}
+            {showReset ? (
+              <>
+                {pinInput(t("access.newPin"))}
+                <Button
+                  disabled={busy || pin.length !== 6}
+                  onClick={() => run(() => api.post(`/users/${login.userId}/reset-pin`, { pin }), t("access.pinGiven"))}
+                >
+                  {t("access.resetPin")}
+                </Button>
+              </>
+            ) : (
+              <Button variant="plain" icon={<KeyRound className="size-5" aria-hidden />} onClick={() => setShowReset(true)}>
+                {t("access.resetPin")}
+              </Button>
+            )}
+            <Button
+              variant={login.isActive ? "danger" : "plain"}
+              disabled={busy}
+              onClick={() => run(() => api.patch(`/users/${login.userId}`, { isActive: !login.isActive }), t("common.saved"))}
+            >
+              {login.isActive ? t("access.turnOff") : t("access.turnOn")}
+            </Button>
+          </>
+        )}
+        {error && <Notice>{error}</Notice>}
+      </div>
+    </section>
+  );
+}
+
+interface FormState {
+  name: string;
+  honorific: Honorific;
+  phone: string;
+  kind: PersonKind;
+  designation: string;
+  placeId: string | null;
+  reportsTo: string | null;
+  hidePhone: boolean;
+  isActive: boolean;
+}
+
+const blank: FormState = {
+  name: "",
+  honorific: null,
+  phone: "",
+  kind: "volunteer",
+  designation: "",
+  placeId: null,
+  reportsTo: null,
+  hidePhone: false,
+  isActive: true,
+};
+
+export function PersonForm() {
+  const { id } = useParams();
+  const people = usePeople();
+  const { t } = useTranslation();
+  const existing = id ? people.data?.find((p) => p.id === id) : undefined;
+  if (id && people.isLoading) return <Shell title={t("people.editTitle")} back={`/people/${id}`}><Loading /></Shell>;
+  if (id && !existing) return <Shell title={t("people.editTitle")} back="/people"><Empty>{t("errors.not_found")}</Empty></Shell>;
+  // Keyed so the form starts fresh for each person.
+  return <PersonFormInner key={id ?? "new"} existing={existing} />;
+}
+
+function PersonFormInner({ existing }: { existing?: Person }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const errorText = useErrorText();
+  const label = useLabel();
+  const people = usePeople();
+  const places = usePlaces();
+  const [form, setForm] = useState<FormState>(
+    existing
+      ? {
+          name: existing.name,
+          honorific: existing.honorific,
+          phone: existing.phone ?? "",
+          kind: existing.kind,
+          designation: existing.designation ?? "",
+          placeId: existing.placeId,
+          reportsTo: existing.reportsTo,
+          hidePhone: existing.hidePhone,
+          isActive: existing.isActive,
+        }
+      : blank,
+  );
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((f) => ({ ...f, [key]: value }));
+  const backTo = existing ? `/people/${existing.id}` : "/people";
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    const payload = { ...form, designation: form.designation.trim() || null };
+    try {
+      const saved = existing
+        ? (await api.patch(`/people/${existing.id}`, payload), existing.id)
+        : (await api.post<{ id: string }>("/people", payload)).id;
+      await qc.invalidateQueries({ queryKey: ["people"] });
+      toast(t("common.saved"));
+      navigate(`/people/${saved}`, { replace: true });
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Shell title={existing ? t("people.editTitle") : t("people.add")} back={backTo}>
+      <form className="space-y-5" onSubmit={save}>
+        <Field label={t("people.name")}>
+          <TextInput value={form.name} onChange={(e) => set("name", e.target.value)} required autoFocus={!existing} />
+        </Field>
+        <div>
+          <p className="mb-1.5 font-semibold">{t("people.honorific")}</p>
+          <Choices<Honorific>
+            value={form.honorific}
+            onChange={(v) => set("honorific", v)}
+            options={[
+              ...HONORIFICS.map((h) => ({ value: h as Honorific, label: t(`honorific.${h}`) })),
+              { value: null, label: t("honorific.none") },
+            ]}
+          />
+        </div>
+        <Field label={t("people.phone")}>
+          <TextInput inputMode="numeric" maxLength={14} value={form.phone} onChange={(e) => set("phone", e.target.value)} />
+        </Field>
+        <div>
+          <p className="mb-1.5 font-semibold">{t("people.kind")}</p>
+          <Choices<PersonKind>
+            value={form.kind}
+            onChange={(v) => set("kind", v)}
+            options={PERSON_KINDS.map((k) => ({ value: k, label: t(`kinds.${k}`) }))}
+          />
+        </div>
+        <Field label={t("people.designation")}>
+          <TextInput value={form.designation} onChange={(e) => set("designation", e.target.value)} />
+        </Field>
+        <div>
+          <p className="mb-1.5 font-semibold">{t("people.place")}</p>
+          <Choices<string | null>
+            value={form.placeId}
+            onChange={(v) => set("placeId", v)}
+            options={[
+              ...(places.data ?? []).filter((p) => p.isActive || p.id === form.placeId).map((p) => ({ value: p.id as string | null, label: label(p) })),
+              { value: null, label: t("common.none") },
+            ]}
+          />
+        </div>
+        <Field label={t("people.reportsTo")}>
+          <select className={inputClass} value={form.reportsTo ?? ""} onChange={(e) => set("reportsTo", e.target.value || null)}>
+            <option value="">{t("common.none")}</option>
+            {(people.data ?? [])
+              .filter((p) => p.id !== existing?.id && p.isActive)
+              .map((p) => (
+                <option key={p.id} value={p.id}>
+                  {fullName(p.name, p.honorific)}
+                </option>
+              ))}
+          </select>
+        </Field>
+        <Check checked={form.hidePhone} onChange={(v) => set("hidePhone", v)} label={t("people.hidePhone")} help={t("people.hidePhoneHelp")} />
+        {existing && <Check checked={form.isActive} onChange={(v) => set("isActive", v)} label={t("people.isActive")} />}
+        {error && <Notice>{error}</Notice>}
+        <Button type="submit" variant="ok" disabled={busy}>
+          {t("common.save")}
+        </Button>
+      </form>
+    </Shell>
+  );
+}

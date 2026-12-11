@@ -1,0 +1,108 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { StrictMode, useEffect } from "react";
+import { createRoot } from "react-dom/client";
+import { useTranslation } from "react-i18next";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router";
+import { Button, Loading, Notice, ToastProvider } from "./components/ui";
+import { setLang } from "./i18n";
+import { useErrorText, useMe } from "./lib/data";
+import { ChangePin } from "./pages/ChangePin";
+import { Home } from "./pages/Home";
+import { Login } from "./pages/Login";
+import { MePage } from "./pages/Me";
+import { PeopleList, PersonForm, PersonView } from "./pages/People";
+import {
+  HistoryList,
+  PlaceForm,
+  PlaceList,
+  RoleForm,
+  RoleList,
+  SettingsMenu,
+} from "./pages/Settings";
+import { Setup } from "./pages/Setup";
+import { TeamForm, TeamList, TeamView } from "./pages/Teams";
+import "./styles.css";
+
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { staleTime: 15_000, retry: 1 } },
+});
+
+/** Every screen opens at its top, like turning to a new page. */
+function ScrollToTop() {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
+  return null;
+}
+
+function App() {
+  const { t } = useTranslation();
+  const me = useMe();
+  const errorText = useErrorText();
+
+  // The language saved on the account follows the person to a new phone.
+  useEffect(() => {
+    if (me.data && !localStorage.getItem("gs_lang")) setLang(me.data.lang);
+  }, [me.data]);
+
+  if (me.isLoading) return <Loading />;
+  if (me.isError) {
+    return (
+      <div className="mx-auto max-w-sm space-y-4 p-6">
+        <Notice>{errorText(me.error)}</Notice>
+        <Button onClick={() => me.refetch()}>{t("common.retry")}</Button>
+      </div>
+    );
+  }
+
+  const user = me.data;
+  if (!user) {
+    return (
+      <Routes>
+        <Route path="/setup" element={<Setup />} />
+        <Route path="/login" element={<Login />} />
+        <Route path="*" element={<Navigate to="/login" replace />} />
+      </Routes>
+    );
+  }
+  if (user.mustChangePin) return <ChangePin forced />;
+
+  return (
+    <Routes>
+      <Route path="/" element={<Home me={user} />} />
+      <Route path="/me" element={<MePage me={user} />} />
+      <Route path="/change-pin" element={<ChangePin />} />
+      <Route path="/people" element={<PeopleList />} />
+      <Route path="/people/new" element={<PersonForm />} />
+      <Route path="/people/:id" element={<PersonView />} />
+      <Route path="/people/:id/edit" element={<PersonForm />} />
+      <Route path="/teams" element={<TeamList />} />
+      <Route path="/teams/new" element={<TeamForm />} />
+      <Route path="/teams/:id" element={<TeamView />} />
+      <Route path="/teams/:id/edit" element={<TeamForm />} />
+      <Route path="/settings" element={<SettingsMenu />} />
+      <Route path="/settings/places" element={<PlaceList />} />
+      <Route path="/settings/places/new" element={<PlaceForm />} />
+      <Route path="/settings/places/:id" element={<PlaceForm />} />
+      <Route path="/settings/roles" element={<RoleList />} />
+      <Route path="/settings/roles/new" element={<RoleForm />} />
+      <Route path="/settings/roles/:id" element={<RoleForm />} />
+      <Route path="/history" element={<HistoryList />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <QueryClientProvider client={queryClient}>
+      <ToastProvider>
+        <BrowserRouter>
+          <ScrollToTop />
+          <App />
+        </BrowserRouter>
+      </ToastProvider>
+    </QueryClientProvider>
+  </StrictMode>,
+);

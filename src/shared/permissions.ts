@@ -1,0 +1,57 @@
+/**
+ * The full list of things a role can be allowed to do.
+ * Roles are stored in the database as a set of these keys, so admins can
+ * build new roles without a code change. New modules add keys here.
+ */
+export const PERMISSIONS = [
+  "people.manage",
+  "people.view_hidden_phone",
+  "users.manage",
+  "roles.manage",
+  "places.manage",
+  "teams.manage",
+  "audit.view",
+] as const;
+
+export type Permission = (typeof PERMISSIONS)[number];
+
+/** A role holding this key can do everything, including things added later. */
+export const ALL = "*";
+
+export function can(held: readonly string[], needed: Permission): boolean {
+  return held.includes(ALL) || held.includes(needed);
+}
+
+export interface DefaultRole {
+  key: string;
+  nameGu: string;
+  nameEn: string;
+  permissions: readonly string[];
+}
+
+/** Roles created when the app is first set up. Admins can change them later. */
+export const DEFAULT_ROLES: readonly DefaultRole[] = [
+  { key: "admin", nameGu: "એડમિન", nameEn: "Admin", permissions: [ALL] },
+  {
+    key: "trustee",
+    nameGu: "ટ્રસ્ટી",
+    nameEn: "Trustee",
+    permissions: ["audit.view", "people.view_hidden_phone"],
+  },
+  {
+    key: "treasurer",
+    nameGu: "ખજાનચી",
+    nameEn: "Treasurer",
+    permissions: ["audit.view", "people.view_hidden_phone"],
+  },
+  {
+    key: "manager",
+    nameGu: "વ્યવસ્થાપક",
+    nameEn: "Manager",
+    permissions: ["people.manage", "teams.manage", "people.view_hidden_phone"],
+  },
+  { key: "doctor", nameGu: "ડૉક્ટર", nameEn: "Doctor", permissions: [] },
+  { key: "team_lead", nameGu: "મંડળ આગેવાન", nameEn: "Team lead", permissions: [] },
+  { key: "event_lead", nameGu: "કાર્યક્રમ આગેવાન", nameEn: "Event lead", permissions: [] },
+  { key: "volunteer", nameGu: "સ્વયંસેવક", nameEn: "Volunteer", permissions: [] },
+];

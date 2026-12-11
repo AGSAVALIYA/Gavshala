@@ -1,0 +1,393 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowRight, History, MapPin, Plus, ShieldCheck } from "lucide-react";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { ALL, PERMISSIONS } from "../../shared/permissions";
+import { formatPhone } from "../../shared/phone";
+import type { AuditEntry, Named, Place, Role } from "../../shared/types";
+import { Shell } from "../components/Shell";
+import {
+  Button,
+  Check,
+  Empty,
+  Field,
+  Loading,
+  Notice,
+  RowLink,
+  TextInput,
+  useToast,
+} from "../components/ui";
+import { api } from "../lib/api";
+import {
+  fullName,
+  useCan,
+  useErrorText,
+  useLabel,
+  usePeople,
+  usePlaces,
+  useRoles,
+  useTeams,
+} from "../lib/data";
+
+const badge = "flex size-12 shrink-0 items-center justify-center rounded-full bg-m-settings text-white";
+const addButton =
+  "pressable mb-4 flex min-h-14 items-center justify-center gap-2 rounded-2xl border-m-settings-deep bg-m-settings px-5 text-lg font-semibold text-white";
+
+export function SettingsMenu() {
+  const { t } = useTranslation();
+  const items = [
+    { on: useCan("places.manage"), to: "/settings/places", icon: <MapPin className="size-6" aria-hidden />, key: "places" },
+    { on: useCan("roles.manage"), to: "/settings/roles", icon: <ShieldCheck className="size-6" aria-hidden />, key: "roles" },
+    { on: useCan("audit.view"), to: "/history", icon: <History className="size-6" aria-hidden />, key: "history" },
+  ];
+  return (
+    <Shell title={t("settings.title")} back="/">
+      <ul className="space-y-2">
+        {items
+          .filter((i) => i.on)
+          .map((i) => (
+            <li key={i.key}>
+              <RowLink
+                to={i.to}
+                lead={<span className={badge}>{i.icon}</span>}
+                title={t(`settings.${i.key}`)}
+                sub={t(`settings.${i.key}Help`)}
+              />
+            </li>
+          ))}
+      </ul>
+    </Shell>
+  );
+}
+
+// ---- Places
+
+export function PlaceList() {
+  const { t } = useTranslation();
+  const places = usePlaces();
+  const people = usePeople();
+  const label = useLabel();
+  return (
+    <Shell title={t("places.title")} back="/settings">
+      <Link to="/settings/places/new" className={addButton}>
+        <Plus className="size-6" aria-hidden />
+        {t("places.add")}
+      </Link>
+      {places.isLoading ? (
+        <Loading />
+      ) : (
+        <ul className="space-y-2">
+          {(places.data ?? []).map((p) => (
+            <li key={p.id}>
+              <RowLink
+                to={`/settings/places/${p.id}`}
+                dim={!p.isActive}
+                lead={<span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-m-places text-white"><MapPin className="size-6" aria-hidden /></span>}
+                title={label(p)}
+                sub={t("places.people", { count: (people.data ?? []).filter((x) => x.placeId === p.id).length })}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+    </Shell>
+  );
+}
+
+export function PlaceForm() {
+  const { id } = useParams();
+  const { t } = useTranslation();
+  const places = usePlaces();
+  const existing = id ? places.data?.find((x) => x.id === id) : undefined;
+  if (id && places.isLoading) return <Shell title={t("places.editTitle")} back="/settings/places"><Loading /></Shell>;
+  if (id && !existing) return <Shell title={t("places.editTitle")} back="/settings/places"><Empty>{t("errors.not_found")}</Empty></Shell>;
+  return <PlaceFormInner key={id ?? "new"} existing={existing} />;
+}
+
+function PlaceFormInner({ existing }: { existing?: Place }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const errorText = useErrorText();
+  const [nameGu, setNameGu] = useState(existing?.nameGu ?? "");
+  const [nameEn, setNameEn] = useState(existing?.nameEn ?? "");
+  const [isActive, setIsActive] = useState(existing?.isActive ?? true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  return (
+    <Shell title={existing ? t("places.editTitle") : t("places.add")} back="/settings/places">
+      <form
+        className="space-y-5"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setBusy(true);
+          setError(null);
+          try {
+            const data = { nameGu, nameEn, isActive };
+            if (existing) await api.patch(`/places/${existing.id}`, data);
+            else await api.post("/places", data);
+            await qc.invalidateQueries({ queryKey: ["places"] });
+            toast(t("common.saved"));
+            navigate("/settings/places", { replace: true });
+          } catch (err) {
+            setError(errorText(err));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <Field label={t("common.nameGu")}>
+          <TextInput value={nameGu} onChange={(e) => setNameGu(e.target.value)} required />
+        </Field>
+        <Field label={t("common.nameEn")}>
+          <TextInput value={nameEn} onChange={(e) => setNameEn(e.target.value)} required />
+        </Field>
+        {existing && <Check checked={isActive} onChange={setIsActive} label={t("common.active")} />}
+        {error && <Notice>{error}</Notice>}
+        <Button type="submit" variant="ok" disabled={busy}>
+          {t("common.save")}
+        </Button>
+      </form>
+    </Shell>
+  );
+}
+
+// ---- Roles
+
+export function RoleList() {
+  const { t } = useTranslation();
+  const roles = useRoles();
+  const label = useLabel();
+  const summary = (r: Role) =>
+    r.permissions.includes(ALL)
+      ? t("roles.everything")
+      : r.permissions.length
+        ? r.permissions.map((p) => t(`permissions.${p}`)).join(", ")
+        : t("roles.nothingExtra");
+  return (
+    <Shell title={t("settings.roles")} back="/settings">
+      <Link to="/settings/roles/new" className={addButton}>
+        <Plus className="size-6" aria-hidden />
+        {t("roles.add")}
+      </Link>
+      {roles.isLoading ? (
+        <Loading />
+      ) : (
+        <ul className="space-y-2">
+          {(roles.data ?? []).map((r) => (
+            <li key={r.id}>
+              <RowLink
+                to={`/settings/roles/${r.id}`}
+                lead={<span className={badge}><ShieldCheck className="size-6" aria-hidden /></span>}
+                title={label(r)}
+                sub={summary(r)}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+    </Shell>
+  );
+}
+
+export function RoleForm() {
+  const { id } = useParams();
+  const { t } = useTranslation();
+  const roles = useRoles();
+  const existing = id ? roles.data?.find((x) => x.id === id) : undefined;
+  if (id && roles.isLoading) return <Shell title={t("roles.editTitle")} back="/settings/roles"><Loading /></Shell>;
+  if (id && !existing) return <Shell title={t("roles.editTitle")} back="/settings/roles"><Empty>{t("errors.not_found")}</Empty></Shell>;
+  return <RoleFormInner key={id ?? "new"} existing={existing} />;
+}
+
+function RoleFormInner({ existing }: { existing?: Role }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const errorText = useErrorText();
+  const everything = existing?.permissions.includes(ALL) ?? false;
+  const [nameGu, setNameGu] = useState(existing?.nameGu ?? "");
+  const [nameEn, setNameEn] = useState(existing?.nameEn ?? "");
+  const [perms, setPerms] = useState<string[]>(existing?.permissions.filter((p) => p !== ALL) ?? []);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  return (
+    <Shell title={existing ? t("roles.editTitle") : t("roles.add")} back="/settings/roles">
+      <form
+        className="space-y-5"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setBusy(true);
+          setError(null);
+          try {
+            const data = { nameGu, nameEn, permissions: perms };
+            if (existing) await api.put(`/roles/${existing.id}`, data);
+            else await api.post("/roles", data);
+            await qc.invalidateQueries({ queryKey: ["roles"] });
+            toast(t("common.saved"));
+            navigate("/settings/roles", { replace: true });
+          } catch (err) {
+            setError(errorText(err));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <Field label={t("common.nameGu")}>
+          <TextInput value={nameGu} onChange={(e) => setNameGu(e.target.value)} required />
+        </Field>
+        <Field label={t("common.nameEn")}>
+          <TextInput value={nameEn} onChange={(e) => setNameEn(e.target.value)} required />
+        </Field>
+        <div>
+          <p className="mb-1.5 font-semibold">{t("roles.can")}</p>
+          {everything ? (
+            <Notice tone="info">{t("roles.everything")}</Notice>
+          ) : (
+            <div className="space-y-2">
+              {PERMISSIONS.map((p) => (
+                <Check
+                  key={p}
+                  label={t(`permissions.${p}`)}
+                  checked={perms.includes(p)}
+                  onChange={(on) => setPerms(on ? [...perms, p] : perms.filter((x) => x !== p))}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+        {error && <Notice>{error}</Notice>}
+        <Button type="submit" variant="ok" disabled={busy}>
+          {t("common.save")}
+        </Button>
+      </form>
+    </Shell>
+  );
+}
+
+// ---- History: who changed what, and when
+
+const PAGE = 50;
+const QUIET = ["login", "logout", "setup", "pin_changed"];
+
+export function HistoryList() {
+  const { t, i18n } = useTranslation();
+  const [params] = useSearchParams();
+  const entity = params.get("entity");
+  const entityId = params.get("entityId");
+  const [limit, setLimit] = useState(PAGE);
+  const query = new URLSearchParams({ limit: String(limit) });
+  if (entity) query.set("entity", entity);
+  if (entityId) query.set("entityId", entityId);
+  const log = useQuery({
+    queryKey: ["audit", entity, entityId, limit],
+    queryFn: () => api.get<AuditEntry[]>(`/audit?${query}`),
+  });
+  const people = usePeople();
+  const places = usePlaces();
+  const teams = useTeams();
+  const roles = useRoles();
+  const label = useLabel();
+  const when = new Intl.DateTimeFormat(i18n.language === "en" ? "en-IN" : "gu-IN", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "Asia/Kolkata",
+  });
+
+  const person = (id: unknown) => {
+    const p = people.data?.find((x) => x.id === id);
+    return p ? fullName(p.name, p.honorific) : null;
+  };
+  const named = (list: Named[] | undefined, id: unknown) => {
+    const found = list?.find((x) => x.id === id);
+    return found ? label(found) : null;
+  };
+  /** The member, mandal, place or role an entry is about. */
+  const about = (e: AuditEntry) =>
+    e.entity === "person"
+      ? person(e.entityId)
+      : e.entity === "user"
+        ? person(e.aboutPersonId)
+        : named({ team: teams.data, place: places.data, role: roles.data }[e.entity], e.entityId);
+
+  /** A stored value, in words a person would use. */
+  const show = (key: string, v: unknown): string => {
+    if (v === null || v === undefined || v === "") return "—";
+    if (typeof v === "boolean") return t(v ? "common.yes" : "common.no");
+    if (key === "placeId") return named(places.data, v) ?? "?";
+    if (key === "reportsTo" || key === "leadPersonId" || key === "personId") return person(v) ?? "?";
+    if (key === "kind") return t(`kinds.${v}`);
+    if (key === "honorific") return t(`honorific.${v}`);
+    if (key === "phone") return formatPhone(String(v));
+    if (Array.isArray(v)) {
+      if (key === "memberIds") return t("people.count", { count: v.length });
+      if (key === "roleIds") return v.map((id) => named(roles.data, id) ?? "?").join(", ") || "—";
+      if (key === "permissions") {
+        return v.map((p) => (p === ALL ? t("roles.everything") : t(`permissions.${p}`))).join(", ") || "—";
+      }
+    }
+    return String(v);
+  };
+
+  return (
+    <Shell title={t("settings.history")} back={true}>
+      {log.isLoading ? (
+        <Loading />
+      ) : !log.data?.length ? (
+        <Empty>{t("history.empty")}</Empty>
+      ) : (
+        <>
+          <ul className="space-y-2">
+            {log.data.map((e) => {
+              const subject = QUIET.includes(e.action) ? null : about(e);
+              const fields = e.after ? Object.keys(e.after) : [];
+              return (
+                <li key={e.id} className="rounded-2xl border border-line bg-card px-4 py-3">
+                  <p className="text-lg leading-snug">
+                    <span className="font-semibold">{e.userName ?? t("history.system")}</span>{" "}
+                    {t(`history.actions.${e.action}`, e.action)}
+                  </p>
+                  {subject && (
+                    <p className="font-semibold">
+                      <span className="font-normal text-ink-soft">
+                        {t(`history.entities.${e.entity}`, e.entity)}:
+                      </span>{" "}
+                      {subject}
+                    </p>
+                  )}
+                  <p className="text-sm text-ink-soft">{when.format(e.at)}</p>
+                  {e.action === "update" && fields.length > 0 && (
+                    <dl className="mt-2 space-y-1.5 border-t border-line pt-2">
+                      {fields.map((k) => (
+                        <div key={k}>
+                          <dt className="text-sm text-ink-soft">{t(`history.fields.${k}`, k)}</dt>
+                          <dd>
+                            <span className="text-ink-soft line-through">{show(k, e.before?.[k])}</span>
+                            <ArrowRight className="mx-2 inline size-4 text-ink-soft" aria-hidden />
+                            <span className="font-semibold text-ok">{show(k, e.after?.[k])}</span>
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          {log.data.length >= limit && (
+            <div className="mt-4">
+              <Button variant="plain" onClick={() => setLimit(limit + PAGE)}>
+                {t("history.more")}
+              </Button>
+            </div>
+          )}
+        </>
+      )}
+    </Shell>
+  );
+}

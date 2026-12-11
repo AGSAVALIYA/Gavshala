@@ -309,6 +309,8 @@ Conventions: every table has `id`, `created_at`, `created_by`, `updated_at`; mon
 
 ## 9. Build order
 
+> **Where we are (11 Dec 2026):** Phase 0 is built and runs on a local computer with demo data. Pictures are in [SCREENS.md](SCREENS.md). Two parts of Phase 0 are still open: putting it live on Cloudflare, and trying it with 2–3 volunteers.
+
 Each phase ends with something people can use. Order is by daily value and by the March slip-book deadline.
 
 | Phase | What | Result |

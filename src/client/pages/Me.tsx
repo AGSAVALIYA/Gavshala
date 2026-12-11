@@ -1,0 +1,87 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { KeyRound, LogOut } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
+import { formatPhone } from "../../shared/phone";
+import { HONORIFICS } from "../../shared/schemas";
+import type { Honorific, Lang, Me } from "../../shared/types";
+import { Shell } from "../components/Shell";
+import { Avatar, Button, Check, Choices, SectionTitle, useToast } from "../components/ui";
+import { setLang } from "../i18n";
+import { api } from "../lib/api";
+import { fullName, useLabel } from "../lib/data";
+
+export function MePage({ me }: { me: Me }) {
+  const { t, i18n } = useTranslation();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const label = useLabel();
+
+  const saveProfile = async (patch: { honorific?: Honorific; hidePhone?: boolean }) => {
+    await api.patch("/auth/profile", patch);
+    await qc.invalidateQueries({ queryKey: ["me"] });
+    await qc.invalidateQueries({ queryKey: ["people"] });
+    toast(t("common.saved"));
+  };
+
+  return (
+    <Shell title={t("me.title")} back="/">
+      <div className="flex flex-col items-center text-center">
+        <Avatar name={me.name} id={me.personId} size="lg" />
+        <p className="mt-3 text-3xl font-bold leading-tight">{fullName(me.name, me.honorific)}</p>
+        <p className="text-lg text-ink-soft">+91 {formatPhone(me.phone)}</p>
+        <p className="mt-1 text-ink-soft">{me.roles.map((r) => label(r)).join(", ")}</p>
+      </div>
+
+      <SectionTitle>{t("me.language")}</SectionTitle>
+      <Choices<Lang>
+        value={i18n.language === "en" ? "en" : "gu"}
+        onChange={(lang) => {
+          setLang(lang);
+          void api.post("/auth/lang", { lang });
+        }}
+        options={[
+          { value: "gu", label: "ગુજરાતી" },
+          { value: "en", label: "English" },
+        ]}
+      />
+
+      <SectionTitle>{t("people.honorific")}</SectionTitle>
+      <Choices<Honorific>
+        value={me.honorific}
+        onChange={(honorific) => void saveProfile({ honorific })}
+        options={[
+          ...HONORIFICS.map((h) => ({ value: h as Honorific, label: t(`honorific.${h}`) })),
+          { value: null, label: t("honorific.none") },
+        ]}
+      />
+
+      <div className="mt-6 space-y-3">
+        <Check
+          checked={me.hidePhone}
+          onChange={(hidePhone) => void saveProfile({ hidePhone })}
+          label={t("people.hidePhone")}
+          help={t("people.hidePhoneHelp")}
+        />
+        <Link
+          to="/change-pin"
+          className="pressable flex min-h-14 items-center justify-center gap-2 rounded-2xl border-x border-t border-line bg-card px-5 text-lg font-semibold"
+        >
+          <KeyRound className="size-5" aria-hidden />
+          {t("me.changePin")}
+        </Link>
+        <Button
+          variant="danger"
+          icon={<LogOut className="size-5" aria-hidden />}
+          onClick={async () => {
+            await api.post("/auth/logout");
+            qc.clear();
+            window.location.assign("/login");
+          }}
+        >
+          {t("me.logout")}
+        </Button>
+      </div>
+    </Shell>
+  );
+}

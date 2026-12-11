@@ -1,6 +1,107 @@
 # ગૌ સેતુ (Gau Setu)
 
-Management web app for Sitaram Gavshala, Virdi.
+Management web app for Sitaram Gavshala, Virdi. Phone-first, Gujarati and English,
+built so that a volunteer who rarely uses apps can still use it.
 
-- Plan and tech stack: [docs/PLAN.md](docs/PLAN.md)
-- Logo concept: [brand/logo-icon.svg](brand/logo-icon.svg)
+- Plan, tech stack and build order: [docs/PLAN.md](docs/PLAN.md)
+- What the app looks like today: [docs/SCREENS.md](docs/SCREENS.md)
+- Logo: [brand/logo-icon.svg](brand/logo-icon.svg)
+
+## What works today (Phase 0, the foundation)
+
+- Login with mobile number and a 6-digit PIN. No SMS needed. Five wrong tries lock the login for 15 minutes.
+- Members list with one-tap call and WhatsApp, visible to every logged-in member. A member can hide their own number.
+- Dhun Mandals: members of each mandal and its lead. One volunteer can be in several mandals.
+- Roles and rights that an admin can change from the Settings screen.
+- History: every change is recorded with who made it, when, and the old and new value.
+- Gujarati and English, switchable at any time.
+
+Expenses, slip books, cattle count, events and bank are shown on the home screen as "coming soon".
+
+## Run it on your computer
+
+You need Node.js 22 or newer. Nothing has to be set up on Cloudflare for this: the
+database is a local file under `.cloudflare/`.
+
+```bash
+npm install
+```
+
+```bash
+cp .dev.vars.example .dev.vars
+```
+
+```bash
+npm run db:migrate:local
+```
+
+```bash
+npm run dev
+```
+
+Then, in a second terminal, fill it with demo data:
+
+```bash
+npm run seed
+```
+
+Open http://localhost:5173 and log in with any of these, PIN `246810`:
+
+| Mobile number | Who | Sees |
+|---|---|---|
+| 90000 00001 | મહેશ પટેલ, admin | Everything |
+| 90000 00002 | ગીતા જાની, trustee | History, hidden numbers |
+| 90000 00004 | ભરત ડાભી, manager | Can add and edit members and mandals |
+| 90000 00009 | સંજય પરમાર, volunteer | Members and mandals only |
+
+All demo names and numbers are made up. The seed script refuses to run against
+anything except `localhost`.
+
+To start again from an empty database, stop the dev server and run:
+
+```bash
+npm run db:reset:local
+```
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Runs the app locally with a local database |
+| `npm run seed` | Adds demo members, logins and mandals to the local app |
+| `npm test` | Runs the unit tests |
+| `npm run typecheck` | Checks the code for type errors |
+| `npm run build` | Builds the app for deployment |
+| `npm run db:generate` | Creates a migration after `src/server/db/schema.ts` changes |
+| `npm run db:migrate:local` | Applies migrations to the local database |
+| `node scripts/screenshots.cjs` | Retakes the pictures in `docs/screenshots` (needs Playwright) |
+
+## Where things are
+
+```
+src/shared/   rules used by both sides: permissions, phone and PIN checks, form shapes
+src/server/   the API (Hono on Cloudflare Workers), database tables, login, history
+src/client/   the screens (React), Gujarati and English text, shared buttons and fields
+migrations/   database changes, in order
+scripts/      local database, demo data and screenshot helpers
+tests/        unit tests
+```
+
+Adding a new permission is one line in `src/shared/permissions.ts`; it then shows up
+on the Roles screen by itself. All screen text lives in `src/client/i18n/gu.ts` and `en.ts`.
+
+## Going live (later)
+
+Not needed while building. When the time comes, the steps are:
+
+1. Create a Cloudflare account owned by the trust and sign in with `npx cf auth login`.
+2. Create the D1 database (`npx cf d1 create`) and put its id in `database.json`.
+3. `npm run db:migrate:remote`
+4. Store two long random values as Worker secrets named `PIN_PEPPER` and `SETUP_TOKEN`
+   (`npx cf workers secrets update`).
+5. `npm run deploy`
+6. Open the app, enter the setup code once, and create the first admin.
+
+Only the local commands above have been run so far. The Cloudflare commands in this
+section come from the CLI's own help and should be checked with `--help` on the day.
+Backup and restore are described in [docs/PLAN.md](docs/PLAN.md).

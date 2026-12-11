@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Gau Setu">
+  <clipPath id="tile"><rect width="512" height="512" rx="112"/></clipPath>
+  <g clip-path="url(#tile)">
+    <rect width="512" height="512" fill="#8E1B1B"/>
+    <!-- rising sun behind the cow -->
+    <circle cx="256" cy="232" r="168" fill="#A82A20"/>
+    <!-- setu: the bridge -->
+    <path d="M0 512V392h512v120h-82v-34a44 44 0 0 0-88 0v34h-42v-34a44 44 0 0 0-88 0v34h-42v-34a44 44 0 0 0-88 0v34z" fill="#FBF1DC"/>
+    <rect y="380" width="512" height="14" fill="#F2A33A"/>
+  </g>
+
+  <!-- Cow -->
+  <g transform="translate(256 226) scale(.9)">
+    <!-- horns -->
+    <path d="M-74-78c-34-10-56-38-52-78 16 30 40 44 74 46z" fill="#F2A33A"/>
+    <path d="M74-78c34-10 56-38 52-78-16 30-40 44-74 46z" fill="#F2A33A"/>
+    <!-- ears -->
+    <path d="M-84-50c-40-16-74-6-92 22 34 18 70 14 96-8z" fill="#FBF1DC"/>
+    <path d="M-98-38c-24-6-44-2-58 10 22 8 42 6 60-4z" fill="#E9B7A0"/>
+    <path d="M84-50c40-16 74-6 92 22-34 18-70 14-96-8z" fill="#FBF1DC"/>
+    <path d="M98-38c24-6 44-2 58 10-22 8-42 6-60-4z" fill="#E9B7A0"/>
+    <!-- head -->
+    <path d="M-90-66c24-46 156-46 180 0 14 52-2 116-20 164-30 40-110 40-140 0-18-48-34-112-20-164z" fill="#FBF1DC"/>
+    <!-- muzzle -->
+    <ellipse cx="0" cy="98" rx="76" ry="50" fill="#F0C3AA"/>
+    <ellipse cx="-28" cy="96" rx="10" ry="14" fill="#6F1212"/>
+    <ellipse cx="28" cy="96" rx="10" ry="14" fill="#6F1212"/>
+    <!-- eyes -->
+    <circle cx="-48" cy="2" r="13" fill="#3A1410"/>
+    <circle cx="48" cy="2" r="13" fill="#3A1410"/>
+    <circle cx="-44" cy="-3" r="4" fill="#FBF1DC"/>
+    <circle cx="52" cy="-3" r="4" fill="#FBF1DC"/>
+    <!-- tilak -->
+    <path d="M0-62c10 14 12 24 12 30a12 12 0 0 1-24 0c0-6 2-16 12-30z" fill="#E4572E"/>
+  </g>
+</svg>

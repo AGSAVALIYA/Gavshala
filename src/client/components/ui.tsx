@@ -1,0 +1,244 @@
+import { ChevronRight, CircleCheck, TriangleAlert } from "lucide-react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useRef,
+  useState,
+  type ButtonHTMLAttributes,
+  type InputHTMLAttributes,
+  type ReactNode,
+} from "react";
+import { Link } from "react-router";
+import { useTranslation } from "react-i18next";
+
+type Variant = "primary" | "ok" | "plain" | "danger";
+
+const variants: Record<Variant, string> = {
+  primary: "bg-brand border-brand-deep text-white",
+  ok: "bg-ok border-ok-deep text-white",
+  plain: "bg-card border-line text-ink border-x border-t",
+  danger: "bg-card border-line text-bad border-x border-t",
+};
+
+export function Button({
+  variant = "primary",
+  icon,
+  children,
+  className = "",
+  ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; icon?: ReactNode }) {
+  return (
+    <button
+      type="button"
+      {...rest}
+      className={`pressable flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl px-5 text-lg font-semibold disabled:opacity-50 ${variants[variant]} ${className}`}
+    >
+      {icon}
+      {children}
+    </button>
+  );
+}
+
+export function Field({
+  label,
+  help,
+  children,
+}: {
+  label: string;
+  help?: string;
+  children: ReactNode;
+}) {
+  return (
+    <label className="block">
+      <span className="mb-1.5 block font-semibold">{label}</span>
+      {children}
+      {help && <span className="mt-1 block text-sm text-ink-soft">{help}</span>}
+    </label>
+  );
+}
+
+export const inputClass =
+  "block min-h-14 w-full rounded-2xl border-2 border-line bg-card px-4 text-lg text-ink placeholder:text-ink-soft/60 focus:border-brand focus:outline-none";
+
+export function TextInput(props: InputHTMLAttributes<HTMLInputElement>) {
+  return <input {...props} className={`${inputClass} ${props.className ?? ""}`} />;
+}
+
+/** A short row of choices where exactly one is picked. */
+export function Choices<T extends string | null>({
+  options,
+  value,
+  onChange,
+}: {
+  options: { value: T; label: string }[];
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div className="flex flex-wrap gap-2" role="radiogroup">
+      {options.map((o) => {
+        const on = o.value === value;
+        return (
+          <button
+            key={String(o.value)}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            onClick={() => onChange(o.value)}
+            className={`min-h-12 rounded-full border-2 px-5 text-base font-semibold ${
+              on ? "border-brand bg-brand text-white" : "border-line bg-card text-ink"
+            }`}
+          >
+            {o.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function Check({
+  checked,
+  onChange,
+  label,
+  help,
+  disabled,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  label: string;
+  help?: string;
+  disabled?: boolean;
+}) {
+  return (
+    <label
+      className={`flex min-h-14 items-center gap-3 rounded-2xl border-2 bg-card px-4 py-2 ${
+        checked ? "border-ok" : "border-line"
+      } ${disabled ? "opacity-60" : ""}`}
+    >
+      <input
+        type="checkbox"
+        className="size-6 shrink-0 accent-(--color-ok)"
+        checked={checked}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.checked)}
+      />
+      <span>
+        <span className="block font-semibold">{label}</span>
+        {help && <span className="block text-sm text-ink-soft">{help}</span>}
+      </span>
+    </label>
+  );
+}
+
+/** A list row that opens another screen. */
+export function RowLink({
+  to,
+  lead,
+  title,
+  sub,
+  dim,
+}: {
+  to: string;
+  lead?: ReactNode;
+  title: ReactNode;
+  sub?: ReactNode;
+  dim?: boolean;
+}) {
+  return (
+    <Link
+      to={to}
+      className={`flex min-h-16 items-center gap-3 rounded-2xl border border-line bg-card px-3 py-2.5 ${dim ? "opacity-60" : ""}`}
+    >
+      {lead}
+      <span className="min-w-0 flex-1">
+        <span className="block text-lg font-semibold leading-tight">{title}</span>
+        {sub && <span className="block text-sm leading-snug text-ink-soft">{sub}</span>}
+      </span>
+      <ChevronRight className="size-5 shrink-0 text-ink-soft" aria-hidden />
+    </Link>
+  );
+}
+
+export function Notice({ tone = "bad", children }: { tone?: "bad" | "info"; children: ReactNode }) {
+  return (
+    <p
+      role={tone === "bad" ? "alert" : undefined}
+      className={`flex items-start gap-2 rounded-2xl px-4 py-3 font-medium ${
+        tone === "bad" ? "bg-bad/10 text-bad" : "bg-saffron/20 text-ink"
+      }`}
+    >
+      {tone === "bad" && <TriangleAlert className="mt-0.5 size-5 shrink-0" aria-hidden />}
+      <span>{children}</span>
+    </p>
+  );
+}
+
+const AVATAR_COLORS = ["#2f3e8f", "#8a2b6b", "#0f6b62", "#a85f00", "#2e6b2a", "#b3361b", "#6a3fa0"];
+
+/** A coloured circle with the first letter of the name. The colour is steady per person. */
+export function Avatar({ name, id, size = "md" }: { name: string; id: string; size?: "md" | "lg" }) {
+  let n = 0;
+  for (const ch of id) n = (n * 31 + ch.charCodeAt(0)) % 997;
+  const first = [...name.trim()][0] ?? "?";
+  return (
+    <span
+      aria-hidden
+      className={`flex shrink-0 items-center justify-center rounded-full font-bold text-white ${
+        size === "lg" ? "size-24 text-5xl" : "size-12 text-2xl"
+      }`}
+      style={{ background: AVATAR_COLORS[n % AVATAR_COLORS.length] }}
+    >
+      {first}
+    </span>
+  );
+}
+
+export function Loading() {
+  const { t } = useTranslation();
+  return <p className="py-10 text-center text-ink-soft">{t("common.loading")}</p>;
+}
+
+export function Empty({ children }: { children: ReactNode }) {
+  return (
+    <p className="rounded-2xl border-2 border-dashed border-line px-4 py-8 text-center text-ink-soft">
+      {children}
+    </p>
+  );
+}
+
+export function SectionTitle({ children }: { children: ReactNode }) {
+  return <h2 className="mb-2 mt-6 text-base font-bold text-ink-soft">{children}</h2>;
+}
+
+// ---- A short "done" message that shows after saving.
+
+const ToastContext = createContext<(message: string) => void>(() => {});
+
+export function ToastProvider({ children }: { children: ReactNode }) {
+  const [message, setMessage] = useState<string | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const show = useCallback((text: string) => {
+    clearTimeout(timer.current);
+    setMessage(text);
+    navigator.vibrate?.(40);
+    timer.current = setTimeout(() => setMessage(null), 2200);
+  }, []);
+  return (
+    <ToastContext.Provider value={show}>
+      {children}
+      {message && (
+        <div
+          role="status"
+          className="pop pointer-events-none fixed inset-x-4 bottom-6 z-50 mx-auto flex max-w-sm items-center gap-3 rounded-2xl bg-ok px-5 py-4 text-lg font-semibold text-white shadow-lg"
+        >
+          <CircleCheck className="size-7 shrink-0" aria-hidden />
+          {message}
+        </div>
+      )}
+    </ToastContext.Provider>
+  );
+}
+
+export const useToast = () => useContext(ToastContext);

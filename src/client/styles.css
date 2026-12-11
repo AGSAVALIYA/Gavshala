@@ -1,0 +1,100 @@
+@import "tailwindcss";
+@import "@fontsource-variable/anek-gujarati";
+
+@theme {
+  --font-sans: "Anek Gujarati Variable", system-ui, sans-serif;
+
+  /* Brand: the red of the logo, cream of limewashed walls, saffron of the flag. */
+  --color-brand: #8e1b1b;
+  --color-brand-deep: #6f1212;
+  --color-saffron: #f2a33a;
+  --color-paper: #fffbf2;
+  --color-card: #ffffff;
+  --color-line: #e7dcc6;
+  --color-ink: #2b1410;
+  --color-ink-soft: #6b5148;
+  --color-ok: #1f7a3a;
+  --color-ok-deep: #175c2b;
+  --color-bad: #b3261e;
+
+  /* One colour per module, so a tile can be found by colour alone. */
+  --color-m-people: #2f3e8f;
+  --color-m-people-deep: #212c66;
+  --color-m-teams: #8a2b6b;
+  --color-m-teams-deep: #63204d;
+  --color-m-places: #0f6b62;
+  --color-m-places-deep: #0a4c46;
+  --color-m-expense: #b3361b;
+  --color-m-expense-deep: #812613;
+  --color-m-slips: #a85f00;
+  --color-m-slips-deep: #7a4500;
+  --color-m-cattle: #2e6b2a;
+  --color-m-cattle-deep: #204b1d;
+  --color-m-bank: #1f4e79;
+  --color-m-bank-deep: #163857;
+  --color-m-events: #6a3fa0;
+  --color-m-events-deep: #4c2d74;
+  --color-m-settings: #57504a;
+  --color-m-settings-deep: #3d3834;
+}
+
+html {
+  font-size: 18px;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  line-height: 1.45;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Things you can press look like a raised block and sink when pressed. */
+.pressable {
+  border-bottom-width: 5px;
+  border-bottom-style: solid;
+  transition: transform 80ms ease, border-bottom-width 80ms ease;
+}
+.pressable:active:not(:disabled) {
+  transform: translateY(3px);
+  border-bottom-width: 2px;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-saffron);
+  outline-offset: 2px;
+}
+
+/* A toran (festive door hanging) under the header. */
+.toran {
+  height: 14px;
+  background-image:
+    linear-gradient(135deg, var(--color-saffron) 50%, transparent 50%),
+    linear-gradient(225deg, var(--color-saffron) 50%, transparent 50%),
+    linear-gradient(135deg, #2e6b2a 50%, transparent 50%),
+    linear-gradient(225deg, #2e6b2a 50%, transparent 50%);
+  background-size: 28px 14px;
+  background-position: 0 0, 0 0, 14px 0, 14px 0;
+  background-repeat: repeat-x;
+}
+
+@keyframes pop {
+  0% { transform: scale(0.6); opacity: 0; }
+  60% { transform: scale(1.08); opacity: 1; }
+  100% { transform: scale(1); }
+}
+.pop { animation: pop 320ms ease-out; }
+
+@keyframes shake {
+  20%, 60% { transform: translateX(-8px); }
+  40%, 80% { transform: translateX(8px); }
+}
+.shake { animation: shake 320ms ease-in-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pop, .shake { animation: none; }
+  .pressable { transition: none; }
+}

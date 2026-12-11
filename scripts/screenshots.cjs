@@ -1,0 +1,112 @@
+// Takes a phone-sized picture of every screen into docs/screenshots.
+// Needs the dev server running with demo data (`npm run dev`, `npm run seed`)
+// and Playwright available (`npx playwright install chromium` on your own computer).
+//   node scripts/screenshots.cjs
+const { chromium } = require("playwright");
+const path = require("node:path");
+
+const BASE = process.env.BASE_URL ?? "http://localhost:5173";
+const OUT = process.env.OUT ?? path.join(__dirname, "..", "docs", "screenshots");
+const SCALE = Number(process.env.SCALE ?? 2);
+const PIN = "246810";
+
+(async () => {
+  const browser = await chromium.launch();
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 800 },
+    deviceScaleFactor: SCALE,
+    locale: "gu-IN",
+  });
+  const page = await context.newPage();
+  const problems = [];
+  page.on("console", (m) => {
+    // Asking "who am I?" before login is answered with 401; that one is expected.
+    if (m.type() === "error" && !m.text().includes("status of 401")) problems.push(m.text());
+  });
+  page.on("pageerror", (e) => problems.push(String(e)));
+
+  const shot = async (name, full = true) => {
+    await page.waitForLoadState("networkidle");
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForTimeout(350);
+    await page.screenshot({ path: path.join(OUT, `${name}.png`), fullPage: full });
+    console.log("saved", name);
+  };
+  const go = async (to) => {
+    await page.goto(BASE + to);
+    await page.waitForLoadState("networkidle");
+  };
+  const openRow = async (text) => {
+    await page.getByRole("link", { name: new RegExp(text) }).first().click();
+    await page.waitForLoadState("networkidle");
+  };
+
+  // Before login
+  await go("/login");
+  await page.locator("input").fill("9000000001");
+  await shot("01-login-phone", false);
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("246");
+  await shot("02-login-pin", false);
+  await page.keyboard.type("810");
+  await page.waitForURL(BASE + "/");
+
+  // After login, as the admin
+  await shot("03-home");
+  await go("/people");
+  await shot("04-members");
+  await openRow("સંજય");
+  await shot("05-member");
+  await page.getByRole("link", { name: /સુધારો|Edit/ }).first().click();
+  await shot("06-member-edit");
+  await go("/people/new");
+  await shot("07-member-add");
+  await go("/teams");
+  await shot("08-mandals");
+  await openRow("ધૂન મંડળ 1");
+  await shot("09-mandal");
+  await page.getByRole("link", { name: /સુધારો|Edit/ }).first().click();
+  await shot("10-mandal-edit");
+  await go("/settings");
+  await shot("11-settings");
+  await go("/settings/places");
+  await shot("12-places");
+  await go("/settings/roles");
+  await shot("13-roles");
+  await openRow("વ્યવસ્થાપક");
+  await shot("14-role-edit");
+  await go("/history");
+  await shot("15-history", false);
+  await go("/me");
+  await shot("16-me");
+  await go("/change-pin");
+  await shot("17-change-pin", false);
+
+  // The same home screen in English
+  await page.evaluate(() => localStorage.setItem("gs_lang", "en"));
+  await go("/");
+  await shot("18-home-english");
+  await go("/people");
+  await shot("19-members-english", false);
+
+  // What a volunteer sees: fewer tiles, hidden numbers stay hidden
+  await context.clearCookies();
+  await page.evaluate(() => {
+    localStorage.clear();
+  });
+  await go("/login");
+  await page.locator("input").fill("9000000009");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type(PIN);
+  await page.waitForURL(BASE + "/");
+  await shot("20-home-volunteer");
+  await go("/people");
+  await openRow("કાજલ");
+  await shot("21-member-hidden-number");
+
+  await browser.close();
+  if (problems.length) {
+    console.log("\nBrowser errors:\n" + [...new Set(problems)].join("\n"));
+    process.exitCode = 1;
+  }
+})();

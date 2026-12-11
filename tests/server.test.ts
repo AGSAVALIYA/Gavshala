@@ -1,0 +1,44 @@
+import { describe, expect, it } from "vitest";
+import { hashPin, newSalt, verifyPin } from "../src/server/auth/pin";
+import { changed } from "../src/server/db/audit";
+
+describe("PIN storage", () => {
+  it("accepts the right PIN and nothing else", async () => {
+    const salt = newSalt();
+    const hash = await hashPin("482913", salt, "pepper");
+    expect(await verifyPin("482913", salt, "pepper", hash)).toBe(true);
+    expect(await verifyPin("482914", salt, "pepper", hash)).toBe(false);
+    expect(await verifyPin("482913", salt, "other-pepper", hash)).toBe(false);
+    expect(await verifyPin("482913", newSalt(), "pepper", hash)).toBe(false);
+  });
+
+  it("never stores the PIN itself, and salts every person differently", async () => {
+    const a = await hashPin("482913", newSalt(), "pepper");
+    const b = await hashPin("482913", newSalt(), "pepper");
+    expect(a).not.toContain("482913");
+    expect(a).not.toBe(b);
+  });
+});
+
+describe("history of a change", () => {
+  const before = { name: "રમેશ", phone: "9876543210", isActive: true, placeId: null };
+
+  it("records only what really changed, old value and new", () => {
+    expect(changed(before, { name: "રમેશ", phone: "9000000001", isActive: true })).toEqual({
+      before: { phone: "9876543210" },
+      after: { phone: "9000000001" },
+    });
+  });
+
+  it("records nothing when nothing changed", () => {
+    expect(changed(before, { name: "રમેશ", placeId: null })).toBeNull();
+    expect(changed(before, {})).toBeNull();
+  });
+
+  it("ignores fields that were not sent", () => {
+    expect(changed(before, { name: undefined, isActive: false })).toEqual({
+      before: { isActive: true },
+      after: { isActive: false },
+    });
+  });
+});

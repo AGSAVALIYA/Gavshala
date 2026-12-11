@@ -1,0 +1,9 @@
+# Copy this file to .dev.vars for running the app on your own computer.
+# .dev.vars is never committed. For the live app these two are stored as
+# Worker secrets in Cloudflare, with long random values (see README).
+
+# Mixed into every PIN before it is stored. Changing it later locks everyone out.
+PIN_PEPPER=change-me-to-a-long-random-string
+
+# Typed once on the first-run screen to create the first admin.
+SETUP_TOKEN=change-me-setup-code

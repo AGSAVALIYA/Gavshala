@@ -1,0 +1,38 @@
+import { drizzle } from "drizzle-orm/d1";
+import { Hono } from "hono";
+import { csrf } from "hono/csrf";
+import type { ApiErrorBody } from "../shared/types";
+import { requireLogin } from "./auth/middleware";
+import * as schema from "./db/schema";
+import type { AppEnv } from "./env";
+import { ApiError } from "./errors";
+import { privateAuth, publicAuth } from "./routes/auth";
+import { orgRoutes } from "./routes/org";
+import { peopleRoutes } from "./routes/people";
+
+const app = new Hono<AppEnv>().basePath("/api");
+
+app.use(csrf());
+app.use(async (c, next) => {
+  c.set("db", drizzle(c.env.DB, { schema }));
+  c.header("Cache-Control", "no-store");
+  await next();
+});
+
+app.route("/", publicAuth);
+app.route("/", privateAuth);
+// Everything registered below needs a login.
+app.use(requireLogin);
+app.route("/", peopleRoutes);
+app.route("/", orgRoutes);
+
+app.notFound((c) => c.json<ApiErrorBody>({ error: "not_found" }, 404));
+app.onError((err, c) => {
+  if (err instanceof ApiError) {
+    return c.json<ApiErrorBody>({ error: err.code, ...err.extra }, err.status);
+  }
+  console.error(err);
+  return c.json<ApiErrorBody>({ error: "server_error" }, 500);
+});
+
+export default app;
