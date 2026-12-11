@@ -59,6 +59,17 @@ export interface Team extends Named {
   memberIds: string[];
 }
 
+/** One responsibility: what, where, who, and who steps in. */
+export interface Duty {
+  id: string;
+  name: string;
+  placeId: string | null;
+  mainPersonId: string | null;
+  backupPersonId: string | null;
+  note: string | null;
+  isActive: boolean;
+}
+
 export interface Role extends Named {
   key: string | null;
   isSystem: boolean;

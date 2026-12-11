@@ -10,6 +10,7 @@ export const PERMISSIONS = [
   "roles.manage",
   "places.manage",
   "teams.manage",
+  "duties.manage",
   "audit.view",
   "lists.manage",
   "cattle.record",
@@ -71,6 +72,7 @@ export const DEFAULT_ROLES: readonly DefaultRole[] = [
     permissions: [
       "people.manage",
       "teams.manage",
+      "duties.manage",
       "people.view_hidden_phone",
       "cattle.record",
       "cattle.manage",

@@ -1,0 +1,288 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { Phone, Plus } from "lucide-react";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Link, useNavigate, useParams } from "react-router";
+import type { Duty, Person } from "../../shared/types";
+import { Shell } from "../components/Shell";
+import {
+  Avatar,
+  Button,
+  Check,
+  Choices,
+  Empty,
+  Field,
+  inputClass,
+  Loading,
+  Notice,
+  TextInput,
+  useToast,
+} from "../components/ui";
+import { api } from "../lib/api";
+import { fullName, useCan, useDuties, useErrorText, useLabel, usePeople, usePlaces } from "../lib/data";
+
+// ---- Who looks after what, place by place
+
+function Carer({ person, role }: { person: Person | undefined; role: string }) {
+  const { t } = useTranslation();
+  if (!person) return null;
+  return (
+    <div className="flex items-center gap-3 border-t border-line px-3 py-2">
+      <Link to={`/people/${person.id}`} className="flex min-w-0 flex-1 items-center gap-3">
+        <Avatar name={person.name} id={person.id} />
+        <span className="min-w-0">
+          <span className="block text-lg font-semibold leading-tight">{fullName(person.name, person.honorific)}</span>
+          <span className="block text-sm text-ink-soft">{role}</span>
+        </span>
+      </Link>
+      {person.phone && (
+        <a
+          href={`tel:+91${person.phone}`}
+          aria-label={`${t("people.call")}: ${person.name}`}
+          className="pressable flex size-12 shrink-0 items-center justify-center rounded-2xl border-ok-deep bg-ok text-white"
+        >
+          <Phone className="size-6" aria-hidden />
+        </a>
+      )}
+    </div>
+  );
+}
+
+export function DutyList() {
+  const { t } = useTranslation();
+  const duties = useDuties();
+  const people = usePeople();
+  const places = usePlaces();
+  const label = useLabel();
+  const canManage = useCan("duties.manage");
+  const find = (id: string | null) => people.data?.find((p) => p.id === id);
+
+  const live = (duties.data ?? []).filter((d) => d.isActive || canManage);
+  // One group per place, then the ones that belong to the trust as a whole.
+  const groups = [
+    ...(places.data ?? []).map((p) => ({ title: label(p), items: live.filter((d) => d.placeId === p.id) })),
+    { title: t("duties.general"), items: live.filter((d) => !d.placeId) },
+  ].filter((g) => g.items.length);
+
+  return (
+    <Shell title={t("duties.title")} back="/people">
+      {canManage && (
+        <Link
+          to="/duties/new"
+          className="pressable mb-4 flex min-h-14 items-center justify-center gap-2 rounded-2xl border-m-people-deep bg-m-people px-5 text-lg font-semibold text-white"
+        >
+          <Plus className="size-6" aria-hidden />
+          {t("duties.add")}
+        </Link>
+      )}
+      {duties.isLoading ? (
+        <Loading />
+      ) : !groups.length ? (
+        <Empty>{t("duties.empty")}</Empty>
+      ) : (
+        groups.map((g) => (
+          <section key={g.title} className="mb-6">
+            <h2 className="mb-2 text-xl font-bold">{g.title}</h2>
+            <ul className="space-y-3">
+              {g.items.map((d) => (
+                <li key={d.id} className={`overflow-hidden rounded-2xl border border-line bg-card ${d.isActive ? "" : "opacity-60"}`}>
+                  <div className="flex items-start justify-between gap-3 px-4 py-2.5">
+                    <div>
+                      <p className="text-xl font-bold leading-tight">{d.name}</p>
+                      {d.note && <p className="text-sm text-ink-soft">{d.note}</p>}
+                    </div>
+                    {canManage && (
+                      <Link to={`/duties/${d.id}`} className="shrink-0 font-semibold text-brand underline">
+                        {t("common.edit")}
+                      </Link>
+                    )}
+                  </div>
+                  <Carer person={find(d.mainPersonId)} role={t("duties.main")} />
+                  <Carer person={find(d.backupPersonId)} role={t("duties.backup")} />
+                  {!d.mainPersonId && !d.backupPersonId && (
+                    <p className="border-t border-line px-4 py-2.5 font-semibold text-bad">{t("duties.nobody")}</p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))
+      )}
+    </Shell>
+  );
+}
+
+export function DutyForm() {
+  const { id } = useParams();
+  const { t } = useTranslation();
+  const duties = useDuties();
+  const existing = id ? duties.data?.find((x) => x.id === id) : undefined;
+  if (id && duties.isLoading) return <Shell title={t("duties.editTitle")} back="/duties"><Loading /></Shell>;
+  if (id && !existing) return <Shell title={t("duties.editTitle")} back="/duties"><Empty>{t("errors.not_found")}</Empty></Shell>;
+  return <DutyFormInner key={id ?? "new"} existing={existing} />;
+}
+
+function DutyFormInner({ existing }: { existing?: Duty }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const errorText = useErrorText();
+  const label = useLabel();
+  const people = usePeople();
+  const places = usePlaces();
+  const [name, setName] = useState(existing?.name ?? "");
+  const [placeId, setPlaceId] = useState<string | null>(existing?.placeId ?? null);
+  const [mainPersonId, setMain] = useState<string | null>(existing?.mainPersonId ?? null);
+  const [backupPersonId, setBackup] = useState<string | null>(existing?.backupPersonId ?? null);
+  const [note, setNote] = useState(existing?.note ?? "");
+  const [isActive, setIsActive] = useState(existing?.isActive ?? true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const candidates = (people.data ?? []).filter(
+    (p) => p.isActive || p.id === mainPersonId || p.id === backupPersonId,
+  );
+  const personSelect = (value: string | null, onChange: (id: string | null) => void) => (
+    <select className={inputClass} value={value ?? ""} onChange={(e) => onChange(e.target.value || null)}>
+      <option value="">{t("common.none")}</option>
+      {candidates.map((p) => (
+        <option key={p.id} value={p.id}>
+          {fullName(p.name, p.honorific)}
+        </option>
+      ))}
+    </select>
+  );
+
+  return (
+    <Shell title={existing ? t("duties.editTitle") : t("duties.add")} back="/duties">
+      <form
+        className="space-y-5"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setBusy(true);
+          setError(null);
+          try {
+            const data = { name, placeId, mainPersonId, backupPersonId, note: note.trim() || null, isActive };
+            if (existing) await api.patch(`/duties/${existing.id}`, data);
+            else await api.post("/duties", data);
+            await qc.invalidateQueries({ queryKey: ["duties"] });
+            toast(t("common.saved"));
+            navigate("/duties", { replace: true });
+          } catch (err) {
+            setError(errorText(err));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <Field label={t("duties.name")} help={t("duties.nameHelp")}>
+          <TextInput value={name} onChange={(e) => setName(e.target.value)} required maxLength={80} />
+        </Field>
+        <div>
+          <p className="mb-1.5 font-semibold">{t("people.place")}</p>
+          <Choices
+            value={placeId}
+            onChange={setPlaceId}
+            options={[
+              ...(places.data ?? []).filter((p) => p.isActive).map((p) => ({ value: p.id as string | null, label: label(p) })),
+              { value: null, label: t("duties.general") },
+            ]}
+          />
+        </div>
+        <Field label={t("duties.main")}>{personSelect(mainPersonId, setMain)}</Field>
+        <Field label={t("duties.backup")} help={t("duties.backupHelp")}>
+          {personSelect(backupPersonId, setBackup)}
+        </Field>
+        <Field label={t("cattle.note")}>
+          <TextInput value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} />
+        </Field>
+        {existing && <Check checked={isActive} onChange={setIsActive} label={t("common.active")} />}
+        {error && <Notice>{error}</Notice>}
+        <Button type="submit" variant="ok" disabled={busy}>
+          {t("common.save")}
+        </Button>
+      </form>
+    </Shell>
+  );
+}
+
+// ---- The organisation as a tree, drawn from "works under"
+
+function Branch({ person, children, seen }: { person: Person; children: Map<string, Person[]>; seen: Set<string> }) {
+  const { t } = useTranslation();
+  const label = useLabel();
+  const places = usePlaces();
+  // A loop in the data (A under B, B under A) must not draw forever.
+  if (seen.has(person.id)) return null;
+  const below = children.get(person.id) ?? [];
+  const next = new Set(seen).add(person.id);
+  const sub = [person.designation || t(`kinds.${person.kind}`), label(places.data?.find((p) => p.id === person.placeId))]
+    .filter(Boolean)
+    .join(", ");
+  return (
+    <li>
+      <Link
+        to={`/people/${person.id}`}
+        className="flex min-h-14 items-center gap-3 rounded-2xl border border-line bg-card px-3 py-2"
+      >
+        <Avatar name={person.name} id={person.id} />
+        <span className="min-w-0">
+          <span className="block text-lg font-semibold leading-tight">{fullName(person.name, person.honorific)}</span>
+          <span className="block text-sm leading-snug text-ink-soft">{sub}</span>
+        </span>
+      </Link>
+      {below.length > 0 && (
+        <ul className="ml-6 mt-2 space-y-2 border-l-[3px] border-saffron pl-3">
+          {below.map((p) => (
+            <Branch key={p.id} person={p} children={children} seen={next} />
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+export function OrgChart() {
+  const { t } = useTranslation();
+  const people = usePeople();
+  const active = (people.data ?? []).filter((p) => p.isActive);
+  const ids = new Set(active.map((p) => p.id));
+  const children = new Map<string, Person[]>();
+  for (const p of active) {
+    if (p.reportsTo && ids.has(p.reportsTo)) {
+      children.set(p.reportsTo, [...(children.get(p.reportsTo) ?? []), p]);
+    }
+  }
+  const top = active.filter((p) => !p.reportsTo || !ids.has(p.reportsTo));
+  const heads = top.filter((p) => children.has(p.id));
+  const alone = top.filter((p) => !children.has(p.id));
+
+  return (
+    <Shell title={t("chart.title")} back="/people">
+      {people.isLoading ? (
+        <Loading />
+      ) : !heads.length ? (
+        <Empty>{t("chart.empty")}</Empty>
+      ) : (
+        <>
+          <ul className="space-y-3">
+            {heads.map((p) => (
+              <Branch key={p.id} person={p} children={children} seen={new Set()} />
+            ))}
+          </ul>
+          {alone.length > 0 && (
+            <>
+              <h2 className="mb-2 mt-6 text-base font-bold text-ink-soft">{t("chart.others")}</h2>
+              <ul className="space-y-2">
+                {alone.map((p) => (
+                  <Branch key={p.id} person={p} children={children} seen={new Set()} />
+                ))}
+              </ul>
+            </>
+          )}
+        </>
+      )}
+    </Shell>
+  );
+}

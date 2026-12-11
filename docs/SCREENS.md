@@ -63,6 +63,14 @@ Retake them with `node scripts/screenshots.cjs` whenever a screen changes.
 |---|---|---|
 | <img src="screenshots/34-expense-report.png" width="250" alt="By kind, for whom, and where the money came from, with an Excel file"> | <img src="screenshots/03-home.png" width="250" alt="Home screen with the cattle and expense tiles"> | <img src="screenshots/30-aid.png" width="250" alt="Rates and limits: aid rate, cap, and the amount above which a trustee checks"> |
 
+## Who looks after what, and the organisation chart
+
+Both open from the two buttons at the top of the members list.
+
+| Each kind of work, place by place, with a main person and a backup to call | Adding a responsibility | The organisation chart, drawn from "works under" |
+|---|---|---|
+| <img src="screenshots/35-duties.png" width="250" alt="Each kind of work, place by place, with a main person and a backup to call"> | <img src="screenshots/36-duty-add.png" width="250" alt="Adding a responsibility"> | <img src="screenshots/37-org-chart.png" width="250" alt="The organisation chart, drawn from works under"> |
+
 ## Settings
 
 | Settings menu | Places | Roles and what each may do |

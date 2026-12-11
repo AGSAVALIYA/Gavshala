@@ -1,5 +1,16 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { EyeOff, History, KeyRound, MessageCircle, Pencil, Phone, Search, UserRoundPlus } from "lucide-react";
+import {
+  ClipboardList,
+  EyeOff,
+  History,
+  KeyRound,
+  MessageCircle,
+  Network,
+  Pencil,
+  Phone,
+  Search,
+  UserRoundPlus,
+} from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
@@ -26,6 +37,7 @@ import { api } from "../lib/api";
 import {
   fullName,
   useCan,
+  useDuties,
   useErrorText,
   useLabel,
   usePeople,
@@ -33,6 +45,9 @@ import {
   useRoles,
   useTeams,
 } from "../lib/data";
+
+const doorLink =
+  "pressable flex min-h-14 items-center justify-center gap-2 rounded-2xl border-x border-t border-line bg-card px-3 text-center font-semibold leading-tight";
 
 export function PeopleList() {
   const { t } = useTranslation();
@@ -65,6 +80,16 @@ export function PeopleList() {
           {t("people.add")}
         </Link>
       )}
+      <div className="mb-4 grid grid-cols-2 gap-3">
+        <Link to="/duties" className={doorLink}>
+          <ClipboardList className="size-6 shrink-0" aria-hidden />
+          {t("duties.title")}
+        </Link>
+        <Link to="/people/chart" className={doorLink}>
+          <Network className="size-6 shrink-0" aria-hidden />
+          {t("chart.title")}
+        </Link>
+      </div>
       <div className="relative mb-3">
         <Search className="pointer-events-none absolute left-4 top-1/2 size-6 -translate-y-1/2 text-ink-soft" aria-hidden />
         <TextInput
@@ -123,6 +148,7 @@ export function PersonView() {
   const people = usePeople();
   const places = usePlaces();
   const teams = useTeams();
+  const duties = useDuties();
   const label = useLabel();
   const canManage = useCan("people.manage");
   const canLogins = useCan("users.manage");
@@ -135,6 +161,9 @@ export function PersonView() {
   const place = places.data?.find((x) => x.id === person.placeId);
   const boss = people.data?.find((x) => x.id === person.reportsTo);
   const myTeams = (teams.data ?? []).filter((x) => person.teamIds.includes(x.id));
+  const myDuties = (duties.data ?? []).filter(
+    (d) => d.isActive && (d.mainPersonId === person.id || d.backupPersonId === person.id),
+  );
 
   return (
     <Shell title={t("people.title")} back="/people">
@@ -186,6 +215,20 @@ export function PersonView() {
         <Detail
           label={t("people.reportsTo")}
           value={boss && <Link className="font-semibold text-brand underline" to={`/people/${boss.id}`}>{fullName(boss.name, boss.honorific)}</Link>}
+        />
+        <Detail
+          label={t("duties.title")}
+          value={
+            myDuties.length > 0 && (
+              <Link className="font-semibold text-brand underline" to="/duties">
+                {myDuties.map((d) => (
+                  <span key={d.id} className="block">
+                    {d.name}
+                  </span>
+                ))}
+              </Link>
+            )
+          }
         />
       </dl>
 

@@ -263,3 +263,22 @@ export const expenses = sqliteTable(
     index("expenses_status_idx").on(t.status),
   ],
 );
+
+/**
+ * Who looks after what: fodder at Nandishala, lights at Virdi, and so on.
+ * Each has a main person and, ideally, a second person who can step in.
+ */
+export const duties = sqliteTable(
+  "duties",
+  {
+    id: id(),
+    name: text("name").notNull(),
+    placeId: text("place_id").references(() => places.id),
+    mainPersonId: text("main_person_id").references(() => people.id),
+    backupPersonId: text("backup_person_id").references(() => people.id),
+    note: text("note"),
+    isActive: bool("is_active").notNull().default(true),
+    ...stamps,
+  },
+  (t) => [index("duties_place_idx").on(t.placeId)],
+);

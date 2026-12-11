@@ -2,6 +2,8 @@ import { and, asc, desc, eq, lt } from "drizzle-orm";
 import { Hono } from "hono";
 import { ALL, PERMISSIONS } from "../../shared/permissions";
 import {
+  dutyPatchSchema,
+  dutySchema,
   placePatchSchema,
   placeSchema,
   roleSchema,
@@ -9,12 +11,13 @@ import {
   teamPatchSchema,
   teamSchema,
 } from "../../shared/schemas";
-import type { AuditEntry, Place, Role, Team } from "../../shared/types";
+import type { AuditEntry, Duty, Place, Role, Team } from "../../shared/types";
 import { requirePermission } from "../auth/middleware";
 import { audit, changed } from "../db/audit";
 import { personOfLogin } from "../db/lookup";
 import {
   auditLog,
+  duties,
   people,
   places,
   rolePermissions,
@@ -23,7 +26,7 @@ import {
   teams,
   users,
 } from "../db/schema";
-import type { AppEnv } from "../env";
+import type { AppEnv, DB } from "../env";
 import { ApiError, notFound } from "../errors";
 import { body } from "../validate";
 
@@ -196,6 +199,49 @@ export const orgRoutes = new Hono<AppEnv>()
   })
 
   // ---- History
+  // ---- Responsibilities
+  .get("/duties", async (c) => {
+    const rows = await c.get("db").select().from(duties).orderBy(asc(duties.createdAt));
+    const out: Duty[] = rows.map(({ id, name, placeId, mainPersonId, backupPersonId, note, isActive }) => ({
+      id,
+      name,
+      placeId,
+      mainPersonId,
+      backupPersonId,
+      note,
+      isActive,
+    }));
+    return c.json(out);
+  })
+  .post("/duties", requirePermission("duties.manage"), body(dutySchema), async (c) => {
+    const db = c.get("db");
+    const input = c.req.valid("json");
+    await checkDutyLinks(db, input);
+    const id = crypto.randomUUID();
+    const now = Date.now();
+    await db.batch([
+      db.insert(duties).values({ id, ...input, createdAt: now, updatedAt: now, createdBy: c.get("auth").userId }),
+      audit(c, { action: "create", entity: "duty", entityId: id, after: input }),
+    ]);
+    return c.json({ id }, 201);
+  })
+  .patch("/duties/:id", requirePermission("duties.manage"), body(dutyPatchSchema), async (c) => {
+    const db = c.get("db");
+    const id = c.req.param("id");
+    const patch = c.req.valid("json");
+    const [row] = await db.select().from(duties).where(eq(duties.id, id));
+    if (!row) throw notFound();
+    await checkDutyLinks(db, patch);
+    const diff = changed(row, patch);
+    if (diff) {
+      await db.batch([
+        db.update(duties).set({ ...patch, updatedAt: Date.now() }).where(eq(duties.id, id)),
+        audit(c, { action: "update", entity: "duty", entityId: id, ...diff }),
+      ]);
+    }
+    return c.json({ ok: true });
+  })
+
   .get("/audit", requirePermission("audit.view"), async (c) => {
     const db = c.get("db");
     const entity = c.req.query("entity");
@@ -239,4 +285,20 @@ function cleanRole(input: { nameGu: string; nameEn: string; permissions: string[
   // Full access is never handed out through this screen.
   if (permissions.some((p) => !known.has(p))) throw new ApiError(400, "unknown_permission");
   return { ...input, permissions };
+}
+
+/** A responsibility can only point at a place and members that exist. */
+async function checkDutyLinks(
+  db: DB,
+  input: { placeId?: string | null; mainPersonId?: string | null; backupPersonId?: string | null },
+) {
+  if (input.placeId) {
+    const [place] = await db.select({ id: places.id }).from(places).where(eq(places.id, input.placeId));
+    if (!place) throw notFound();
+  }
+  for (const personId of [input.mainPersonId, input.backupPersonId]) {
+    if (!personId) continue;
+    const [person] = await db.select({ id: people.id }).from(people).where(eq(people.id, personId));
+    if (!person) throw notFound();
+  }
 }

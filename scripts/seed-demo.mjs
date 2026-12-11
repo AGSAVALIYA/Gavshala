@@ -80,6 +80,12 @@ if ((await api("GET", "/expenses?scope=all")).length) {
   await seedExpenses();
 }
 
+if ((await api("GET", "/duties")).length) {
+  console.log("Responsibilities are already here.");
+} else {
+  await seedDuties();
+}
+
 async function seedMembers() {
   const [roles, teams] = await Promise.all([api("GET", "/roles"), api("GET", "/teams")]);
   const role = (key) => roles.find((r) => r.key === key).id;
@@ -88,8 +94,8 @@ async function seedMembers() {
 
   // key, name, honorific, phone (last two digits), kind, designation, place, boss, login role, mandals
   const PEOPLE = [
-    ["gita", "ગીતા જાની", "ben", "02", "trustee", "ટ્રસ્ટી", virdi, null, "trustee", []],
-    ["kishor", "કિશોર ગોહિલ", "bhai", "03", "trustee", "ખજાનચી", virdi, null, "treasurer", []],
+    ["gita", "ગીતા જાની", "ben", "02", "trustee", "ટ્રસ્ટી", virdi, "admin", "trustee", []],
+    ["kishor", "કિશોર ગોહિલ", "bhai", "03", "trustee", "ખજાનચી", virdi, "admin", "treasurer", []],
     ["bharat", "ભરત ડાભી", "bhai", "04", "staff", "મેનેજર", virdi, "admin", "manager", []],
     ["hitesh", "ડૉ. હિતેશ ભટ્ટ", "bhai", "05", "doctor", "પશુ ડૉક્ટર", virdi, "bharat", "doctor", []],
     ["jayesh", "જયેશ વાઘેલા", "bhai", "06", "volunteer", null, virdi, "admin", "team_lead", [0]],
@@ -142,6 +148,30 @@ async function seedMembers() {
     await api("PUT", `/teams/${team.id}/members`, { personIds: members[i] });
   }
   for (const key of LEFT) await api("PATCH", `/people/${ids[key]}`, { isActive: false });
+}
+
+/** Who looks after what at each place, with someone to ask when they are away. */
+async function seedDuties() {
+  const people = await api("GET", "/people");
+  const who = (name) => people.find((p) => p.name === name)?.id ?? null;
+  // work, place, main person, backup, note
+  const DUTIES = [
+    ["ચારો અને ખાણ", virdi, "રાજુ ભરવાડ", "ભરત ડાભી", "રોજ સવારે અને સાંજે"],
+    ["પાણી અને સફાઈ", virdi, "રાજુ ભરવાડ", "સંજય પરમાર", null],
+    ["દવાખાનું અને બીમાર પશુ", virdi, "ડૉ. હિતેશ ભટ્ટ", "ભરત ડાભી", null],
+    ["લાઈટ અને મોટર", virdi, "સંજય પરમાર", null, null],
+    ["દાન પહોંચ બુક", virdi, "કિશોર ગોહિલ", "ગીતા જાની", null],
+    ["ચારો અને પાણી", nandi, "લાલજી ભરવાડ", "વિપુલ ચૌહાણ", null],
+    ["દવા અને રસી", nandi, "ડૉ. હિતેશ ભટ્ટ", "લાલજી ભરવાડ", null],
+    ["વાડ અને દરવાજા", nandi, null, null, "ચોમાસા પહેલાં રીપેર કરવાનું છે"],
+    ["હિસાબ અને બેંક", null, "કિશોર ગોહિલ", "મહેશ પટેલ", null],
+    ["સરકારી સહાયના કાગળ", null, "ભરત ડાભી", "કિશોર ગોહિલ", "દર મહિને પશુની ગણતરી મોકલવી"],
+    ["મહેમાન અને કાર્યક્રમ", null, "ગીતા જાની", "રેખા સોલંકી", null],
+  ];
+  for (const [name, placeId, main, backup, note] of DUTIES) {
+    await api("POST", "/duties", { name, placeId, mainPersonId: who(main), backupPersonId: who(backup), note });
+    console.log(`  + ${name}`);
+  }
 }
 
 /** A few weeks of expenses by different people, some checked, one rejected. */

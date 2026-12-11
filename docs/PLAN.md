@@ -309,7 +309,7 @@ Conventions: every table has `id`, `created_at`, `created_by`, `updated_at`; mon
 
 ## 9. Build order
 
-> **Where we are (11 Dec 2026):** Phase 0, and from Phase 1 the cattle register and expenses, are built and run on a local computer with demo data. Pictures are in [SCREENS.md](SCREENS.md). Still open from Phase 0: putting it live on Cloudflare, and trying it with 2–3 volunteers. Still open from Phase 1: org chart and responsibilities. Left for later phases on purpose: each person's running balance with the Gavshala (comes with slip books in Phase 2, when cash donations are recorded), expenses tagged to an event (Phase 2), pictures on expense kinds, a photo on a cattle entry, and recording aid claims and money received (Phase 4).
+> **Where we are (11 Dec 2026):** Phase 0 and Phase 1 (members with org chart and responsibilities, cattle register, expenses) are built and run on a local computer with demo data. Pictures are in [SCREENS.md](SCREENS.md). Still open from Phase 0: putting it live on Cloudflare, and trying it with 2–3 volunteers. Left for later phases on purpose: each person's running balance with the Gavshala (comes with slip books in Phase 2, when cash donations are recorded), expenses tagged to an event (Phase 2), pictures on expense kinds, a photo on a cattle entry, and recording aid claims and money received (Phase 4).
 
 Each phase ends with something people can use. Order is by daily value and by the March slip-book deadline.
 

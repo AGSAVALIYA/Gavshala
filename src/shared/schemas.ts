@@ -102,6 +102,25 @@ export const roleSchema = z.object({
   permissions: z.array(z.string()),
 });
 
+// ---- Responsibilities: who looks after what
+
+const dutyFields = z.object({
+  name,
+  placeId: z.string().nullable(),
+  mainPersonId: z.string().nullable(),
+  backupPersonId: z.string().nullable(),
+  note: z.string().trim().max(200).nullable(),
+  isActive: z.boolean(),
+});
+export const dutySchema = dutyFields.extend({
+  placeId: z.string().nullable().default(null),
+  mainPersonId: z.string().nullable().default(null),
+  backupPersonId: z.string().nullable().default(null),
+  note: dutyFields.shape.note.default(null),
+  isActive: z.boolean().default(true),
+});
+export const dutyPatchSchema = dutyFields.partial();
+
 // ---- Lists that admins can extend (cattle types, reasons, and later more)
 
 export const LISTS = ["cattle_type", "cattle_in", "cattle_out", "expense_category"] as const;

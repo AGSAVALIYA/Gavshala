@@ -15,6 +15,7 @@ import {
   CattleReport,
 } from "./pages/Cattle";
 import { ChangePin } from "./pages/ChangePin";
+import { DutyForm, DutyList, OrgChart } from "./pages/Duties";
 import { ExpenseForm, ExpenseReport, ExpensesHome, ExpenseView } from "./pages/Expenses";
 import { Home } from "./pages/Home";
 import { Login } from "./pages/Login";
@@ -87,6 +88,10 @@ function App() {
       <Route path="/change-pin" element={<ChangePin />} />
       <Route path="/people" element={<PeopleList />} />
       <Route path="/people/new" element={<PersonForm />} />
+      <Route path="/people/chart" element={<OrgChart />} />
+      <Route path="/duties" element={<DutyList />} />
+      <Route path="/duties/new" element={<DutyForm />} />
+      <Route path="/duties/:id" element={<DutyForm />} />
       <Route path="/people/:id" element={<PersonView />} />
       <Route path="/people/:id/edit" element={<PersonForm />} />
       <Route path="/teams" element={<TeamList />} />

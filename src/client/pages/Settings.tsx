@@ -26,6 +26,7 @@ import {
   useCan,
   useErrorText,
   useLabel,
+  useDuties,
   useLists,
   usePeople,
   usePlaces,
@@ -482,6 +483,7 @@ export function HistoryList() {
   const places = usePlaces();
   const teams = useTeams();
   const roles = useRoles();
+  const duties = useDuties();
   const lists = useLists();
   const label = useLabel();
   const when = new Intl.DateTimeFormat(i18n.language === "en" ? "en-IN" : "gu-IN", {
@@ -504,7 +506,9 @@ export function HistoryList() {
       ? person(e.entityId)
       : e.entity === "user"
         ? person(e.aboutPersonId)
-        : named({ team: teams.data, place: places.data, role: roles.data, list_item: lists.data }[e.entity], e.entityId);
+        : e.entity === "duty"
+          ? (duties.data?.find((d) => d.id === e.entityId)?.name ?? null)
+          : named({ team: teams.data, place: places.data, role: roles.data, list_item: lists.data }[e.entity], e.entityId);
 
   /** A stored value, in words a person would use. */
   const show = (key: string, v: unknown): string => {
@@ -517,7 +521,7 @@ export function HistoryList() {
     if (key === "categoryId") return named(lists.data, v) ?? "?";
     if (key === "paidFrom") return t(`expenses.paid.${v}`);
     if (key === "status") return t(`expenses.status.${v}`);
-    if (key === "reportsTo" || key === "leadPersonId" || key === "personId") return person(v) ?? "?";
+    if (["reportsTo", "leadPersonId", "personId", "mainPersonId", "backupPersonId"].includes(key)) return person(v) ?? "?";
     if (key === "kind") return t(`kinds.${v}`);
     if (key === "honorific") return t(`honorific.${v}`);
     if (key === "phone") return formatPhone(String(v));

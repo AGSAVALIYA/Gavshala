@@ -121,6 +121,15 @@ const PIN = "246810";
   await go("/expenses/report");
   await shot("34-expense-report");
 
+  // Who looks after what, and the organisation chart
+  await go("/duties");
+  await shot("35-duties");
+  await go("/duties/new");
+  await page.locator("input").first().fill("ગોબર અને ખાતર");
+  await shot("36-duty-add");
+  await go("/people/chart");
+  await shot("37-org-chart");
+
   // The same home screen in English
   await page.evaluate(() => localStorage.setItem("gs_lang", "en"));
   await go("/");

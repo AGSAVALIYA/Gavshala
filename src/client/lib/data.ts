@@ -5,6 +5,7 @@ import { addDays, todayIST } from "../../shared/dates";
 import type {
   CattleEntry,
   CattleSummary,
+  Duty,
   Expense,
   Honorific,
   ListItem,
@@ -48,6 +49,9 @@ export const usePlaces = () =>
   useQuery({ queryKey: ["places"], queryFn: () => api.get<Place[]>("/places") });
 export const useRoles = () =>
   useQuery({ queryKey: ["roles"], queryFn: () => api.get<Role[]>("/roles") });
+
+export const useDuties = () =>
+  useQuery({ queryKey: ["duties"], queryFn: () => api.get<Duty[]>("/duties") });
 
 export const useLists = () =>
   useQuery({ queryKey: ["lists"], queryFn: () => api.get<ListItem[]>("/lists"), staleTime: 60_000 });
