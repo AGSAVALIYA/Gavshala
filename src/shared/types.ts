@@ -66,6 +66,9 @@ export interface Duty {
   placeId: string | null;
   mainPersonId: string | null;
   backupPersonId: string | null;
+  /** Set for a duty at a program or event. */
+  eventId: string | null;
+  helperIds: string[];
   note: string | null;
   isActive: boolean;
 }
@@ -150,6 +153,7 @@ export interface Expense {
   /** Where it belongs: a place, a mandal, or neither for the trust in general. */
   placeId: string | null;
   teamId: string | null;
+  eventId: string | null;
   paidFrom: PaidFrom;
   spentBy: string;
   vendor: string | null;
@@ -179,6 +183,7 @@ export interface SlipBook {
   /** Who has the book now, or had it last. */
   holderId: string | null;
   givenOn: string | null;
+  eventId: string | null;
   status: BookStatus;
   note: string | null;
   /** Slips with a donation, slips marked spoiled or cancelled, and the money on the filled ones. */
@@ -206,6 +211,7 @@ export interface Donation {
   mode: PayMode;
   reference: string | null;
   collectedBy: string;
+  eventId: string | null;
   note: string | null;
   status: "ok" | "cancelled";
   cancelReason: string | null;
@@ -239,6 +245,51 @@ export interface Handover {
   createdAt: number;
   attachmentIds: string[];
   canDecide: boolean;
+}
+
+/** A dhun program of one mandal (teamId set) or a big event of the whole Gavshala. */
+export interface GsEvent {
+  id: string;
+  name: string;
+  teamId: string | null;
+  fromDate: string;
+  toDate: string;
+  venue: string | null;
+  host: string | null;
+  leadPersonId: string | null;
+  note: string | null;
+  status: "open" | "closed";
+  /** Money in and out so far, in paise. */
+  inPaise: number;
+  outPaise: number;
+  canManage: boolean;
+}
+
+/** The event's account: money in and out added up, for everyone to see. */
+export interface EventAccount {
+  inByMode: [PayMode, number][];
+  /** Purpose id (or null when not written) and the amount. */
+  inByPurpose: [string | null, number][];
+  /** Expense kind id and the amount. */
+  outByCategory: [string, number][];
+  donationCount: number;
+  expenseCount: number;
+}
+
+export interface Pledge {
+  id: string;
+  eventId: string;
+  kind: "money" | "item";
+  donorName: string;
+  village: string | null;
+  phone: string | null;
+  item: string | null;
+  quantity: string | null;
+  amountPaise: number;
+  receivedPaise: number;
+  note: string | null;
+  status: "ok" | "cancelled";
+  cancelReason: string | null;
 }
 
 export interface ApiErrorBody {

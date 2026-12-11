@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Phone, Plus } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import type { Duty, Person } from "../../shared/types";
 import { Shell } from "../components/Shell";
 import {
@@ -23,7 +23,7 @@ import { fullName, useCan, useDuties, useErrorText, useLabel, usePeople, usePlac
 
 // ---- Who looks after what, place by place
 
-function Carer({ person, role }: { person: Person | undefined; role: string }) {
+export function Carer({ person, role }: { person: Person | undefined; role: string }) {
   const { t } = useTranslation();
   if (!person) return null;
   return (
@@ -57,7 +57,8 @@ export function DutyList() {
   const canManage = useCan("duties.manage");
   const find = (id: string | null) => people.data?.find((p) => p.id === id);
 
-  const live = (duties.data ?? []).filter((d) => d.isActive || canManage);
+  // Duties at a program or event are shown with that event, not here.
+  const live = (duties.data ?? []).filter((d) => !d.eventId && (d.isActive || canManage));
   // One group per place, then the ones that belong to the trust as a whole.
   const groups = [
     ...(places.data ?? []).map((p) => ({ title: label(p), items: live.filter((d) => d.placeId === p.id) })),
@@ -116,13 +117,14 @@ export function DutyForm() {
   const { id } = useParams();
   const { t } = useTranslation();
   const duties = useDuties();
+  const [params] = useSearchParams();
   const existing = id ? duties.data?.find((x) => x.id === id) : undefined;
   if (id && duties.isLoading) return <Shell title={t("duties.editTitle")} back="/duties"><Loading /></Shell>;
   if (id && !existing) return <Shell title={t("duties.editTitle")} back="/duties"><Empty>{t("errors.not_found")}</Empty></Shell>;
-  return <DutyFormInner key={id ?? "new"} existing={existing} />;
+  return <DutyFormInner key={id ?? "new"} existing={existing} eventId={existing ? existing.eventId : params.get("event")} />;
 }
 
-function DutyFormInner({ existing }: { existing?: Duty }) {
+function DutyFormInner({ existing, eventId }: { existing?: Duty; eventId: string | null }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -135,13 +137,17 @@ function DutyFormInner({ existing }: { existing?: Duty }) {
   const [placeId, setPlaceId] = useState<string | null>(existing?.placeId ?? null);
   const [mainPersonId, setMain] = useState<string | null>(existing?.mainPersonId ?? null);
   const [backupPersonId, setBackup] = useState<string | null>(existing?.backupPersonId ?? null);
+  const [helperIds, setHelperIds] = useState<string[]>(existing?.helperIds ?? []);
+  const [search, setSearch] = useState("");
+  // A duty at an event has helpers and no place; a permanent one is the other way round.
+  const back = eventId ? `/events/${eventId}` : "/duties";
   const [note, setNote] = useState(existing?.note ?? "");
   const [isActive, setIsActive] = useState(existing?.isActive ?? true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const candidates = (people.data ?? []).filter(
-    (p) => p.isActive || p.id === mainPersonId || p.id === backupPersonId,
+    (p) => p.isActive || p.id === mainPersonId || p.id === backupPersonId || helperIds.includes(p.id),
   );
   const personSelect = (value: string | null, onChange: (id: string | null) => void) => (
     <select className={inputClass} value={value ?? ""} onChange={(e) => onChange(e.target.value || null)}>
@@ -155,7 +161,10 @@ function DutyFormInner({ existing }: { existing?: Duty }) {
   );
 
   return (
-    <Shell title={existing ? t("duties.editTitle") : t("duties.add")} back="/duties">
+    <Shell
+      title={eventId ? t(existing ? "events.editDuty" : "events.addDuty") : existing ? t("duties.editTitle") : t("duties.add")}
+      back={back}
+    >
       <form
         className="space-y-5"
         onSubmit={async (e) => {
@@ -163,12 +172,20 @@ function DutyFormInner({ existing }: { existing?: Duty }) {
           setBusy(true);
           setError(null);
           try {
-            const data = { name, placeId, mainPersonId, backupPersonId, note: note.trim() || null, isActive };
+            const data = {
+              name,
+              placeId: eventId ? null : placeId,
+              mainPersonId,
+              backupPersonId,
+              helperIds: helperIds.filter((x) => x !== mainPersonId && x !== backupPersonId),
+              note: note.trim() || null,
+              isActive,
+            };
             if (existing) await api.patch(`/duties/${existing.id}`, data);
-            else await api.post("/duties", data);
+            else await api.post("/duties", { ...data, eventId });
             await qc.invalidateQueries({ queryKey: ["duties"] });
             toast(t("common.saved"));
-            navigate("/duties", { replace: true });
+            navigate(back, { replace: true });
           } catch (err) {
             setError(errorText(err));
           } finally {
@@ -176,10 +193,10 @@ function DutyFormInner({ existing }: { existing?: Duty }) {
           }
         }}
       >
-        <Field label={t("duties.name")} help={t("duties.nameHelp")}>
+        <Field label={t("duties.name")} help={t(eventId ? "events.dutyHelp" : "duties.nameHelp")}>
           <TextInput value={name} onChange={(e) => setName(e.target.value)} required maxLength={80} />
         </Field>
-        <div>
+        <div hidden={!!eventId}>
           <p className="mb-1.5 font-semibold">{t("people.place")}</p>
           <Choices
             value={placeId}
@@ -194,6 +211,35 @@ function DutyFormInner({ existing }: { existing?: Duty }) {
         <Field label={t("duties.backup")} help={t("duties.backupHelp")}>
           {personSelect(backupPersonId, setBackup)}
         </Field>
+        {eventId && (
+          <div>
+            <p className="mb-1.5 font-semibold">
+              {t("events.helpers")}
+              {helperIds.length > 0 && ` (${helperIds.length})`}
+            </p>
+            {candidates.length > 10 && (
+              <TextInput
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={t("people.search")}
+                className="mb-2"
+              />
+            )}
+            <div className="space-y-2">
+              {candidates
+                .filter((p) => p.id !== mainPersonId && p.id !== backupPersonId)
+                .filter((p) => helperIds.includes(p.id) || p.name.toLowerCase().includes(search.trim().toLowerCase()))
+                .map((p) => (
+                  <Check
+                    key={p.id}
+                    checked={helperIds.includes(p.id)}
+                    onChange={(on) => setHelperIds(on ? [...helperIds, p.id] : helperIds.filter((x) => x !== p.id))}
+                    label={fullName(p.name, p.honorific)}
+                  />
+                ))}
+            </div>
+          </div>
+        )}
         <Field label={t("cattle.note")}>
           <TextInput value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} />
         </Field>

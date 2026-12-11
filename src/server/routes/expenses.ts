@@ -11,6 +11,7 @@ import { attachments, expenses, masterItems, people, places, teams } from "../db
 import type { AppEnv, Auth, DB } from "../env";
 import { ApiError, notFound } from "../errors";
 import { body } from "../validate";
+import { assertOpenEvent } from "./events";
 import { readSettings } from "./lists";
 import { loadDonation, loadHandover } from "./slips";
 
@@ -51,6 +52,7 @@ async function toExpenses(db: DB, auth: Auth, rows: Row[], files: { id: string; 
       categoryId: r.categoryId,
       placeId: r.placeId,
       teamId: r.teamId,
+      eventId: r.eventId,
       paidFrom: r.paidFrom,
       spentBy: r.spentBy,
       vendor: r.vendor,
@@ -202,6 +204,7 @@ export const expenseRoutes = new Hono<AppEnv>()
     // Entering an expense in someone else's name is for those who see all expenses.
     const spender = spentBy && seesAll(auth) ? spentBy : auth.personId;
     await assertRefs(db, { ...input, spentBy: spender });
+    await assertOpenEvent(db, input.eventId);
 
     const id = crypto.randomUUID();
     const now = Date.now();
@@ -231,6 +234,8 @@ export const expenseRoutes = new Hono<AppEnv>()
       placeId: patch.placeId === undefined ? row.placeId : patch.placeId,
       teamId: patch.teamId === undefined ? row.teamId : patch.teamId,
     });
+
+    if (patch.eventId !== undefined && patch.eventId !== row.eventId) await assertOpenEvent(db, patch.eventId);
 
     const before = await db
       .select({ id: attachments.id })

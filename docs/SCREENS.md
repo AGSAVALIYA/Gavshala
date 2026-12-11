@@ -87,6 +87,16 @@ Both open from the two buttons at the top of the members list.
 |---|---|---|
 | <img src="screenshots/44-books.png" width="250" alt="All books of the year, with whom, and how full"> | <img src="screenshots/45-donations-month.png" width="250" alt="The month's donations added up"> | <img src="screenshots/46-cash-all.png" width="250" alt="Who holds how much cash, and cash to confirm"> |
 
+## Programs and big events
+
+| Programs and events, coming and finished | One event: money so far, who does what, what was announced | The event account, open to every member |
+|---|---|---|
+| <img src="screenshots/47-events.png" width="250" alt="Programs and events, coming and finished"> | <img src="screenshots/48-event.png" width="250" alt="One event: money so far, who does what, what was announced"> | <img src="screenshots/49-event-account.png" width="250" alt="The event account, open to every member"> |
+
+| Donations announced and things given | Giving out a duty with helpers | A volunteer's home screen shows their duty |
+|---|---|---|
+| <img src="screenshots/50-pledges.png" width="250" alt="Donations announced and things given"> | <img src="screenshots/51-event-duty-add.png" width="250" alt="Giving out a duty with helpers"> | <img src="screenshots/20-home-volunteer.png" width="250" alt="A volunteer's home screen shows their duty"> |
+
 ## Settings
 
 | Settings menu | Places | Roles and what each may do |

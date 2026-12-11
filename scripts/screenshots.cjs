@@ -138,6 +138,25 @@ const PIN = "246810";
   await go("/slips/cash");
   await shot("46-cash-all");
 
+  // Programs and events: the list, one big event, its account, and what was announced
+  await go("/events");
+  await shot("47-events");
+  await openRow("ગૌ ભક્તિ મહોત્સવ");
+  await shot("48-event");
+  await page.getByRole("link", { name: /પૂરો હિસાબ/ }).click();
+  await shot("49-event-account");
+  await page.goBack();
+  await page.waitForLoadState("networkidle");
+  await page.getByRole("link", { name: /જાહેર કરેલા/ }).click();
+  await shot("50-pledges");
+  await page.goBack();
+  await page.waitForLoadState("networkidle");
+  await page.getByRole("link", { name: /કામ ઉમેરો/ }).click();
+  await page.locator("input").first().fill("પ્રસાદ વહેંચણી");
+  await page.getByRole("checkbox").nth(1).check();
+  await page.getByRole("checkbox").nth(3).check();
+  await shot("51-event-duty-add");
+
   // The same home screen in English
   await page.evaluate(() => localStorage.setItem("gs_lang", "en"));
   await go("/");

@@ -109,6 +109,9 @@ const dutyFields = z.object({
   placeId: z.string().nullable(),
   mainPersonId: z.string().nullable(),
   backupPersonId: z.string().nullable(),
+  /** A duty at a program or event. Empty for the permanent responsibilities. */
+  eventId: z.string().nullable(),
+  helperIds: z.array(z.string()).max(60),
   note: z.string().trim().max(200).nullable(),
   isActive: z.boolean(),
 });
@@ -116,6 +119,8 @@ export const dutySchema = dutyFields.extend({
   placeId: z.string().nullable().default(null),
   mainPersonId: z.string().nullable().default(null),
   backupPersonId: z.string().nullable().default(null),
+  eventId: z.string().nullable().default(null),
+  helperIds: dutyFields.shape.helperIds.default([]),
   note: dutyFields.shape.note.default(null),
   isActive: z.boolean().default(true),
 });
@@ -191,6 +196,7 @@ const expenseFields = z.object({
   categoryId: z.string().min(1, "category_required"),
   placeId: z.string().nullable(),
   teamId: z.string().nullable(),
+  eventId: z.string().nullable(),
   paidFrom: z.enum(PAID_FROM),
   /** The person who spent the money, when it is entered on their behalf. */
   spentBy: z.string().min(1),
@@ -201,6 +207,7 @@ const expenseFields = z.object({
 export const expenseSchema = expenseFields.extend({
   placeId: z.string().nullable().default(null),
   teamId: z.string().nullable().default(null),
+  eventId: z.string().nullable().default(null),
   spentBy: z.string().min(1).optional(),
   vendor: expenseFields.shape.vendor.default(null),
   note: expenseFields.shape.note.default(null),
@@ -220,12 +227,13 @@ const bookFields = z.object({
   toNo: slipNo,
   /** The book year, like "2026-27". */
   cycle: z.string().regex(/^\d{4}-\d{2}$/),
+  eventId: z.string().nullable(),
   note: short(200),
 });
 const validRange = (v: { fromNo?: number; toNo?: number }) =>
   v.fromNo === undefined || v.toNo === undefined || (v.toNo >= v.fromNo && v.toNo - v.fromNo < 500);
 export const bookSchema = bookFields
-  .extend({ note: bookFields.shape.note.default(null) })
+  .extend({ note: bookFields.shape.note.default(null), eventId: z.string().nullable().default(null) })
   .refine(validRange, "bad_slip_range");
 export const bookPatchSchema = bookFields.partial().refine(validRange, "bad_slip_range");
 export const bookGiveSchema = z.object({ personId: z.string().min(1, "person_required"), date: day });
@@ -249,6 +257,7 @@ const donationFields = z.object({
   mode: z.enum(PAY_MODES),
   /** UPI, cheque or bank reference number. */
   reference: short(60),
+  eventId: z.string().nullable(),
   note: short(300),
   attachmentIds: z.array(z.string()).max(6),
 });
@@ -261,6 +270,7 @@ export const donationSchema = donationFields.extend({
   pan: pan.default(null),
   purposeId: z.string().nullable().default(null),
   reference: donationFields.shape.reference.default(null),
+  eventId: z.string().nullable().default(null),
   note: donationFields.shape.note.default(null),
   attachmentIds: donationFields.shape.attachmentIds.default([]),
 });
@@ -281,6 +291,53 @@ export const handoverSchema = z.object({
   note: short(200).default(null),
   attachmentIds: z.array(z.string()).max(6).default([]),
 });
+
+// ---- Programs and big events
+
+const eventFields = z.object({
+  name,
+  /** The mandal whose program it is; empty for an event of the whole Gavshala. */
+  teamId: z.string().nullable(),
+  fromDate: day,
+  toDate: day,
+  venue: short(80),
+  host: short(80),
+  leadPersonId: z.string().nullable(),
+  note: short(300),
+});
+const validDates = (v: { fromDate?: string; toDate?: string }) => !v.fromDate || !v.toDate || v.toDate >= v.fromDate;
+export const eventSchema = eventFields
+  .extend({
+    teamId: z.string().nullable().default(null),
+    venue: eventFields.shape.venue.default(null),
+    host: eventFields.shape.host.default(null),
+    leadPersonId: z.string().nullable().default(null),
+    note: eventFields.shape.note.default(null),
+  })
+  .refine(validDates, "bad_dates");
+export const eventPatchSchema = eventFields.partial().refine(validDates, "bad_dates");
+
+const pledgeAmount = z.number().int().min(0).max(100_00_00_000, "amount_too_big");
+const pledgeFields = z.object({
+  kind: z.enum(["money", "item"]),
+  donorName: z.string().trim().min(1, "name_required").max(80),
+  village: short(60),
+  phone: optionalPhone,
+  item: short(80),
+  quantity: short(40),
+  amountPaise: pledgeAmount,
+  receivedPaise: pledgeAmount,
+  note: short(200),
+});
+export const pledgeSchema = pledgeFields.extend({
+  village: pledgeFields.shape.village.default(null),
+  item: pledgeFields.shape.item.default(null),
+  quantity: pledgeFields.shape.quantity.default(null),
+  amountPaise: pledgeAmount.default(0),
+  receivedPaise: pledgeAmount.default(0),
+  note: pledgeFields.shape.note.default(null),
+});
+export const pledgePatchSchema = pledgeFields.omit({ kind: true }).partial();
 
 export type PersonInput = z.input<typeof personSchema>;
 export type PlaceInput = z.input<typeof placeSchema>;

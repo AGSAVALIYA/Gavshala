@@ -16,6 +16,7 @@ import {
 } from "./pages/Cattle";
 import { ChangePin } from "./pages/ChangePin";
 import { DutyForm, DutyList, OrgChart } from "./pages/Duties";
+import { EventAccountPage, EventForm, EventList, EventView, PledgeForm, PledgeList } from "./pages/Events";
 import {
   BookForm,
   BookList,
@@ -111,6 +112,14 @@ function App() {
       <Route path="/slips/books/:id/edit" element={<BookForm />} />
       <Route path="/slips/cash" element={<CashPage />} />
       <Route path="/slips/cash/give" element={<HandoverForm />} />
+      <Route path="/events" element={<EventList />} />
+      <Route path="/events/new" element={<EventForm />} />
+      <Route path="/events/:id" element={<EventView />} />
+      <Route path="/events/:id/edit" element={<EventForm />} />
+      <Route path="/events/:id/account" element={<EventAccountPage />} />
+      <Route path="/events/:id/pledges" element={<PledgeList />} />
+      <Route path="/events/:id/pledges/new" element={<PledgeForm />} />
+      <Route path="/events/:id/pledges/:pledgeId" element={<PledgeForm />} />
       <Route path="/duties" element={<DutyList />} />
       <Route path="/duties/new" element={<DutyForm />} />
       <Route path="/duties/:id" element={<DutyForm />} />

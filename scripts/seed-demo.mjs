@@ -86,7 +86,13 @@ if ((await api("GET", "/slips/books")).length) {
   await seedSlips();
 }
 
-if ((await api("GET", "/duties")).length) {
+if ((await api("GET", "/events")).length) {
+  console.log("Programs and events are already here.");
+} else {
+  await seedEvents();
+}
+
+if ((await api("GET", "/duties")).some((d) => !d.eventId)) {
   console.log("Responsibilities are already here.");
 } else {
   await seedDuties();
@@ -278,6 +284,168 @@ async function seedSlips() {
   await give(vipul, 1, 2500, "bank", "બેંક ઓફ બરોડા, ગારિયાધાર");
   await trustee("POST", "/auth/logout");
   console.log("  + receipt books: 6 books, direct donations, cash handed over");
+}
+
+/** A big event with its duties, money and announcements, and a few dhun programs. */
+async function seedEvents() {
+  const day = (ago) => new Date(Date.now() + 5.5 * 3600_000 - ago * 86400_000).toISOString().slice(0, 10);
+  const login = async (phone) => {
+    const as = client();
+    await as("POST", "/auth/login", { phone, pin: DEMO_PIN });
+    return as;
+  };
+  const [people, teams] = await Promise.all([api("GET", "/people"), api("GET", "/teams")]);
+  const who = (name) => people.find((p) => p.name === name)?.id ?? null;
+  const [trustee, treasurer, manager, jayesh, rekha] = await Promise.all(
+    ["02", "03", "04", "06", "07"].map((tail) => login(`90000000${tail}`)),
+  );
+  const duty = (as, eventId, name, main, backup, helpers, note = null) =>
+    as("POST", "/duties", {
+      eventId,
+      name,
+      mainPersonId: who(main),
+      backupPersonId: who(backup),
+      helperIds: helpers.map(who).filter(Boolean),
+      note,
+    });
+  const expense = (as, eventId, ago, rupees, category, paidFrom, vendor, note = null) =>
+    as("POST", "/expenses", {
+      eventId,
+      date: day(ago),
+      amountPaise: rupees * 100,
+      categoryId: `expense_category:${category}`,
+      placeId: virdi,
+      paidFrom,
+      vendor,
+      note,
+    });
+
+  // 1. The big event, three weeks ago. Its account is still open.
+  const { id: fest } = await manager("POST", "/events", {
+    name: "ગૌ ભક્તિ મહોત્સવ",
+    fromDate: day(24),
+    toDate: day(22),
+    venue: "વીરડી ગૌશાળા",
+    leadPersonId: who("ભરત ડાભી"),
+    note: "ડેમો કાર્યક્રમ: કથા, ગૌ પૂજન અને મહાપ્રસાદ",
+  });
+  for (const [name, main, backup, helpers, note] of [
+    ["રસોડું અને મહાપ્રસાદ", "રેખા સોલંકી", "મનીષા કાકડિયા", ["કાજલ મકવાણા", "નયના ત્રિવેદી"], "ત્રણેય દિવસ બપોરે"],
+    ["મંડપ અને બેઠક", "જયેશ વાઘેલા", "દિનેશ રાઠોડ", ["સંજય પરમાર"], null],
+    ["સ્ટેજ, સાઉન્ડ અને લાઈટ", "વિપુલ ચૌહાણ", "સંજય પરમાર", [], null],
+    ["દાન કાઉન્ટર", "ગીતા જાની", "કિશોર ગોહિલ", [], "પાવતી બુક 6"],
+    ["પાર્કિંગ", "દિનેશ રાઠોડ", null, ["રાજુ ભરવાડ"], null],
+    ["પાણી અને સફાઈ", "રાજુ ભરવાડ", "લાલજી ભરવાડ", [], null],
+    ["મહેમાનોનું સ્વાગત", "મહેશ પટેલ", "ગીતા જાની", ["નયના ત્રિવેદી"], null],
+    ["ગૌ પૂજન અને પશુની સંભાળ", "ડૉ. હિતેશ ભટ્ટ", "ભરત ડાભી", [], null],
+  ]) {
+    await duty(manager, fest, name, main, backup, helpers, note);
+  }
+  for (const [as, ago, rupees, category, paidFrom, vendor, note] of [
+    [manager, 27, 45000, "other", "bank", "શક્તિ મંડપ સર્વિસ", "મંડપ, ખુરશી, ગાદલા"],
+    [manager, 25, 38500, "food", "cash", "જલારામ કિરાણા", "અનાજ, તેલ, મસાલા"],
+    [rekha, 24, 6200, "food", "own", null, "શાકભાજી અને દૂધ"],
+    [jayesh, 24, 15000, "sound", "upi", "ઓમ સાઉન્ડ", "ત્રણ દિવસ"],
+    [manager, 23, 9000, "wages", "cash", null, "રસોઈયા અને સફાઈ"],
+    [jayesh, 23, 3400, "travel", "own", null, "કથાકારની ગાડી"],
+    [manager, 22, 4800, "other", "cash", null, "ફૂલ, હાર અને પૂજાપો"],
+  ]) {
+    await expense(as, fest, ago, rupees, category, paidFrom, vendor, note);
+  }
+
+  // Money in: a receipt book kept at the donation counter, and two donations straight to the bank.
+  const today = day(0);
+  const year = Number(today.slice(0, 4)) - (Number(today.slice(5, 7)) < 4 ? 1 : 0);
+  const cycle = `${year}-${String((year + 1) % 100).padStart(2, "0")}`;
+  const { id: book } = await treasurer("POST", "/slips/books", { bookNo: "6", fromNo: 501, toNo: 600, cycle, eventId: fest });
+  await treasurer("POST", `/slips/books/${book}/give`, { personId: who("ગીતા જાની"), date: day(25) });
+  const COUNTER = [
+    [1100, "cash", "રમણીકભાઈ પટેલ", "પરવડી"], [501, "cash", "કાંતાબેન શાહ", "ગારિયાધાર"], [2100, "upi", "ધીરુભાઈ વઘાસિયા", "સુરત"],
+    [251, "cash", null, "વીરડી"], [5001, "cash", "નટુભાઈ કાકડિયા", "રૂપાવટી"], [1001, "cash", "હંસાબેન ડાભી", "વીરડી"],
+    [11000, "cheque", "વલ્લભભાઈ સાવલિયા", "સુરત"], [501, "cash", "ભાવનાબેન જોશી", "ભાવનગર"], [151, "cash", null, null],
+    [2501, "upi", "અરવિંદભાઈ લાઠિયા", "લુવારા"], [1100, "cash", "જશુબેન પરમાર", "વીરડી"], [5100, "cash", "ગોરધનભાઈ ધામેલિયા", "મોટા ચારોડિયા"],
+    [501, "cash", "પુષ્પાબેન રાઠોડ", "સુરનગર"], [21000, "upi", "મનસુખભાઈ ગજેરા", "સુરત"], [1001, "cash", "શારદાબેન ભટ્ટ", "ગારિયાધાર"],
+    [251, "cash", null, "નાની વાવડી"], [3100, "cash", "કિરીટભાઈ માંગુકિયા", "અમદાવાદ"], [751, "cash", "દક્ષાબેન વેકરિયા", "ભાવનગર"],
+  ];
+  for (const [i, [rupees, mode, donorName, village]] of COUNTER.entries()) {
+    await trustee("POST", "/donations", {
+      bookId: book,
+      slipNo: 501 + i,
+      date: day(24 - Math.floor((i * 3) / COUNTER.length)),
+      amountPaise: rupees * 100,
+      mode,
+      reference: mode === "upi" ? `UPI${710000 + i * 37}` : mode === "cheque" ? "004512" : null,
+      donorName,
+      village,
+      purposeId: "donation_purpose:general",
+    });
+  }
+  for (const [ago, rupees, donorName, village, reference] of [
+    [23, 51000, "શ્રી હરિ ટ્રેડર્સ", "સુરત", "NEFT N3399120045"],
+    [20, 25000, "જયંતીભાઈ નાકરાણી", "મુંબઈ", "IMPS 631877002"],
+  ]) {
+    await treasurer("POST", "/donations", {
+      eventId: fest,
+      date: day(ago),
+      amountPaise: rupees * 100,
+      mode: "bank",
+      reference,
+      donorName,
+      village,
+      purposeId: "donation_purpose:general",
+    });
+  }
+  const { id: counterCash } = await trustee("POST", "/cash/handovers", { date: day(21), amountPaise: 20000_00, to: "bank", note: "મહોત્સવની રોકડ" });
+  await treasurer("POST", `/cash/handovers/${counterCash}/confirm`);
+
+  // Announced on stage, and things given instead of money.
+  for (const pledge of [
+    { kind: "money", donorName: "વલ્લભભાઈ સાવલિયા", village: "સુરત", amountPaise: 51000_00, receivedPaise: 51000_00, note: "શેડ માટે" },
+    { kind: "money", donorName: "મનસુખભાઈ ગજેરા", village: "સુરત", amountPaise: 25000_00, receivedPaise: 21000_00 },
+    { kind: "money", donorName: "જયંતીભાઈ નાકરાણી", village: "મુંબઈ", amountPaise: 100000_00, receivedPaise: 25000_00, note: "બાકીના માર્ચ સુધીમાં" },
+    { kind: "money", donorName: "પરેશભાઈ ઈટાલિયા", village: "અમદાવાદ", amountPaise: 11000_00 },
+    { kind: "item", donorName: "ગોરધનભાઈ ધામેલિયા", village: "મોટા ચારોડિયા", item: "ઘઉં", quantity: "20 મણ", amountPaise: 9000_00 },
+    { kind: "item", donorName: "નટુભાઈ કાકડિયા", village: "રૂપાવટી", item: "લીલો ઘાસચારો", quantity: "2 ટ્રેક્ટર", amountPaise: 14000_00 },
+    { kind: "item", donorName: "હંસાબેન ડાભી", village: "વીરડી", item: "તેલના ડબ્બા", quantity: "5" },
+  ]) {
+    await manager("POST", `/events/${fest}/pledges`, pledge);
+  }
+
+  // 2. A dhun program that is over: a little money in, a little out.
+  const { id: dhun } = await jayesh("POST", "/events", {
+    name: "પરવડીમાં ધૂન",
+    teamId: teams[0]?.id ?? null,
+    fromDate: day(12),
+    toDate: day(12),
+    venue: "પરવડી",
+    host: "ધીરુભાઈ વઘાસિયા",
+    leadPersonId: who("જયેશ વાઘેલા"),
+  });
+  await jayesh("POST", "/donations", { eventId: dhun, date: day(12), amountPaise: 5100_00, mode: "cash", donorName: "ધીરુભાઈ વઘાસિયા", village: "પરવડી", purposeId: "donation_purpose:dhun" });
+  await jayesh("POST", "/expenses", { eventId: dhun, date: day(12), amountPaise: 900_00, categoryId: "expense_category:travel", teamId: teams[0]?.id ?? null, paidFrom: "own", note: "ગાડી ભાડું" });
+  await treasurer("POST", `/events/${dhun}/close`);
+
+  // 3. Coming up: a dhun next week and a festival next month, with work already given out.
+  await rekha("POST", "/events", {
+    name: "રૂપાવટીમાં ધૂન",
+    teamId: teams[1]?.id ?? null,
+    fromDate: day(-8),
+    toDate: day(-8),
+    venue: "રૂપાવટી",
+    host: "કાંતાબેન શાહ",
+    leadPersonId: who("રેખા સોલંકી"),
+  });
+  const { id: pujan } = await manager("POST", "/events", {
+    name: "મકરસંક્રાંતિ ગૌ પૂજન",
+    fromDate: day(-34),
+    toDate: day(-34),
+    venue: "વીરડી ગૌશાળા",
+    leadPersonId: who("ભરત ડાભી"),
+  });
+  await duty(manager, pujan, "ઘાસચારો અને લાડુ વહેંચણી", "સંજય પરમાર", "રાજુ ભરવાડ", ["દિનેશ રાઠોડ"]);
+  await duty(manager, pujan, "દાન કાઉન્ટર", "કિશોર ગોહિલ", null, ["કાજલ મકવાણા"]);
+  await duty(manager, pujan, "પાર્કિંગ", null, null, []);
+  console.log("  + events: a big event with duties, money and announcements, and three more programs");
 }
 
 /** Who looks after what at each place, with someone to ask when they are away. */

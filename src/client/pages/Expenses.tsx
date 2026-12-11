@@ -29,6 +29,7 @@ import {
   useCan,
   useDayText,
   useErrorText,
+  useEvents,
   useExpenses,
   useItems,
   useLabel,
@@ -40,6 +41,7 @@ import {
   useTeams,
 } from "../lib/data";
 import { uploadFile } from "../lib/image";
+import { EventChoice } from "./Events";
 
 const BACK = "/expenses";
 const plainLink =
@@ -232,6 +234,8 @@ function ExpenseFormInner({ existing }: { existing?: Expense }) {
   const [where, setWhere] = useState<string | null>(
     existing ? (existing.placeId ? `place:${existing.placeId}` : existing.teamId ? `team:${existing.teamId}` : "general") : null,
   );
+  const [query] = useSearchParams();
+  const [eventId, setEventId] = useState<string | null>(existing ? existing.eventId : query.get("event"));
   const [paidFrom, setPaidFrom] = useState<PaidFrom | null>(existing?.paidFrom ?? null);
   const [date, setDate] = useState(existing?.date ?? todayIST());
   const [spentBy, setSpentBy] = useState<string | null>(existing?.spentBy ?? null);
@@ -280,6 +284,7 @@ function ExpenseFormInner({ existing }: { existing?: Expense }) {
       categoryId: category,
       placeId: kind === "place" ? whereId : null,
       teamId: kind === "team" ? whereId : null,
+      eventId,
       paidFrom,
       ...(seesAll && spender ? { spentBy: spender } : {}),
       vendor: vendor.trim() || null,
@@ -292,7 +297,8 @@ function ExpenseFormInner({ existing }: { existing?: Expense }) {
         : (await api.post<{ id: string }>("/expenses", data)).id;
       await qc.invalidateQueries({ queryKey: ["expenses"] });
       toast(t("common.saved"));
-      navigate(existing ? `/expenses/${expenseId}` : BACK, { replace: true });
+      await qc.invalidateQueries({ queryKey: ["events"] });
+      navigate(existing ? `/expenses/${expenseId}` : query.get("event") ? `/events/${query.get("event")}` : BACK, { replace: true });
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -331,6 +337,7 @@ function ExpenseFormInner({ existing }: { existing?: Expense }) {
           <p className="mb-1.5 font-semibold">{t("expenses.where")}</p>
           <Choices value={place} onChange={setWhere} options={whereOptions} />
         </div>
+        <EventChoice value={eventId} onChange={setEventId} />
         <div>
           <p className="mb-1.5 font-semibold">{t("expenses.paidFrom")}</p>
           <Choices<PaidFrom | null>
@@ -445,6 +452,7 @@ export function ExpenseView() {
   const errorText = useErrorText();
   const names = useNames();
   const dayText = useDayText();
+  const events = useEvents();
   const settings = useSettings();
   const canSeeHistory = useCan("audit.view");
   const checksSmall = useCan("expenses.check");
@@ -466,6 +474,9 @@ export function ExpenseView() {
   });
   const facts: [string, string][] = [
     [t("expenses.where"), names.where(e)],
+    ...(e.eventId
+      ? ([[t("history.fields.eventId"), events.data?.find((x) => x.id === e.eventId)?.name ?? "—"]] as [string, string][])
+      : []),
     [t("expenses.date"), dayText(e.date, true)],
     [t("expenses.paidFrom"), e.paidFrom === "own" ? t("expenses.paidOwnOther") : t(`expenses.paid.${e.paidFrom}`)],
     [t("expenses.spentBy"), names.person(e.spentBy)],

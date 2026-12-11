@@ -162,7 +162,7 @@ export function PersonView() {
   const boss = people.data?.find((x) => x.id === person.reportsTo);
   const myTeams = (teams.data ?? []).filter((x) => person.teamIds.includes(x.id));
   const myDuties = (duties.data ?? []).filter(
-    (d) => d.isActive && (d.mainPersonId === person.id || d.backupPersonId === person.id),
+    (d) => d.isActive && !d.eventId && (d.mainPersonId === person.id || d.backupPersonId === person.id),
   );
 
   return (

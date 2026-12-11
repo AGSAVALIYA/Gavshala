@@ -23,6 +23,7 @@ export const PERMISSIONS = [
   "slips.manage",
   "slips.view_all",
   "cash.confirm",
+  "events.manage",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -58,6 +59,7 @@ export const DEFAULT_ROLES: readonly DefaultRole[] = [
       "slips.fill",
       "slips.view_all",
       "cash.confirm",
+      "events.manage",
     ],
   },
   {
@@ -74,6 +76,7 @@ export const DEFAULT_ROLES: readonly DefaultRole[] = [
       "slips.manage",
       "slips.view_all",
       "cash.confirm",
+      "events.manage",
     ],
   },
   {
@@ -93,15 +96,16 @@ export const DEFAULT_ROLES: readonly DefaultRole[] = [
       "slips.fill",
       "slips.manage",
       "slips.view_all",
+      "events.manage",
     ],
   },
   { key: "doctor", nameGu: "ડૉક્ટર", nameEn: "Doctor", permissions: ["cattle.record", "expenses.add"] },
-  { key: "team_lead", nameGu: "મંડળ આગેવાન", nameEn: "Team lead", permissions: ["expenses.add", "slips.fill"] },
+  { key: "team_lead", nameGu: "મંડળ આગેવાન", nameEn: "Team lead", permissions: ["expenses.add", "slips.fill", "events.manage"] },
   {
     key: "event_lead",
     nameGu: "કાર્યક્રમ આગેવાન",
     nameEn: "Event lead",
-    permissions: ["expenses.add", "slips.fill"],
+    permissions: ["expenses.add", "slips.fill", "events.manage"],
   },
   { key: "volunteer", nameGu: "સ્વયંસેવક", nameEn: "Volunteer", permissions: ["expenses.add", "slips.fill"] },
 ];

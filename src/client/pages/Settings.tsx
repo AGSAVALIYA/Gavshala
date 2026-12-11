@@ -26,7 +26,9 @@ import {
   useCan,
   useErrorText,
   useLabel,
+  useDayText,
   useDuties,
+  useEvents,
   useLists,
   usePeople,
   usePlaces,
@@ -484,6 +486,8 @@ export function HistoryList() {
   const teams = useTeams();
   const roles = useRoles();
   const duties = useDuties();
+  const events = useEvents();
+  const dayText = useDayText();
   const lists = useLists();
   const label = useLabel();
   const when = new Intl.DateTimeFormat(i18n.language === "en" ? "en-IN" : "gu-IN", {
@@ -508,6 +512,8 @@ export function HistoryList() {
         ? person(e.aboutPersonId)
         : e.entity === "duty"
           ? (duties.data?.find((d) => d.id === e.entityId)?.name ?? null)
+          : e.entity === "event"
+            ? (events.data?.find((x) => x.id === e.entityId)?.name ?? null)
           : named({ team: teams.data, place: places.data, role: roles.data, list_item: lists.data }[e.entity], e.entityId);
 
   /** A stored value, in words a person would use. */
@@ -525,10 +531,13 @@ export function HistoryList() {
     if (key === "mode") return t(`slips.modes.${v}`);
     if (key === "to") return t(`slips.to.${v}`);
     if (["reportsTo", "leadPersonId", "personId", "mainPersonId", "backupPersonId", "collectedBy"].includes(key)) return person(v) ?? "?";
-    if (key === "kind") return t(`kinds.${v}`);
+    if (key === "kind") return t([`kinds.${v}`, `events.pledgeKind.${v}`]);
+    if (key === "eventId") return events.data?.find((x) => x.id === v)?.name ?? "?";
+    if (key === "fromDate" || key === "toDate" || key === "date") return dayText(String(v), true);
     if (key === "honorific") return t(`honorific.${v}`);
     if (key === "phone") return formatPhone(String(v));
     if (Array.isArray(v)) {
+      if (key === "helperIds") return v.map((id) => person(id) ?? "?").join(", ") || "—";
       if (key === "memberIds") return t("people.count", { count: v.length });
       if (key === "roleIds") return v.map((id) => named(roles.data, id) ?? "?").join(", ") || "—";
       if (key === "permissions") {

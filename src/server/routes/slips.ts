@@ -20,6 +20,7 @@ import { attachments, cashHandovers, donations, masterItems, people, slipBooks }
 import type { AppEnv, Auth, DB } from "../env";
 import { ApiError, forbidden, notFound } from "../errors";
 import { body } from "../validate";
+import { assertOpenEvent } from "./events";
 
 type BookRow = typeof slipBooks.$inferSelect;
 type DonationRow = typeof donations.$inferSelect;
@@ -62,6 +63,7 @@ async function toBooks(db: DB, auth: Auth, rows: BookRow[]): Promise<SlipBook[]>
     cycle: b.cycle,
     holderId: b.holderId,
     givenOn: b.givenOn,
+    eventId: b.eventId,
     status: b.status,
     note: b.note,
     filled: of(b.id, "ok")?.n ?? 0,
@@ -102,6 +104,7 @@ async function toDonations(db: DB, auth: Auth, rows: DonationRow[], where: SQL |
     mode: r.mode,
     reference: r.reference,
     collectedBy: r.collectedBy,
+    eventId: r.eventId,
     note: r.note,
     status: r.status,
     cancelReason: r.cancelReason,
@@ -212,6 +215,7 @@ export const slipRoutes = new Hono<AppEnv>()
       .from(slipBooks)
       .where(and(eq(slipBooks.cycle, input.cycle), eq(slipBooks.bookNo, input.bookNo)));
     if (same) throw new ApiError(400, "book_exists");
+    await assertOpenEvent(db, input.eventId);
     const id = crypto.randomUUID();
     const now = Date.now();
     await db.batch([
@@ -243,10 +247,14 @@ export const slipRoutes = new Hono<AppEnv>()
       .where(and(eq(slipBooks.cycle, cycle), eq(slipBooks.bookNo, bookNo), ne(slipBooks.id, row.id)));
     if (same) throw new ApiError(400, "book_exists");
 
+    const retagged = patch.eventId !== undefined && patch.eventId !== row.eventId;
+    if (retagged) await assertOpenEvent(db, patch.eventId);
     const diff = changed(row, patch);
     if (diff) {
       await db.batch([
         db.update(slipBooks).set({ ...patch, updatedAt: Date.now() }).where(eq(slipBooks.id, row.id)),
+        // The slips of a counter book follow the book to its event.
+        ...(retagged ? [db.update(donations).set({ eventId: patch.eventId }).where(eq(donations.bookId, row.id))] : []),
         audit(c, { action: "update", entity: "slip_book", entityId: row.id, ...diff }),
       ]);
     }
@@ -336,6 +344,7 @@ export const slipRoutes = new Hono<AppEnv>()
     const { attachmentIds, ...input } = c.req.valid("json");
     if (input.date > todayIST()) throw new ApiError(400, "date_in_future");
     await assertPurpose(db, input.purposeId);
+    await assertOpenEvent(db, input.eventId);
 
     // The cash from a slip is with whoever holds the book, even when a manager types it in.
     let collectedBy = auth.personId;
@@ -343,6 +352,8 @@ export const slipRoutes = new Hono<AppEnv>()
       const book = await loadBook(db, auth, input.bookId);
       await assertFreeSlip(db, auth, book, input.slipNo);
       collectedBy = book.holderId ?? auth.personId;
+      // A slip from an event's counter book counts in that event's account.
+      input.eventId ??= book.eventId;
     } else if (input.slipNo !== null) {
       throw new ApiError(400, "invalid_input");
     }
@@ -403,6 +414,7 @@ export const slipRoutes = new Hono<AppEnv>()
     const { attachmentIds, ...patch } = c.req.valid("json");
     if (patch.date && patch.date > todayIST()) throw new ApiError(400, "date_in_future");
     await assertPurpose(db, patch.purposeId);
+    if (patch.eventId !== undefined && patch.eventId !== row.eventId) await assertOpenEvent(db, patch.eventId);
 
     const before = await db
       .select({ id: attachments.id })

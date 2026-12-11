@@ -247,6 +247,8 @@ export const expenses = sqliteTable(
     categoryId: text("category_id").notNull().references(() => masterItems.id),
     placeId: text("place_id").references(() => places.id),
     teamId: text("team_id").references(() => teams.id),
+    /** Set when the money was spent for a program or a big event. */
+    eventId: text("event_id").references(() => events.id),
     paidFrom: text("paid_from", { enum: ["cash", "own", "bank", "upi"] }).notNull(),
     spentBy: text("spent_by").notNull().references(() => people.id),
     vendor: text("vendor"),
@@ -279,6 +281,8 @@ export const slipBooks = sqliteTable(
     cycle: text("cycle").notNull(),
     holderId: text("holder_id").references(() => people.id),
     givenOn: text("given_on"),
+    /** A book kept at an event's donation counter; its slips count in that event's account. */
+    eventId: text("event_id").references(() => events.id),
     status: text("status", { enum: ["stock", "issued", "returned", "archived"] }).notNull().default("stock"),
     note: text("note"),
     ...stamps,
@@ -307,6 +311,7 @@ export const donations = sqliteTable(
     mode: text("mode", { enum: ["cash", "upi", "cheque", "bank", "card"] }).notNull(),
     reference: text("reference"),
     collectedBy: text("collected_by").notNull().references(() => people.id),
+    eventId: text("event_id").references(() => events.id),
     note: text("note"),
     status: text("status", { enum: ["ok", "cancelled"] }).notNull().default("ok"),
     cancelledAt: time("cancelled_at"),
@@ -355,9 +360,65 @@ export const duties = sqliteTable(
     placeId: text("place_id").references(() => places.id),
     mainPersonId: text("main_person_id").references(() => people.id),
     backupPersonId: text("backup_person_id").references(() => people.id),
+    /** Set for a duty at a program or event; empty for the permanent ones. */
+    eventId: text("event_id").references(() => events.id),
+    /** Other volunteers on this duty. */
+    helperIds: text("helper_ids", { mode: "json" }).$type<string[]>().notNull().default([]),
     note: text("note"),
     isActive: bool("is_active").notNull().default(true),
     ...stamps,
   },
   (t) => [index("duties_place_idx").on(t.placeId)],
+);
+
+/**
+ * A dated activity with its own account: a dhun program of one mandal
+ * (teamId set) or a big event of the whole Gavshala. Expenses, donations,
+ * receipt books and duties point at it.
+ */
+export const events = sqliteTable(
+  "events",
+  {
+    id: id(),
+    name: text("name").notNull(),
+    teamId: text("team_id").references(() => teams.id),
+    fromDate: text("from_date").notNull(),
+    toDate: text("to_date").notNull(),
+    venue: text("venue"),
+    host: text("host"),
+    leadPersonId: text("lead_person_id").references(() => people.id),
+    note: text("note"),
+    status: text("status", { enum: ["open", "closed"] }).notNull().default("open"),
+    closedAt: time("closed_at"),
+    closedBy: text("closed_by"),
+    ...stamps,
+  },
+  (t) => [index("events_from_idx").on(t.fromDate)],
+);
+
+/**
+ * A donation announced at an event (money promised, with how much has
+ * come so far) or things given instead of money (grain, oil, fodder).
+ * The money itself is recorded as a donation; this is the promise.
+ */
+export const pledges = sqliteTable(
+  "pledges",
+  {
+    id: id(),
+    eventId: text("event_id").notNull().references(() => events.id),
+    kind: text("kind", { enum: ["money", "item"] }).notNull(),
+    donorName: text("donor_name").notNull(),
+    village: text("village"),
+    phone: text("phone"),
+    item: text("item"),
+    quantity: text("quantity"),
+    /** Money promised, or the rough value of the things given. */
+    amountPaise: integer("amount_paise").notNull().default(0),
+    receivedPaise: integer("received_paise").notNull().default(0),
+    note: text("note"),
+    status: text("status", { enum: ["ok", "cancelled"] }).notNull().default("ok"),
+    cancelReason: text("cancel_reason"),
+    ...stamps,
+  },
+  (t) => [index("pledges_event_idx").on(t.eventId)],
 );

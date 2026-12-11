@@ -23,6 +23,7 @@ import { formatPhone } from "../../shared/phone";
 import { HANDOVER_TO, PAY_MODES } from "../../shared/schemas";
 import type { BookStatus, Donation, Handover, PayMode, SlipBook } from "../../shared/types";
 import { PhotoPicker, PhotoThumb } from "../components/Photos";
+import { EventChoice } from "./Events";
 import { Shell } from "../components/Shell";
 import {
   Button,
@@ -48,6 +49,7 @@ import {
   useDayText,
   useDonations,
   useErrorText,
+  useEvents,
   useItems,
   useLabel,
   useLists,
@@ -305,6 +307,7 @@ function BookFormInner({ existing, all }: { existing?: SlipBook; all: SlipBook[]
   const [fromNo, setFromNo] = useState(String(existing?.fromNo ?? guess.fromNo));
   const [toNo, setToNo] = useState(String(existing?.toNo ?? guess.toNo));
   const [note, setNote] = useState(existing?.note ?? "");
+  const [eventId, setEventId] = useState<string | null>(existing?.eventId ?? null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const nextCycle = cycleOf(`${Number(current.slice(0, 4)) + 1}-04-01`);
@@ -324,7 +327,7 @@ function BookFormInner({ existing, all }: { existing?: SlipBook; all: SlipBook[]
           if (!bookNo.trim()) return setError(t("errors.book_no_required"));
           setBusy(true);
           setError(null);
-          const data = { bookNo, fromNo: Number(fromNo), toNo: Number(toNo), cycle, note: note.trim() || null };
+          const data = { bookNo, fromNo: Number(fromNo), toNo: Number(toNo), cycle, eventId, note: note.trim() || null };
           try {
             const bookId = existing
               ? (await api.patch(`/slips/books/${existing.id}`, data), existing.id)
@@ -354,6 +357,7 @@ function BookFormInner({ existing, all }: { existing?: SlipBook; all: SlipBook[]
             <TextInput inputMode="numeric" value={toNo} onChange={digits(setToNo)} />
           </Field>
         </div>
+        <EventChoice value={eventId} onChange={setEventId} />
         <Field label={t("slips.note")}>
           <TextInput value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} />
         </Field>
@@ -643,6 +647,8 @@ function DonationFormInner({ existing, book, slipNo }: { existing?: Donation; bo
   const [date, setDate] = useState(existing?.date ?? todayIST());
   const [phone, setPhone] = useState(existing?.phone ?? "");
   const [pan, setPan] = useState(existing?.pan ?? "");
+  const [query] = useSearchParams();
+  const [eventId, setEventId] = useState<string | null>(existing ? existing.eventId : (book?.eventId ?? query.get("event")));
   const [note, setNote] = useState(existing?.note ?? "");
   const [photos, setPhotos] = useState<string[]>(existing?.attachmentIds ?? []);
   const [uploading, setUploading] = useState(false);
@@ -651,7 +657,13 @@ function DonationFormInner({ existing, book, slipNo }: { existing?: Donation; bo
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const back = existing ? `/slips/d/${existing.id}` : book ? `/slips/books/${book.id}` : BACK;
+  const back = existing
+    ? `/slips/d/${existing.id}`
+    : book
+      ? `/slips/books/${book.id}`
+      : query.get("event")
+        ? `/events/${query.get("event")}`
+        : BACK;
   const title = existing
     ? t("slips.editTitle")
     : book
@@ -660,6 +672,7 @@ function DonationFormInner({ existing, book, slipNo }: { existing?: Donation; bo
 
   const done = async (message: string, to: string) => {
     await qc.invalidateQueries({ queryKey: ["slips"] });
+    await qc.invalidateQueries({ queryKey: ["events"] });
     toast(message);
     navigate(to, { replace: true });
   };
@@ -679,6 +692,7 @@ function DonationFormInner({ existing, book, slipNo }: { existing?: Donation; bo
       donorName: donorName.trim() || null,
       village: village.trim() || null,
       purposeId,
+      eventId,
       phone: phone.trim() || null,
       pan: pan.trim() || null,
       note: note.trim() || null,
@@ -758,6 +772,7 @@ function DonationFormInner({ existing, book, slipNo }: { existing?: Donation; bo
                 options={purposes.map((p) => ({ value: p.id as string | null, label: label(p) }))}
               />
             </div>
+            {!book?.eventId && <EventChoice value={eventId} onChange={setEventId} />}
             <div>
               <p className="mb-1.5 font-semibold">{t("slips.date")}</p>
               <DayChoice value={date} onChange={setDate} />
@@ -832,6 +847,7 @@ export function DonationView() {
   const names = useNames();
   const dayText = useDayText();
   const books = useBooks();
+  const events = useEvents();
   const seesHistory = useCan("audit.view");
   const donation = useQuery({ queryKey: ["slips", "one", id], queryFn: () => api.get<Donation>(`/donations/${id}`) });
   const [asking, setAsking] = useState(false);
@@ -862,6 +878,7 @@ export function DonationView() {
           [t("slips.purpose"), names.purpose(d)],
         ] as [string, string][])
       : []),
+    ...maybe(t("history.fields.eventId"), events.data?.find((x) => x.id === d.eventId)?.name ?? null),
     ...maybe(t("slips.village"), d.village),
     ...maybe(t("history.fields.phone"), d.phone && formatPhone(d.phone)),
     ...maybe(t("history.fields.pan"), d.pan),

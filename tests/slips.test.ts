@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { cycleOf } from "../src/shared/dates";
-import { bookSchema, donationPatchSchema, donationSchema, handoverSchema } from "../src/shared/schemas";
+import {
+  bookSchema,
+  donationPatchSchema,
+  donationSchema,
+  eventSchema,
+  handoverSchema,
+  pledgePatchSchema,
+  pledgeSchema,
+} from "../src/shared/schemas";
 
 describe("book year", () => {
   it("runs from April to March", () => {
@@ -46,5 +54,22 @@ describe("cash handed over", () => {
     const h = { date: "2026-12-11", amountPaise: 1000_00 };
     expect(handoverSchema.safeParse({ ...h, to: "bank" }).success).toBe(true);
     expect(handoverSchema.safeParse({ ...h, to: "friend" }).success).toBe(false);
+  });
+});
+
+describe("programs and events", () => {
+  const event = { name: "પરવડીમાં ધૂન", fromDate: "2026-12-19", toDate: "2026-12-19" };
+  it("accepts a one-day program and fills in the optional parts", () => {
+    expect(eventSchema.parse(event)).toMatchObject({ teamId: null, venue: null, leadPersonId: null });
+  });
+  it("refuses an end before the start", () => {
+    expect(eventSchema.safeParse({ ...event, toDate: "2026-12-18" }).success).toBe(false);
+  });
+  it("a thing given needs no amount, an announcement can be partly received", () => {
+    expect(pledgeSchema.parse({ kind: "item", donorName: "હંસાબેન", item: "તેલ" })).toMatchObject({ amountPaise: 0, receivedPaise: 0 });
+    expect(pledgeSchema.parse({ kind: "money", donorName: "વલ્લભભાઈ", amountPaise: 51000_00, receivedPaise: 1000_00 }).receivedPaise).toBe(1000_00);
+  });
+  it("correcting an announcement changes only what was sent, and never its kind", () => {
+    expect(pledgePatchSchema.parse({ receivedPaise: 500_00, kind: "item" })).toEqual({ receivedPaise: 500_00 });
   });
 });

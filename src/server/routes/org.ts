@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, lt } from "drizzle-orm";
 import { Hono } from "hono";
-import { ALL, PERMISSIONS } from "../../shared/permissions";
+import { ALL, can, PERMISSIONS } from "../../shared/permissions";
 import {
   dutyPatchSchema,
   dutySchema,
@@ -26,9 +26,10 @@ import {
   teams,
   users,
 } from "../db/schema";
-import type { AppEnv, DB } from "../env";
-import { ApiError, notFound } from "../errors";
+import type { AppEnv, Auth, DB } from "../env";
+import { ApiError, forbidden, notFound } from "../errors";
 import { body } from "../validate";
+import { canManageEvent, loadEvent } from "./events";
 
 export const orgRoutes = new Hono<AppEnv>()
   // ---- Places
@@ -202,20 +203,23 @@ export const orgRoutes = new Hono<AppEnv>()
   // ---- Responsibilities
   .get("/duties", async (c) => {
     const rows = await c.get("db").select().from(duties).orderBy(asc(duties.createdAt));
-    const out: Duty[] = rows.map(({ id, name, placeId, mainPersonId, backupPersonId, note, isActive }) => ({
+    const out: Duty[] = rows.map(({ id, name, placeId, mainPersonId, backupPersonId, eventId, helperIds, note, isActive }) => ({
       id,
       name,
       placeId,
       mainPersonId,
       backupPersonId,
+      eventId,
+      helperIds,
       note,
       isActive,
     }));
     return c.json(out);
   })
-  .post("/duties", requirePermission("duties.manage"), body(dutySchema), async (c) => {
+  .post("/duties", body(dutySchema), async (c) => {
     const db = c.get("db");
     const input = c.req.valid("json");
+    await assertMayEditDuty(db, c.get("auth"), input.eventId);
     await checkDutyLinks(db, input);
     const id = crypto.randomUUID();
     const now = Date.now();
@@ -225,12 +229,14 @@ export const orgRoutes = new Hono<AppEnv>()
     ]);
     return c.json({ id }, 201);
   })
-  .patch("/duties/:id", requirePermission("duties.manage"), body(dutyPatchSchema), async (c) => {
+  .patch("/duties/:id", body(dutyPatchSchema), async (c) => {
     const db = c.get("db");
     const id = c.req.param("id");
-    const patch = c.req.valid("json");
+    // A duty stays with the event (or the place) it was made for.
+    const { eventId: _fixed, ...patch } = c.req.valid("json");
     const [row] = await db.select().from(duties).where(eq(duties.id, id));
     if (!row) throw notFound();
+    await assertMayEditDuty(db, c.get("auth"), row.eventId);
     await checkDutyLinks(db, patch);
     const diff = changed(row, patch);
     if (diff) {
@@ -290,15 +296,26 @@ function cleanRole(input: { nameGu: string; nameEn: string; permissions: string[
 /** A responsibility can only point at a place and members that exist. */
 async function checkDutyLinks(
   db: DB,
-  input: { placeId?: string | null; mainPersonId?: string | null; backupPersonId?: string | null },
+  input: { placeId?: string | null; mainPersonId?: string | null; backupPersonId?: string | null; helperIds?: string[] },
 ) {
   if (input.placeId) {
     const [place] = await db.select({ id: places.id }).from(places).where(eq(places.id, input.placeId));
     if (!place) throw notFound();
   }
-  for (const personId of [input.mainPersonId, input.backupPersonId]) {
-    if (!personId) continue;
-    const [person] = await db.select({ id: people.id }).from(people).where(eq(people.id, personId));
-    if (!person) throw notFound();
+  const wanted = [input.mainPersonId, input.backupPersonId, ...(input.helperIds ?? [])].filter(Boolean);
+  if (wanted.length) {
+    const known = new Set((await db.select({ id: people.id }).from(people)).map((p) => p.id));
+    if (wanted.some((id) => !known.has(id!))) throw notFound();
   }
+}
+
+/** Permanent responsibilities need the right; an event's duties go with managing that event. */
+async function assertMayEditDuty(db: DB, auth: Auth, eventId: string | null) {
+  if (!eventId) {
+    if (!can(auth.permissions, "duties.manage")) throw forbidden();
+    return;
+  }
+  const event = await loadEvent(db, eventId);
+  if (!canManageEvent(auth, event)) throw forbidden();
+  if (event.status === "closed") throw new ApiError(400, "event_closed");
 }

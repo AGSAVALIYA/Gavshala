@@ -32,6 +32,12 @@ built so that a volunteer who rarely uses apps can still use it.
 - Cash with each person: the app adds up the cash each volunteer collected. They record handing it to the
   treasurer or putting it in the bank; it counts once someone else confirms it. One screen shows who holds how much.
 - The month's donations added up by how they came, what for and who took them, with an Excel file.
+- Programs and events: a dhun program of one mandal or a big event of the whole Gavshala, each with its own
+  account. Work is given out duty by duty (main person, backup, helpers) and each volunteer sees
+  "your duty" on the home screen. Expenses, donations and a counter receipt book can be marked for the event.
+  Donations announced on stage are listed with how much has come and how much is pending; things given
+  (grain, oil, fodder) are listed too. The account sheet, money in, money out and what is left, is
+  open to every member and can be printed. Closing the event locks its account.
 - Books belong to a year (April to March). A book can be moved to another volunteer, taken back, and
   closed at the end of the year; a closed book can be read but not changed.
 - Lists (cattle types, reasons, kinds of expense), the aid rate and the expense limit can be changed by an
@@ -95,7 +101,7 @@ npm run db:reset:local
 | Command | What it does |
 |---|---|
 | `npm run dev` | Runs the app locally with a local database |
-| `npm run seed` | Adds demo members, logins, mandals, six weeks of cattle entries, 15 expenses, 11 responsibilities, and six receipt books with about 140 slips to the local app |
+| `npm run seed` | Adds demo members, logins, mandals, six weeks of cattle entries, 15 expenses, 11 responsibilities, six receipt books with about 140 slips, and four programs and events (one big event with duties, money and announcements) to the local app |
 | `npm test` | Runs the unit tests |
 | `npm run typecheck` | Checks the code for type errors |
 | `npm run build` | Builds the app for deployment |

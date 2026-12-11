@@ -1,4 +1,5 @@
 import {
+  ClipboardCheck,
   Drum,
   Landmark,
   NotebookTabs,
@@ -10,11 +11,12 @@ import {
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
+import { todayIST } from "../../shared/dates";
 import type { Me } from "../../shared/types";
 import { CowIcon } from "../components/CowIcon";
 import { Shell } from "../components/Shell";
 import { Avatar } from "../components/ui";
-import { fullName, useCan } from "../lib/data";
+import { fullName, useCan, useDuties, useEvents } from "../lib/data";
 
 interface TileDef {
   key: string;
@@ -61,6 +63,16 @@ export function Home({ me }: { me: Me }) {
   const expenses = [useCan("expenses.add"), useCan("expenses.view_all")].some(Boolean);
   const slips = [useCan("slips.fill"), useCan("slips.view_all"), useCan("slips.manage"), useCan("cash.confirm")].some(Boolean);
 
+  // Work given to this person at a program or event that is not over yet.
+  const today = todayIST();
+  const events = useEvents();
+  const duties = useDuties();
+  const myDuties = (duties.data ?? []).flatMap((d) => {
+    const event = events.data?.find((e) => e.id === d.eventId && e.status === "open" && e.toDate >= today);
+    const mine = d.mainPersonId === me.personId || d.backupPersonId === me.personId || d.helperIds.includes(me.personId);
+    return event && mine && d.isActive ? [{ duty: d, event }] : [];
+  });
+
   const ready: TileDef[] = [
     { key: "people", to: "/people", icon: <UsersRound className={icon} strokeWidth={2.2} />, color: "bg-m-people border-m-people-deep" },
     { key: "teams", to: "/teams", icon: <Drum className={icon} strokeWidth={2.2} />, color: "bg-m-teams border-m-teams-deep" },
@@ -71,13 +83,13 @@ export function Home({ me }: { me: Me }) {
     ...(slips
       ? [{ key: "slips", to: "/slips", icon: <NotebookTabs className={icon} strokeWidth={2.2} />, color: "bg-m-slips border-m-slips-deep" }]
       : []),
+    { key: "events", to: "/events", icon: <Tent className={icon} strokeWidth={2.2} />, color: "bg-m-events border-m-events-deep" },
     ...(settings
       ? [{ key: "settings", to: "/settings", icon: <Settings className={icon} strokeWidth={2.2} />, color: "bg-m-settings border-m-settings-deep" }]
       : []),
   ];
   // Shown greyed so people can see what is coming; they open nothing yet.
   const coming: TileDef[] = [
-    { key: "events", icon: <Tent className={icon} strokeWidth={2.2} />, color: "bg-m-events border-m-events-deep" },
     { key: "bank", icon: <Landmark className={icon} strokeWidth={2.2} />, color: "bg-m-bank border-m-bank-deep" },
   ];
 
@@ -92,6 +104,26 @@ export function Home({ me }: { me: Me }) {
     >
       <p className="text-lg text-ink-soft">{t("home.greeting")},</p>
       <p className="mb-5 text-3xl font-bold leading-tight">{fullName(me.name, me.honorific)}</p>
+      {myDuties.length > 0 && (
+        <ul className="mb-4 space-y-2">
+          {myDuties.map(({ duty, event }) => (
+            <li key={duty.id}>
+              <Link
+                to={`/events/${event.id}`}
+                className="flex items-center gap-3 rounded-2xl border-2 border-m-events bg-card px-4 py-3"
+              >
+                <ClipboardCheck className="size-8 shrink-0 text-m-events" aria-hidden />
+                <span className="min-w-0 flex-1 leading-snug">
+                  <span className="block text-sm text-ink-soft">
+                    {t("events.myDuty")}, {event.name}
+                  </span>
+                  <span className="block text-xl font-bold">{duty.name}</span>
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="grid grid-cols-2 gap-3">
         {ready.map((d) => (
           <Tile key={d.key} def={d} label={t(`tiles.${d.key}`)} />

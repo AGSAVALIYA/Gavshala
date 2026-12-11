@@ -8,7 +8,9 @@ import type {
   CattleSummary,
   Donation,
   Duty,
+  EventAccount,
   Expense,
+  GsEvent,
   Handover,
   Honorific,
   ListItem,
@@ -17,6 +19,7 @@ import type {
   Named,
   Person,
   Place,
+  Pledge,
   Role,
   Settings,
   SlipBook,
@@ -99,6 +102,13 @@ export const useCash = () =>
     queryKey: ["slips", "cash"],
     queryFn: () => api.get<{ rows: CashRow[]; handovers: Handover[] }>("/cash"),
   });
+
+export const useEvents = () =>
+  useQuery({ queryKey: ["events"], queryFn: () => api.get<GsEvent[]>("/events") });
+export const useEventAccount = (id: string) =>
+  useQuery({ queryKey: ["events", "account", id], queryFn: () => api.get<EventAccount>(`/events/${id}/account`) });
+export const usePledges = (id: string) =>
+  useQuery({ queryKey: ["events", "pledges", id], queryFn: () => api.get<Pledge[]>(`/events/${id}/pledges`) });
 
 /** Writes a stored day ("2026-12-11") the way people say it. */
 export function useDayText() {
