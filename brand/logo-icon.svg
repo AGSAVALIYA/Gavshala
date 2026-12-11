@@ -1,15 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Gau Chopdo">
-  <!-- The cover of a traditional red "chopdo" (account book) -->
-  <clipPath id="cover"><rect width="512" height="512" rx="112"/></clipPath>
-  <g clip-path="url(#cover)">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Gau Setu">
+  <clipPath id="tile"><rect width="512" height="512" rx="112"/></clipPath>
+  <g clip-path="url(#tile)">
     <rect width="512" height="512" fill="#8E1B1B"/>
-    <rect width="80" height="512" fill="#6F1212"/>
-    <rect x="80" width="6" height="512" fill="#5A0D0D" opacity=".55"/>
+    <!-- rising sun behind the cow -->
+    <circle cx="256" cy="232" r="168" fill="#A82A20"/>
+    <!-- setu: the bridge -->
+    <path d="M0 512V392h512v120h-82v-34a44 44 0 0 0-88 0v34h-42v-34a44 44 0 0 0-88 0v34h-42v-34a44 44 0 0 0-88 0v34z" fill="#FBF1DC"/>
+    <rect y="380" width="512" height="14" fill="#F2A33A"/>
   </g>
-  <rect x="112" y="34" width="366" height="444" rx="74" fill="none" stroke="#F6D9A0" stroke-width="5" stroke-dasharray="2 16" stroke-linecap="round" opacity=".8"/>
 
   <!-- Cow -->
-  <g transform="translate(295 262)">
+  <g transform="translate(256 226) scale(.9)">
     <!-- horns -->
     <path d="M-74-78c-34-10-56-38-52-78 16 30 40 44 74 46z" fill="#F2A33A"/>
     <path d="M74-78c34-10 56-38 52-78-16 30-40 44-74 46z" fill="#F2A33A"/>
