@@ -9,6 +9,7 @@ import { ApiError } from "./errors";
 import { privateAuth, publicAuth } from "./routes/auth";
 import { cattleRoutes } from "./routes/cattle";
 import { eventRoutes } from "./routes/events";
+import { financeRoutes } from "./routes/finance";
 import { expenseRoutes } from "./routes/expenses";
 import { listRoutes } from "./routes/lists";
 import { orgRoutes } from "./routes/org";
@@ -35,6 +36,7 @@ app.route("/", cattleRoutes);
 app.route("/", expenseRoutes);
 app.route("/", slipRoutes);
 app.route("/", eventRoutes);
+app.route("/", financeRoutes);
 
 app.notFound((c) => c.json<ApiErrorBody>({ error: "not_found" }, 404));
 app.onError((err, c) => {

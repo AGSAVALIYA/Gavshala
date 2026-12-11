@@ -12,6 +12,7 @@ import type { AppEnv, Auth, DB } from "../env";
 import { ApiError, notFound } from "../errors";
 import { body } from "../validate";
 import { assertOpenEvent } from "./events";
+import { assertSeesDeposits } from "./finance";
 import { readSettings } from "./lists";
 import { loadDonation, loadHandover } from "./slips";
 
@@ -118,7 +119,9 @@ export const expenseRoutes = new Hono<AppEnv>()
   .post("/files", async (c) => {
     // Photos go with expenses, slips and cash handed over.
     const held = c.get("auth").permissions;
-    if (!can(held, "expenses.add") && !can(held, "slips.fill")) throw new ApiError(403, "forbidden");
+    if (!can(held, "expenses.add") && !can(held, "slips.fill") && !can(held, "finance.manage")) {
+      throw new ApiError(403, "forbidden");
+    }
     const contentType = (c.req.header("content-type") ?? "").split(";")[0]!.trim();
     const ext = FILE_TYPES[contentType];
     if (!ext) throw new ApiError(400, "file_type");
@@ -148,6 +151,7 @@ export const expenseRoutes = new Hono<AppEnv>()
     if (file.entity === "expense" && file.entityId) await loadOne(db, auth, file.entityId);
     else if (file.entity === "donation" && file.entityId) await loadDonation(db, auth, file.entityId);
     else if (file.entity === "handover" && file.entityId) await loadHandover(db, auth, file.entityId);
+    else if (file.entity === "deposit") assertSeesDeposits(auth);
     else if (file.createdBy !== auth.userId) throw new ApiError(403, "forbidden");
     const object = await c.env.FILES.get(file.key);
     if (!object) throw notFound();

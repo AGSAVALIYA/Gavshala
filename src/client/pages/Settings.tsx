@@ -23,12 +23,14 @@ import {
 import { api } from "../lib/api";
 import {
   fullName,
+  useAssets,
   useCan,
   useErrorText,
   useLabel,
   useDayText,
   useDuties,
   useEvents,
+  useFinance,
   useLists,
   usePeople,
   usePlaces,
@@ -487,6 +489,8 @@ export function HistoryList() {
   const roles = useRoles();
   const duties = useDuties();
   const events = useEvents();
+  const assets = useAssets();
+  const finance = useFinance(useCan("finance.view"));
   const dayText = useDayText();
   const lists = useLists();
   const label = useLabel();
@@ -514,6 +518,12 @@ export function HistoryList() {
           ? (duties.data?.find((d) => d.id === e.entityId)?.name ?? null)
           : e.entity === "event"
             ? (events.data?.find((x) => x.id === e.entityId)?.name ?? null)
+          : e.entity === "asset"
+            ? (assets.data?.find((x) => x.id === e.entityId)?.name ?? null)
+          : e.entity === "bank_account"
+            ? (finance.data?.accounts.find((x) => x.id === e.entityId)?.name ?? null)
+          : e.entity === "deposit"
+            ? (finance.data?.deposits.find((x) => x.id === e.entityId)?.bankName ?? null)
           : named({ team: teams.data, place: places.data, role: roles.data, list_item: lists.data }[e.entity], e.entityId);
 
   /** A stored value, in words a person would use. */
@@ -524,16 +534,20 @@ export function HistoryList() {
     if (key.endsWith("Paise")) return formatRupees(Number(v));
     if (key === "teamId") return named(teams.data, v) ?? "?";
     if (key === "spentBy") return person(v) ?? "?";
-    if (key === "categoryId") return named(lists.data, v) ?? "?";
+    if (key === "categoryId" || key === "kindId") return named(lists.data, v) ?? "?";
+    if (key === "condition") return t(`things.conditions.${v}`);
+    if (key === "rateBp") return `${Number(v) / 100}%`;
     if (key === "paidFrom") return t(`expenses.paid.${v}`);
     if (key === "status") return t([`expenses.status.${v}`, `slips.status.${v}`, `slips.hStatus.${v}`]);
     if (key === "purposeId") return named(lists.data, v) ?? "?";
     if (key === "mode") return t(`slips.modes.${v}`);
     if (key === "to") return t(`slips.to.${v}`);
-    if (["reportsTo", "leadPersonId", "personId", "mainPersonId", "backupPersonId", "collectedBy"].includes(key)) return person(v) ?? "?";
-    if (key === "kind") return t([`kinds.${v}`, `events.pledgeKind.${v}`]);
+    if (["reportsTo", "leadPersonId", "personId", "mainPersonId", "backupPersonId", "collectedBy", "withPersonId"].includes(key)) return person(v) ?? "?";
+    if (key === "kind") return t([`kinds.${v}`, `events.pledgeKind.${v}`, `money.kinds.${v}`]);
     if (key === "eventId") return events.data?.find((x) => x.id === v)?.name ?? "?";
-    if (key === "fromDate" || key === "toDate" || key === "date") return dayText(String(v), true);
+    if (["fromDate", "toDate", "date", "balanceOn", "startDate", "maturityDate", "closedOn", "boughtOn"].includes(key)) {
+      return dayText(String(v), true);
+    }
     if (key === "honorific") return t(`honorific.${v}`);
     if (key === "phone") return formatPhone(String(v));
     if (Array.isArray(v)) {

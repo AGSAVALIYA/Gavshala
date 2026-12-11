@@ -128,7 +128,7 @@ export const dutyPatchSchema = dutyFields.partial();
 
 // ---- Lists that admins can extend (cattle types, reasons, and later more)
 
-export const LISTS = ["cattle_type", "cattle_in", "cattle_out", "expense_category", "donation_purpose"] as const;
+export const LISTS = ["cattle_type", "cattle_in", "cattle_out", "expense_category", "donation_purpose", "asset_kind"] as const;
 const listItemFields = z.object({
   nameGu: name,
   nameEn: name,
@@ -338,6 +338,81 @@ export const pledgeSchema = pledgeFields.extend({
   note: pledgeFields.shape.note.default(null),
 });
 export const pledgePatchSchema = pledgeFields.omit({ kind: true }).partial();
+
+// ---- Bank accounts, fixed deposits and things owned
+
+const balance = z.number().int().min(-100_00_00_00_000).max(100_00_00_00_000);
+const optionalDay = day.nullable();
+const accountFields = z.object({
+  name,
+  bankName: name,
+  branch: short(60),
+  accountNo: short(30),
+  kind: z.enum(["savings", "current", "other"]),
+  note: short(200),
+  isActive: z.boolean(),
+});
+export const accountSchema = accountFields.extend({
+  branch: accountFields.shape.branch.default(null),
+  accountNo: accountFields.shape.accountNo.default(null),
+  kind: accountFields.shape.kind.default("savings"),
+  note: accountFields.shape.note.default(null),
+  isActive: z.boolean().default(true),
+});
+export const accountPatchSchema = accountFields.partial();
+export const balanceSchema = z.object({ balancePaise: balance, balanceOn: day });
+
+const depositFields = z.object({
+  bankName: name,
+  fdNo: short(40),
+  principalPaise: amountPaise,
+  rateBp: z.number().int().min(0).max(5000).nullable(),
+  startDate: day,
+  maturityDate: day,
+  maturityPaise: amountPaise.nullable(),
+  note: short(200),
+  attachmentIds: z.array(z.string()).max(6),
+});
+const validTerm = (v: { startDate?: string; maturityDate?: string }) =>
+  !v.startDate || !v.maturityDate || v.maturityDate > v.startDate;
+export const depositSchema = depositFields
+  .extend({
+    fdNo: depositFields.shape.fdNo.default(null),
+    rateBp: depositFields.shape.rateBp.default(null),
+    maturityPaise: amountPaise.nullable().default(null),
+    note: depositFields.shape.note.default(null),
+    attachmentIds: depositFields.shape.attachmentIds.default([]),
+  })
+  .refine(validTerm, "bad_dates");
+export const depositPatchSchema = depositFields.partial().refine(validTerm, "bad_dates");
+export const depositCloseSchema = z.object({ closedOn: day, closedPaise: amountPaise });
+
+const assetFields = z.object({
+  name,
+  kindId: z.string().nullable(),
+  placeId: z.string().nullable(),
+  teamId: z.string().nullable(),
+  withPersonId: z.string().nullable(),
+  quantity: z.number().int().min(1).max(100_000),
+  boughtOn: optionalDay,
+  costPaise: amountPaise.nullable(),
+  condition: z.enum(["good", "repair", "unusable"]),
+  note: short(200),
+  isActive: z.boolean(),
+});
+export const assetSchema = assetFields.extend({
+  kindId: z.string().nullable().default(null),
+  placeId: z.string().nullable().default(null),
+  teamId: z.string().nullable().default(null),
+  withPersonId: z.string().nullable().default(null),
+  quantity: assetFields.shape.quantity.default(1),
+  boughtOn: optionalDay.default(null),
+  costPaise: amountPaise.nullable().default(null),
+  condition: assetFields.shape.condition.default("good"),
+  note: assetFields.shape.note.default(null),
+  isActive: z.boolean().default(true),
+});
+export const assetPatchSchema = assetFields.partial();
 
 export type PersonInput = z.input<typeof personSchema>;
 export type PlaceInput = z.input<typeof placeSchema>;

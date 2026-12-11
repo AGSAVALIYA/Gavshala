@@ -1,0 +1,305 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { History, Plus, Wrench } from "lucide-react";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { formatRupees, rupeesToPaise } from "../../shared/money";
+import type { Asset } from "../../shared/types";
+import { Shell } from "../components/Shell";
+import {
+  Button,
+  Check,
+  Choices,
+  Empty,
+  Field,
+  inputClass,
+  Loading,
+  Notice,
+  SectionTitle,
+  Stepper,
+  TextInput,
+  useToast,
+} from "../components/ui";
+import { api } from "../lib/api";
+import {
+  fullName,
+  useAssets,
+  useCan,
+  useErrorText,
+  useItems,
+  useLabel,
+  useLists,
+  usePeople,
+  usePlaces,
+  useTeams,
+} from "../lib/data";
+
+const BACK = "/things";
+const bigLink =
+  "pressable flex min-h-16 items-center justify-center gap-2 rounded-2xl border-m-things-deep bg-m-things px-5 text-center text-xl font-bold leading-tight text-white";
+const plainLink =
+  "pressable flex min-h-14 items-center justify-center gap-2 rounded-2xl border-x border-t border-line bg-card px-4 text-center text-lg font-semibold leading-tight";
+
+const conditionBadge: Record<Asset["condition"], string> = {
+  good: "",
+  repair: "bg-saffron/30 text-ink",
+  unusable: "bg-bad/10 text-bad",
+};
+
+/** One thing in a list: what it is, who keeps it, and whether it needs repair. */
+export function ThingRow({ a, canManage }: { a: Asset; canManage: boolean }) {
+  const { t } = useTranslation();
+  const people = usePeople();
+  const lists = useLists();
+  const label = useLabel();
+  const keeper = people.data?.find((p) => p.id === a.withPersonId);
+  const kind = lists.data?.find((i) => i.id === a.kindId);
+  const body = (
+    <>
+      <span className="min-w-0 flex-1">
+        <span className="block text-lg font-semibold leading-tight">
+          {a.name}
+          {a.quantity > 1 && <span className="ml-2 font-bold tabular-nums text-m-things">× {a.quantity}</span>}
+        </span>
+        <span className="block text-sm leading-snug text-ink-soft">
+          {[kind && label(kind), keeper && t("things.withShort", { name: fullName(keeper.name, keeper.honorific) })]
+            .filter(Boolean)
+            .join(", ")}
+        </span>
+        {a.note && <span className="block text-sm leading-snug text-ink-soft">{a.note}</span>}
+      </span>
+      {a.condition !== "good" && (
+        <span className={`flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-sm font-semibold ${conditionBadge[a.condition]}`}>
+          <Wrench className="size-4" aria-hidden />
+          {t(`things.conditionShort.${a.condition}`)}
+        </span>
+      )}
+    </>
+  );
+  const shape = `flex min-h-16 items-center gap-3 rounded-2xl border border-line bg-card px-4 py-2.5 ${a.isActive ? "" : "opacity-60"}`;
+  return canManage ? (
+    <Link to={`/things/${a.id}`} className={shape}>
+      {body}
+    </Link>
+  ) : (
+    <div className={shape}>{body}</div>
+  );
+}
+
+export function ThingList() {
+  const { t } = useTranslation();
+  const assets = useAssets();
+  const places = usePlaces();
+  const teams = useTeams();
+  const label = useLabel();
+  const canManage = useCan("assets.manage");
+  const [where, setWhere] = useState<string>("all");
+  if (assets.isLoading) return <Shell title={t("things.title")} back="/"><Loading /></Shell>;
+
+  const all = (assets.data ?? []).filter((a) => a.isActive || canManage);
+  // One group per place and mandal that owns something, then whatever belongs to the trust as a whole.
+  const groups = [
+    ...(places.data ?? []).map((p) => ({ key: `p:${p.id}`, name: label(p), items: all.filter((a) => a.placeId === p.id) })),
+    ...(teams.data ?? []).map((x) => ({ key: `t:${x.id}`, name: label(x), items: all.filter((a) => !a.placeId && a.teamId === x.id) })),
+    { key: "none", name: t("things.common"), items: all.filter((a) => !a.placeId && !a.teamId) },
+  ].filter((g) => g.items.length > 0);
+  const shown = where === "all" ? groups : groups.filter((g) => g.key === where);
+  const toRepair = all.filter((a) => a.isActive && a.condition !== "good").length;
+
+  return (
+    <Shell title={t("things.title")} back="/">
+      {canManage && (
+        <Link to="/things/new" className={bigLink}>
+          <Plus className="size-7" aria-hidden />
+          {t("things.add")}
+        </Link>
+      )}
+      {all.length === 0 ? (
+        <div className="mt-4">
+          <Empty>{t("things.empty")}</Empty>
+        </div>
+      ) : (
+        <>
+          <p className="mt-3 text-ink-soft">
+            {t("things.count", { count: all.filter((a) => a.isActive).length })}
+            {toRepair > 0 && `, ${t("things.toRepair", { count: toRepair })}`}
+          </p>
+          {groups.length > 1 && (
+            <div className="mt-3">
+              <Choices
+                value={where}
+                onChange={setWhere}
+                options={[{ value: "all", label: t("things.all") }, ...groups.map((g) => ({ value: g.key, label: g.name }))]}
+              />
+            </div>
+          )}
+          {shown.map((g) => (
+            <section key={g.key}>
+              <SectionTitle>
+                {g.name} ({g.items.length})
+              </SectionTitle>
+              <ul className="space-y-2">
+                {g.items.map((a) => (
+                  <li key={a.id}>
+                    <ThingRow a={a} canManage={canManage} />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </>
+      )}
+    </Shell>
+  );
+}
+
+export function ThingForm() {
+  const { id } = useParams();
+  const { t } = useTranslation();
+  const assets = useAssets();
+  const existing = id ? assets.data?.find((a) => a.id === id) : undefined;
+  if (id && assets.isLoading) return <Shell title={t("things.editTitle")} back={BACK}><Loading /></Shell>;
+  if (id && !existing) return <Shell title={t("things.editTitle")} back={BACK}><Empty>{t("errors.not_found")}</Empty></Shell>;
+  return <ThingFormInner key={id ?? "new"} existing={existing} />;
+}
+
+function ThingFormInner({ existing }: { existing?: Asset }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const errorText = useErrorText();
+  const [params] = useSearchParams();
+  const places = usePlaces();
+  const teams = useTeams();
+  const people = usePeople();
+  const kinds = useItems("asset_kind");
+  const label = useLabel();
+  const canHistory = useCan("audit.view");
+  const fromTeam = params.get("team");
+  const back = fromTeam ? `/teams/${fromTeam}` : BACK;
+
+  const [name, setName] = useState(existing?.name ?? "");
+  const [kindId, setKindId] = useState<string | null>(existing?.kindId ?? null);
+  // "p:<id>" for a place, "t:<id>" for a mandal, null for the trust as a whole.
+  const [owner, setOwner] = useState<string | null>(
+    existing ? (existing.placeId ? `p:${existing.placeId}` : existing.teamId ? `t:${existing.teamId}` : null) : fromTeam ? `t:${fromTeam}` : null,
+  );
+  const [withPersonId, setWithPersonId] = useState(existing?.withPersonId ?? "");
+  const [quantity, setQuantity] = useState(existing?.quantity ?? 1);
+  const [condition, setCondition] = useState<Asset["condition"]>(existing?.condition ?? "good");
+  const [boughtOn, setBoughtOn] = useState(existing?.boughtOn ?? "");
+  const [cost, setCost] = useState(existing?.costPaise ? String(existing.costPaise / 100) : "");
+  const [note, setNote] = useState(existing?.note ?? "");
+  const [isActive, setIsActive] = useState(existing?.isActive ?? true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quantity) return setError(t("errors.invalid_input"));
+    const data = {
+      name,
+      kindId,
+      placeId: owner?.startsWith("p:") ? owner.slice(2) : null,
+      teamId: owner?.startsWith("t:") ? owner.slice(2) : null,
+      withPersonId: withPersonId || null,
+      quantity,
+      condition,
+      boughtOn: boughtOn || null,
+      costPaise: cost ? rupeesToPaise(cost) : null,
+      note: note.trim() || null,
+      isActive,
+    };
+    setBusy(true);
+    setError(null);
+    try {
+      await (existing ? api.patch(`/assets/${existing.id}`, data) : api.post("/assets", data));
+      await qc.invalidateQueries({ queryKey: ["assets"] });
+      toast(t("common.saved"));
+      navigate(back, { replace: true });
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const active = (people.data ?? []).filter((p) => p.isActive || p.id === withPersonId);
+  return (
+    <Shell title={t(existing ? "things.editTitle" : "things.add")} back={back}>
+      <form className="space-y-5" onSubmit={save}>
+        <Field label={t("things.name")} help={t("things.nameHelp")}>
+          <TextInput value={name} onChange={(e) => setName(e.target.value)} required maxLength={80} />
+        </Field>
+        <div>
+          <p className="mb-1.5 font-semibold">{t("things.howMany")}</p>
+          <Stepper value={quantity} onChange={setQuantity} label={t("things.howMany")} max={9999} />
+        </div>
+        {kinds.length > 0 && (
+          <div>
+            <p className="mb-1.5 font-semibold">{t("things.kind")}</p>
+            <Choices
+              value={kindId}
+              onChange={(v) => setKindId(v === kindId ? null : v)}
+              options={kinds.map((k) => ({ value: k.id as string | null, label: label(k) }))}
+            />
+          </div>
+        )}
+        <div>
+          <p className="mb-1.5 font-semibold">{t("things.owner")}</p>
+          <Choices
+            value={owner}
+            onChange={setOwner}
+            options={[
+              ...(places.data ?? []).filter((p) => p.isActive).map((p) => ({ value: `p:${p.id}` as string | null, label: label(p) })),
+              ...(teams.data ?? []).filter((x) => x.isActive).map((x) => ({ value: `t:${x.id}` as string | null, label: label(x) })),
+              { value: null, label: t("things.common") },
+            ]}
+          />
+        </div>
+        <Field label={t("things.with")} help={t("things.withHelp")}>
+          <select value={withPersonId} onChange={(e) => setWithPersonId(e.target.value)} className={inputClass}>
+            <option value="">{t("common.none")}</option>
+            {active.map((p) => (
+              <option key={p.id} value={p.id}>
+                {fullName(p.name, p.honorific)}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <div>
+          <p className="mb-1.5 font-semibold">{t("things.condition")}</p>
+          <Choices
+            value={condition}
+            onChange={setCondition}
+            options={(["good", "repair", "unusable"] as const).map((c) => ({ value: c, label: t(`things.conditions.${c}`) }))}
+          />
+        </div>
+        <Field label={t("things.boughtOn")}>
+          <input type="date" value={boughtOn} onChange={(e) => setBoughtOn(e.target.value)} className={inputClass} />
+        </Field>
+        <Field label={`${t("things.cost")} (₹)`}>
+          <TextInput inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value.replace(/[^\d.]/g, ""))} />
+        </Field>
+        <Field label={t("things.note")}>
+          <TextInput value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} />
+        </Field>
+        {existing && <Check checked={isActive} onChange={setIsActive} label={t("things.stillHave")} help={t("things.stillHaveHelp")} />}
+        {existing?.costPaise != null && existing.quantity > 1 && (
+          <p className="text-sm text-ink-soft">{t("things.costIsTotal", { amount: formatRupees(existing.costPaise) })}</p>
+        )}
+        {error && <Notice>{error}</Notice>}
+        <Button type="submit" variant="ok" disabled={busy}>
+          {t("common.save")}
+        </Button>
+        {existing && canHistory && (
+          <Link to={`/history?entity=asset&entityId=${existing.id}`} className={plainLink}>
+            <History className="size-5" aria-hidden />
+            {t("common.history")}
+          </Link>
+        )}
+      </form>
+    </Shell>
+  );
+}

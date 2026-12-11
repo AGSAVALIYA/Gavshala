@@ -92,7 +92,7 @@ export interface AuditEntry {
   after: Record<string, unknown> | null;
 }
 
-export type ListName = "cattle_type" | "cattle_in" | "cattle_out" | "expense_category" | "donation_purpose";
+export type ListName = "cattle_type" | "cattle_in" | "cattle_out" | "expense_category" | "donation_purpose" | "asset_kind";
 
 /** One line of a list that admins can extend, such as a cattle type or a reason. */
 export interface ListItem extends Named {
@@ -290,6 +290,52 @@ export interface Pledge {
   note: string | null;
   status: "ok" | "cancelled";
   cancelReason: string | null;
+}
+
+export interface BankAccount {
+  id: string;
+  name: string;
+  bankName: string;
+  branch: string | null;
+  accountNo: string | null;
+  kind: "savings" | "current" | "other";
+  balancePaise: number;
+  /** The day the balance was true. */
+  balanceOn: string | null;
+  note: string | null;
+  isActive: boolean;
+}
+
+export interface FixedDeposit {
+  id: string;
+  bankName: string;
+  fdNo: string | null;
+  principalPaise: number;
+  /** Yearly interest in hundredths of a percent: 7.25% is 725. */
+  rateBp: number | null;
+  startDate: string;
+  maturityDate: string;
+  maturityPaise: number | null;
+  note: string | null;
+  status: "active" | "closed";
+  closedOn: string | null;
+  closedPaise: number | null;
+  attachmentIds: string[];
+}
+
+export interface Asset {
+  id: string;
+  name: string;
+  kindId: string | null;
+  placeId: string | null;
+  teamId: string | null;
+  withPersonId: string | null;
+  quantity: number;
+  boughtOn: string | null;
+  costPaise: number | null;
+  condition: "good" | "repair" | "unusable";
+  note: string | null;
+  isActive: boolean;
 }
 
 export interface ApiErrorBody {

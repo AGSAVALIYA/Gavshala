@@ -20,7 +20,8 @@ import {
   useToast,
 } from "../components/ui";
 import { api } from "../lib/api";
-import { fullName, useCan, useErrorText, useLabel, usePeople, useTeams } from "../lib/data";
+import { fullName, useAssets, useCan, useErrorText, useLabel, usePeople, useTeams } from "../lib/data";
+import { ThingRow } from "./Things";
 
 const addButton =
   "pressable mb-4 flex min-h-14 items-center justify-center gap-2 rounded-2xl border-m-teams-deep bg-m-teams px-5 text-lg font-semibold text-white";
@@ -81,11 +82,14 @@ export function TeamView() {
   const people = usePeople();
   const label = useLabel();
   const canManage = useCan("teams.manage");
+  const canThings = useCan("assets.manage");
+  const assets = useAssets();
   const team = teams.data?.find((x) => x.id === id);
   if (teams.isLoading) return <Shell title={t("teams.title")} back="/teams"><Loading /></Shell>;
   if (!team) return <Shell title={t("teams.title")} back="/teams"><Empty>{t("errors.not_found")}</Empty></Shell>;
 
   const members = (people.data ?? []).filter((p) => team.memberIds.includes(p.id));
+  const things = (assets.data ?? []).filter((a) => a.teamId === team.id && a.isActive);
   return (
     <Shell title={label(team)} back="/teams">
       {canManage && (
@@ -115,6 +119,29 @@ export function TeamView() {
             </li>
           ))}
         </ul>
+      )}
+      <SectionTitle>
+        {t("things.ofTeam")} ({things.length})
+      </SectionTitle>
+      {things.length === 0 ? (
+        <Empty>{t("things.noneOfTeam")}</Empty>
+      ) : (
+        <ul className="space-y-2">
+          {things.map((a) => (
+            <li key={a.id}>
+              <ThingRow a={a} canManage={canThings} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {canThings && (
+        <Link
+          to={`/things/new?team=${team.id}`}
+          className="pressable mt-2 flex min-h-14 items-center justify-center gap-2 rounded-2xl border-x border-t border-line bg-card px-5 text-lg font-semibold"
+        >
+          <Plus className="size-5" aria-hidden />
+          {t("things.add")}
+        </Link>
       )}
     </Shell>
   );

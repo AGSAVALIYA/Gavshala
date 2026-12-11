@@ -97,6 +97,26 @@ Both open from the two buttons at the top of the members list.
 |---|---|---|
 | <img src="screenshots/50-pledges.png" width="250" alt="Donations announced and things given"> | <img src="screenshots/51-event-duty-add.png" width="250" alt="Giving out a duty with helpers"> | <img src="screenshots/20-home-volunteer.png" width="250" alt="A volunteer's home screen shows their duty"> |
 
+## Bank accounts and FDs
+
+Only trustees and the treasurer see this tile. Balances are typed in from the passbook for now; reading a bank statement file comes later.
+
+| Everything in banks: accounts, FDs, what matures soon | One account: writing today's balance | One FD, with days left |
+|---|---|---|
+| <img src="screenshots/52-money.png" width="250" alt="Everything in banks: accounts, FDs, what matures soon"> | <img src="screenshots/53-bank-account.png" width="250" alt="One account: writing today's balance"> | <img src="screenshots/54-fd.png" width="250" alt="One FD, with days left"> |
+
+## Equipment (સાધન સામગ્રી)
+
+Every member can see what the two places, each mandal and the trust own, and who keeps it.
+
+| Adding an FD | Equipment by place and mandal, with what needs repair | Adding equipment |
+|---|---|---|
+| <img src="screenshots/55-fd-add.png" width="250" alt="Adding an FD"> | <img src="screenshots/56-things.png" width="250" alt="Equipment by place and mandal, with what needs repair"> | <img src="screenshots/57-thing-add.png" width="250" alt="Adding equipment"> |
+
+| A mandal's page lists its own equipment |
+|---|
+| <img src="screenshots/58-team-things.png" width="250" alt="A mandal's page lists its own equipment"> |
+
 ## Settings
 
 | Settings menu | Places | Roles and what each may do |

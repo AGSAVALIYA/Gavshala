@@ -422,3 +422,63 @@ export const pledges = sqliteTable(
   },
   (t) => [index("pledges_event_idx").on(t.eventId)],
 );
+
+/**
+ * A bank account of the trust. Until statements are imported, the balance
+ * is typed in by the treasurer together with the day it was true.
+ */
+export const bankAccounts = sqliteTable("bank_accounts", {
+  id: id(),
+  name: text("name").notNull(),
+  bankName: text("bank_name").notNull(),
+  branch: text("branch"),
+  accountNo: text("account_no"),
+  kind: text("kind", { enum: ["savings", "current", "other"] }).notNull().default("savings"),
+  balancePaise: integer("balance_paise").notNull().default(0),
+  balanceOn: text("balance_on"),
+  note: text("note"),
+  isActive: bool("is_active").notNull().default(true),
+  ...stamps,
+});
+
+/** A fixed deposit. It stays in the list after it is closed, with what came back. */
+export const fixedDeposits = sqliteTable(
+  "fixed_deposits",
+  {
+    id: id(),
+    bankName: text("bank_name").notNull(),
+    fdNo: text("fd_no"),
+    principalPaise: integer("principal_paise").notNull(),
+    /** Yearly interest in hundredths of a percent: 7.25% is 725. */
+    rateBp: integer("rate_bp"),
+    startDate: text("start_date").notNull(),
+    maturityDate: text("maturity_date").notNull(),
+    maturityPaise: integer("maturity_paise"),
+    note: text("note"),
+    status: text("status", { enum: ["active", "closed"] }).notNull().default("active"),
+    closedOn: text("closed_on"),
+    closedPaise: integer("closed_paise"),
+    ...stamps,
+  },
+  (t) => [index("fixed_deposits_maturity_idx").on(t.maturityDate)],
+);
+
+/**
+ * Things the Gavshala owns: a tractor, a chaff cutter, a mandal's harmonium.
+ * Each belongs to a place or a mandal and can be in someone's care.
+ */
+export const assets = sqliteTable("assets", {
+  id: id(),
+  name: text("name").notNull(),
+  kindId: text("kind_id").references(() => masterItems.id),
+  placeId: text("place_id").references(() => places.id),
+  teamId: text("team_id").references(() => teams.id),
+  withPersonId: text("with_person_id").references(() => people.id),
+  quantity: integer("quantity").notNull().default(1),
+  boughtOn: text("bought_on"),
+  costPaise: integer("cost_paise"),
+  condition: text("condition", { enum: ["good", "repair", "unusable"] }).notNull().default("good"),
+  note: text("note"),
+  isActive: bool("is_active").notNull().default(true),
+  ...stamps,
+});

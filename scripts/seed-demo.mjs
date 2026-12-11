@@ -92,6 +92,18 @@ if ((await api("GET", "/events")).length) {
   await seedEvents();
 }
 
+if ((await api("GET", "/finance")).accounts.length) {
+  console.log("Bank accounts and FDs are already here.");
+} else {
+  await seedMoney();
+}
+
+if ((await api("GET", "/assets")).length) {
+  console.log("Equipment is already here.");
+} else {
+  await seedThings();
+}
+
 if ((await api("GET", "/duties")).some((d) => !d.eventId)) {
   console.log("Responsibilities are already here.");
 } else {
@@ -449,6 +461,106 @@ async function seedEvents() {
 }
 
 /** Who looks after what at each place, with someone to ask when they are away. */
+/** Three bank accounts (one with an old balance) and four FDs: one about to mature, one already closed. */
+async function seedMoney() {
+  const day = (ago) => new Date(Date.now() + 5.5 * 3600_000 - ago * 86400_000).toISOString().slice(0, 10);
+  // name, bank, branch, made-up account number, kind, balance in rupees, how many days old the balance is
+  const ACCOUNTS = [
+    ["મુખ્ય ખાતું", "સ્ટેટ બેંક ઓફ ઇન્ડિયા", "ગારિયાધાર", "31045678214", "savings", 482350, 2],
+    ["ઘાસચારા ખાતું", "ભાવનગર ડિસ્ટ્રિક્ટ કો-ઓપ. બેંક", "વિરડી", "004512003417", "savings", 126400, 41],
+    ["કાર્યક્રમ ખાતું", "બેંક ઓફ બરોડા", "ગારિયાધાર", "27890200001563", "current", 38900, 6],
+  ];
+  for (const [name, bankName, branch, accountNo, kind, balance, ago] of ACCOUNTS) {
+    const { id } = await api("POST", "/finance/accounts", { name, bankName, branch, accountNo, kind });
+    await api("POST", `/finance/accounts/${id}/balance`, { balancePaise: balance * 100, balanceOn: day(ago) });
+    console.log(`  + ${name}`);
+  }
+  // bank, made-up FD number, rupees, interest %, started days ago, matures in days, rupees at maturity, note
+  const DEPOSITS = [
+    ["સ્ટેટ બેંક ઓફ ઇન્ડિયા", "40218800157", 500000, 7.1, 350, 15, 536470, "ગૌશાળાના કાયમી ફંડની"],
+    ["બેંક ઓફ બરોડા", "27890300004419", 300000, 6.85, 90, 275, 321100, null],
+    ["ભાવનગર ડિસ્ટ્રિક્ટ કો-ઓપ. બેંક", "FD/2026/0318", 250000, 7.5, 200, 530, 289400, "નંદીશાળાના શેડ માટે"],
+  ];
+  for (const [bankName, fdNo, rupees, rate, started, left, atEnd, note] of DEPOSITS) {
+    await api("POST", "/finance/deposits", {
+      bankName,
+      fdNo,
+      principalPaise: rupees * 100,
+      rateBp: Math.round(rate * 100),
+      startDate: day(started),
+      maturityDate: day(-left),
+      maturityPaise: atEnd * 100,
+      note,
+    });
+    console.log(`  + FD ${fdNo}`);
+  }
+  const old = await api("POST", "/finance/deposits", {
+    bankName: "સ્ટેટ બેંક ઓફ ઇન્ડિયા",
+    fdNo: "40218800093",
+    principalPaise: 200000_00,
+    rateBp: 650,
+    startDate: day(500),
+    maturityDate: day(135),
+    maturityPaise: 213340_00,
+  });
+  await api("POST", `/finance/deposits/${old.id}/close`, { closedOn: day(133), closedPaise: 213340_00 });
+  console.log("  + closed FD");
+}
+
+/** What the two places, the mandals and the trust own, with who keeps each thing. */
+async function seedThings() {
+  const day = (ago) => new Date(Date.now() + 5.5 * 3600_000 - ago * 86400_000).toISOString().slice(0, 10);
+  const [people, teams] = await Promise.all([api("GET", "/people"), api("GET", "/teams")]);
+  const who = (name) => people.find((p) => p.name === name)?.id ?? null;
+  const [t1, t2, t3] = teams.map((t) => t.id);
+  const P = (placeId) => ({ placeId });
+  const T = (teamId) => ({ teamId });
+  // name, kind, owner, kept by, how many, condition, cost in rupees, bought days ago, note
+  const THINGS = [
+    ["ટ્રેક્ટર", "vehicle", P(virdi), "રાજુ ભરવાડ", 1, "good", 620000, 1100, "GJ-04 નંબરનું, વીમો દર જૂનમાં"],
+    ["ટ્રોલી", "vehicle", P(virdi), "રાજુ ભરવાડ", 1, "good", 95000, 1100, null],
+    ["ચાફ કટર મશીન", "machine", P(virdi), "રાજુ ભરવાડ", 1, "good", 48000, 640, null],
+    ["પાણીની મોટર", "machine", P(virdi), "સંજય પરમાર", 2, "repair", 36000, 420, "એક મોટર બળી ગઈ છે"],
+    ["દૂધના કેન", "other", P(virdi), "રાજુ ભરવાડ", 12, "good", null, null, null],
+    ["દવાખાનાની કીટ", "other", P(virdi), "ડૉ. હિતેશ ભટ્ટ", 1, "good", 18500, 200, null],
+    ["હાથથી ચાલતું ચાફ કટર", "machine", P(nandi), "લાલજી ભરવાડ", 1, "good", 9000, 900, null],
+    ["પાણીની ટાંકી (5000 લિટર)", "other", P(nandi), "લાલજી ભરવાડ", 1, "good", 32000, 500, null],
+    ["હાથલારી", "other", P(nandi), "લાલજી ભરવાડ", 3, "repair", 13500, 760, "બે લારીના પૈડાં બદલવાના છે"],
+    ["હાર્મોનિયમ", "sound", T(t1), "જયેશ વાઘેલા", 1, "good", 14000, 800, null],
+    ["ઢોલક", "sound", T(t1), "જયેશ વાઘેલા", 2, "good", 5200, 800, null],
+    ["મંજીરા (જોડી)", "sound", T(t1), "નયના ત્રિવેદી", 10, "good", 2500, 800, null],
+    ["સાઉન્ડ સિસ્ટમ (એમ્પ્લીફાયર અને 2 સ્પીકર)", "sound", T(t1), "સંજય પરમાર", 1, "good", 42000, 380, null],
+    ["માઈક", "sound", T(t1), "સંજય પરમાર", 4, "good", 6000, 380, null],
+    ["હાર્મોનિયમ", "sound", T(t2), "રેખા સોલંકી", 1, "repair", 12500, 950, "એક સૂર બરાબર નથી વાગતો"],
+    ["ઢોલક", "sound", T(t2), "કાજલ મકવાણા", 1, "good", 2600, 950, null],
+    ["મંજીરા (જોડી)", "sound", T(t2), "મનીષા કાકડિયા", 8, "good", 2000, 950, null],
+    ["માઈક અને નાનું સ્પીકર", "sound", T(t2), "રેખા સોલંકી", 1, "good", 9500, 300, null],
+    ["હાર્મોનિયમ", "sound", T(t3), "વિપુલ ચૌહાણ", 1, "good", 13000, 600, null],
+    ["તબલા (જોડી)", "sound", T(t3), "દિનેશ રાઠોડ", 1, "good", 7500, 600, null],
+    ["મંજીરા (જોડી)", "sound", T(t3), "વિપુલ ચૌહાણ", 6, "good", 1500, 600, null],
+    ["જનરેટર", "machine", {}, "ભરત ડાભી", 1, "good", 78000, 700, null],
+    ["રસોડાના મોટા તપેલા", "kitchen", {}, "ગીતા જાની", 8, "good", 26000, 1300, null],
+    ["થાળી અને વાટકા (સેટ)", "kitchen", {}, "ગીતા જાની", 500, "good", 45000, 1300, null],
+    ["ખુરશી", "furniture", {}, "ભરત ડાભી", 150, "good", 60000, 520, null],
+    ["મંડપનો સામાન", "furniture", {}, "ભરત ડાભી", 1, "good", 85000, 520, "પાઈપ, કાપડ અને દોરડાં"],
+    ["જૂનું જનરેટર", "machine", {}, null, 1, "unusable", null, null, "ભંગારમાં આપવાનું છે"],
+  ];
+  for (const [name, kind, owner, keeper, quantity, condition, cost, bought, note] of THINGS) {
+    await api("POST", "/assets", {
+      name,
+      kindId: `asset_kind:${kind}`,
+      ...owner,
+      withPersonId: who(keeper),
+      quantity,
+      condition,
+      costPaise: cost ? cost * 100 : null,
+      boughtOn: bought ? day(bought) : null,
+      note,
+    });
+    console.log(`  + ${name}`);
+  }
+}
+
 async function seedDuties() {
   const people = await api("GET", "/people");
   const who = (name) => people.find((p) => p.name === name)?.id ?? null;

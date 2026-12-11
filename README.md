@@ -38,6 +38,12 @@ built so that a volunteer who rarely uses apps can still use it.
   Donations announced on stage are listed with how much has come and how much is pending; things given
   (grain, oil, fodder) are listed too. The account sheet, money in, money out and what is left, is
   open to every member and can be printed. Closing the event locks its account.
+- Bank accounts and FDs, for trustees and the treasurer only: each account with its balance and the day that
+  balance was read from the passbook (an old balance is pointed out), each FD with its rate, maturity date and
+  days left, a notice when an FD matures within 30 days, and closing an FD with what came back.
+- Equipment (સાધન સામગ્રી): what each place, each mandal and the trust own, how many, who keeps it and what
+  needs repair. Everyone can see it; the treasurer, manager and mandal leads can change it. A mandal's page
+  lists its own equipment.
 - Books belong to a year (April to March). A book can be moved to another volunteer, taken back, and
   closed at the end of the year; a closed book can be read but not changed.
 - Lists (cattle types, reasons, kinds of expense), the aid rate and the expense limit can be changed by an
@@ -101,7 +107,7 @@ npm run db:reset:local
 | Command | What it does |
 |---|---|
 | `npm run dev` | Runs the app locally with a local database |
-| `npm run seed` | Adds demo members, logins, mandals, six weeks of cattle entries, 15 expenses, 11 responsibilities, six receipt books with about 140 slips, and four programs and events (one big event with duties, money and announcements) to the local app |
+| `npm run seed` | Adds demo members, logins, mandals, six weeks of cattle entries, 15 expenses, 11 responsibilities, six receipt books with about 140 slips, four programs and events (one big event with duties, money and announcements), three bank accounts, four FDs and 27 pieces of equipment to the local app |
 | `npm test` | Runs the unit tests |
 | `npm run typecheck` | Checks the code for type errors |
 | `npm run build` | Builds the app for deployment |

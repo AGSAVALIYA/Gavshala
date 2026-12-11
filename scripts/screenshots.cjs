@@ -157,6 +157,33 @@ const PIN = "246810";
   await page.getByRole("checkbox").nth(3).check();
   await shot("51-event-duty-add");
 
+  // Bank accounts and FDs
+  await go("/money");
+  await shot("52-money");
+  await openRow("મુખ્ય ખાતું");
+  await page.getByRole("button", { name: /આજનું બેલેન્સ લખો/ }).click();
+  await page.locator("form input").first().fill("495800");
+  await shot("53-bank-account");
+  await go("/money");
+  await openRow("40218800157");
+  await shot("54-fd");
+  await go("/money/fd/new");
+  await page.locator("form input").nth(0).fill("સ્ટેટ બેંક ઓફ ઇન્ડિયા");
+  await page.locator("form input").nth(1).fill("150000");
+  await shot("55-fd-add");
+
+  // Equipment of the places, the mandals and the trust
+  await go("/things");
+  await shot("56-things");
+  await go("/things/new");
+  await page.locator("form input").first().fill("ઘાસ કાપવાનું મશીન");
+  await page.getByRole("radio", { name: "મશીન" }).click();
+  await page.getByRole("radio", { name: /નંદીશાળા/ }).click();
+  await shot("57-thing-add");
+  await go("/teams");
+  await openRow("ધૂન મંડળ 1");
+  await shot("58-team-things");
+
   // The same home screen in English
   await page.evaluate(() => localStorage.setItem("gs_lang", "en"));
   await go("/");

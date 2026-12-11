@@ -6,6 +6,7 @@ import {
   ReceiptIndianRupee,
   Settings,
   Tent,
+  Tractor,
   UsersRound,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -61,6 +62,7 @@ export function Home({ me }: { me: Me }) {
   ].some(Boolean);
 
   const expenses = [useCan("expenses.add"), useCan("expenses.view_all")].some(Boolean);
+  const money = [useCan("finance.view"), useCan("finance.manage")].some(Boolean);
   const slips = [useCan("slips.fill"), useCan("slips.view_all"), useCan("slips.manage"), useCan("cash.confirm")].some(Boolean);
 
   // Work given to this person at a program or event that is not over yet.
@@ -84,13 +86,13 @@ export function Home({ me }: { me: Me }) {
       ? [{ key: "slips", to: "/slips", icon: <NotebookTabs className={icon} strokeWidth={2.2} />, color: "bg-m-slips border-m-slips-deep" }]
       : []),
     { key: "events", to: "/events", icon: <Tent className={icon} strokeWidth={2.2} />, color: "bg-m-events border-m-events-deep" },
+    ...(money
+      ? [{ key: "bank", to: "/money", icon: <Landmark className={icon} strokeWidth={2.2} />, color: "bg-m-bank border-m-bank-deep" }]
+      : []),
+    { key: "things", to: "/things", icon: <Tractor className={icon} strokeWidth={2.2} />, color: "bg-m-things border-m-things-deep" },
     ...(settings
       ? [{ key: "settings", to: "/settings", icon: <Settings className={icon} strokeWidth={2.2} />, color: "bg-m-settings border-m-settings-deep" }]
       : []),
-  ];
-  // Shown greyed so people can see what is coming; they open nothing yet.
-  const coming: TileDef[] = [
-    { key: "bank", icon: <Landmark className={icon} strokeWidth={2.2} />, color: "bg-m-bank border-m-bank-deep" },
   ];
 
   return (
@@ -127,9 +129,6 @@ export function Home({ me }: { me: Me }) {
       <div className="grid grid-cols-2 gap-3">
         {ready.map((d) => (
           <Tile key={d.key} def={d} label={t(`tiles.${d.key}`)} />
-        ))}
-        {coming.map((d) => (
-          <Tile key={d.key} def={d} label={t(`tiles.${d.key}`)} soon={t("common.soon")} />
         ))}
       </div>
     </Shell>

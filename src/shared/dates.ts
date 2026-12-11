@@ -43,3 +43,8 @@ export function addMonths(month: string, n: number): string {
   const [y, m] = month.split("-").map(Number);
   return new Date(Date.UTC(y!, m! - 1 + n, 1)).toISOString().slice(0, 7);
 }
+
+/** How many days `to` is after `from`; negative when it is before. */
+export function dayDiff(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+}

@@ -3,6 +3,8 @@ import { useTranslation } from "react-i18next";
 import { can, type Permission } from "../../shared/permissions";
 import { addDays, todayIST } from "../../shared/dates";
 import type {
+  Asset,
+  BankAccount,
   CattleEntry,
   CashRow,
   CattleSummary,
@@ -10,6 +12,7 @@ import type {
   Duty,
   EventAccount,
   Expense,
+  FixedDeposit,
   GsEvent,
   Handover,
   Honorific,
@@ -109,6 +112,15 @@ export const useEventAccount = (id: string) =>
   useQuery({ queryKey: ["events", "account", id], queryFn: () => api.get<EventAccount>(`/events/${id}/account`) });
 export const usePledges = (id: string) =>
   useQuery({ queryKey: ["events", "pledges", id], queryFn: () => api.get<Pledge[]>(`/events/${id}/pledges`) });
+
+export const useFinance = (enabled = true) =>
+  useQuery({
+    queryKey: ["finance"],
+    queryFn: () => api.get<{ accounts: BankAccount[]; deposits: FixedDeposit[] }>("/finance"),
+    enabled,
+  });
+export const useAssets = () =>
+  useQuery({ queryKey: ["assets"], queryFn: () => api.get<Asset[]>("/assets") });
 
 /** Writes a stored day ("2026-12-11") the way people say it. */
 export function useDayText() {
