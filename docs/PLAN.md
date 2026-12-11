@@ -100,6 +100,17 @@ For scale: a busy day for this Gavshala might be a few hundred entries. That is 
 
 **Recommendation:** build and pilot on the free plan. At go-live move to **Workers Paid ($5 ≈ ₹450/month)** for two reasons: 30-day data recovery instead of 7, and no 10 ms CPU ceiling (PIN checking and the nightly backup need a little more). If the trust prefers to stay at ₹0, it will work; I would just keep an eye on it.
 
+**What the $5 plan includes** (official figures; the "for us" column is my estimate):
+
+| Included each month | For us that means |
+|---|---|
+| 10 million requests (then $0.30 per million) | About 1,000 people using the app every day |
+| 50 million database rows written, 25 billion read | Millions of entries a month; we expect a few thousand |
+| 5 GB database, up to 10 GB per database (then $0.75/GB) | Roughly 2–5 million entries with their history — decades |
+| R2: 10 GB of files free (then about $0.015–0.02 per GB) | 50,000 photos free; every 50,000 more ≈ ₹15/month |
+
+Photo storage is the first limit we would reach, and it is the cheapest one. The paid plan does not stop at a limit; it bills the small extra rate.
+
 Other costs: a domain name (roughly ₹700–1,500/year depending on `.org` / `.in`; the free `*.workers.dev` address works until then). SMS/OTP: ₹0 because we do not use it.
 
 ### The stack
@@ -254,7 +265,18 @@ Conventions: every table has `id`, `created_at`, `created_by`, `updated_at`; mon
 
 - HTTPS everywhere; PINs stored only as salted hashes; lockout on wrong tries.
 - Files are private; every download passes a permission check.
-- **Three layers of backup:** (1) D1 Time Travel, restore to any minute in the last 7/30 days; (2) a nightly automatic copy of the database to R2; (3) an admin button "Download everything" (Excel + files) so the trust always holds its own copy.
+- Backup and restore, by what can go wrong:
+
+| What goes wrong | How it is recovered | What is lost |
+|---|---|---|
+| One wrong entry or edit | The record's History screen: correct it or bring back the old values | Nothing |
+| A bug or bad update damages many records | **Time Travel:** rewind the database to any minute in the last 30 days (7 on free) | Entries made after that minute |
+| Problem noticed after 30 days | **Nightly copy** kept in R2 (30 daily + 12 monthly + yearly): load it beside the live database and copy back what is needed | Up to 1 day |
+| Cloudflare account lost or locked | **Weekly automatic copy outside Cloudflare** (trust's Google Drive), database + photos | Up to 1 week |
+| A photo deleted or replaced | Not possible: the app never deletes files and a lock rule on the bucket blocks delete and overwrite | Nothing |
+
+  Limits to know: Time Travel rewinds the **whole** database in place (it cannot restore one table or make a copy), so it is for disasters, not single mistakes; the rewind itself can be undone. It is one command run by a technical admin, not a button. Photos have no point-in-time restore, which is why they are locked and copied off-site. An admin "Download everything" button (Excel + files) is also provided.
+- A restore is practised once at go-live and once a year. An untested backup is not a backup.
 - The Cloudflare, GitHub and domain accounts should be registered on a **trust-owned email with two admins and 2-step login**, not on one person's personal account.
 
 ---
