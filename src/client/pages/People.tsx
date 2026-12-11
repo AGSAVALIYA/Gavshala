@@ -69,8 +69,8 @@ export function PeopleList() {
     return list.sort((a, b) => Number(b.isActive) - Number(a.isActive));
   }, [people.data, query]);
 
-  return (
-    <Shell title={t("people.title")} back="/">
+  const side = (
+    <>
       {canManage && (
         <Link
           to="/people/new"
@@ -90,7 +90,7 @@ export function PeopleList() {
           {t("chart.title")}
         </Link>
       </div>
-      <div className="relative mb-3">
+      <div className="relative">
         <Search className="pointer-events-none absolute left-4 top-1/2 size-6 -translate-y-1/2 text-ink-soft" aria-hidden />
         <TextInput
           type="search"
@@ -101,6 +101,11 @@ export function PeopleList() {
           className="pl-12"
         />
       </div>
+    </>
+  );
+
+  return (
+    <Shell title={t("people.title")} back="/" side={side}>
       {people.isLoading ? (
         <Loading />
       ) : shown.length === 0 ? (

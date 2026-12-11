@@ -157,8 +157,8 @@ export function MoneyHome() {
   const today = todayIST();
   const soon = active.filter((d) => dayDiff(today, d.maturityDate) <= SOON_DAYS).length;
 
-  return (
-    <Shell title={t("money.title")} back="/">
+  const side = (
+    <>
       <div className="rounded-3xl bg-m-bank px-5 py-4 text-white">
         <p className="text-base opacity-90">{t("money.total")}</p>
         <p className="text-4xl font-bold tabular-nums">{formatRupees(inBank + inFd)}</p>
@@ -182,7 +182,11 @@ export function MoneyHome() {
           </Notice>
         </div>
       )}
+    </>
+  );
 
+  return (
+    <Shell title={t("money.title")} back="/" side={side}>
       <SectionTitle>{t("money.accounts")}</SectionTitle>
       {accounts.length === 0 ? (
         <Empty>{t("money.noAccounts")}</Empty>

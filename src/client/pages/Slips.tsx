@@ -142,10 +142,8 @@ export function SlipsHome() {
   const holding = myCash ? myCash.collectedPaise - myCash.confirmedPaise : 0;
   const toConfirm = (cash.data?.handovers ?? []).filter((h) => h.canDecide).length;
 
-  return (
-    <Shell title={t("slips.title")} back="/">
-      {canFill && (
-        <Link to="/slips/cash" className="pressable mb-5 block rounded-3xl border-m-slips-deep bg-m-slips px-5 py-4 text-white">
+  const side = canFill && (
+        <Link to="/slips/cash" className="pressable block rounded-3xl border-m-slips-deep bg-m-slips px-5 py-4 text-white">
           <span className="flex items-center justify-between gap-3">
             <span>
               <span className="block text-lg opacity-90">{t("slips.myCash")}</span>
@@ -161,8 +159,10 @@ export function SlipsHome() {
             <ChevronRight className="size-5" aria-hidden />
           </span>
         </Link>
-      )}
+  );
 
+  return (
+    <Shell title={t("slips.title")} back="/" side={side}>
       {canFill && (
         <>
           <h2 className="mb-2 text-xl font-bold">{t("slips.myBooks")}</h2>
@@ -231,8 +231,8 @@ export function BookList() {
   const order: BookStatus[] = ["issued", "stock", "returned", "archived"];
   const sorted = [...list].sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || a.fromNo - b.fromNo);
 
-  return (
-    <Shell title={t("slips.allBooks")} back={BACK}>
+  const side = (
+    <>
       {manages && (
         <Link to={`/slips/books/new?cycle=${cycle}`} className={`${bigLink} mb-4`}>
           <Plus className="size-7" aria-hidden />
@@ -248,27 +248,32 @@ export function BookList() {
           />
         </div>
       )}
+      {!books.isLoading && list.length > 0 && (
+        <div className="rounded-3xl bg-m-slips px-5 py-4 text-white">
+          <p className="text-lg opacity-90">
+            {t("slips.total")} ({cycle})
+          </p>
+          <p className="text-5xl font-bold leading-tight tabular-nums">{formatRupees(sum(list))}</p>
+          <p className="opacity-90">{t("slips.books", { count: list.length })}</p>
+        </div>
+      )}
+    </>
+  );
+
+  return (
+    <Shell title={t("slips.allBooks")} back={BACK} side={side}>
       {books.isLoading ? (
         <Loading />
       ) : list.length === 0 ? (
         <Empty>{t("slips.noBooksYet")}</Empty>
       ) : (
-        <>
-          <div className="rounded-3xl bg-m-slips px-5 py-4 text-white">
-            <p className="text-lg opacity-90">
-              {t("slips.total")} ({cycle})
-            </p>
-            <p className="text-5xl font-bold leading-tight tabular-nums">{formatRupees(sum(list))}</p>
-            <p className="opacity-90">{t("slips.books", { count: list.length })}</p>
-          </div>
-          <ul className="mt-4 space-y-3">
-            {sorted.map((b) => (
-              <li key={b.id}>
-                <BookCard book={b} showHolder />
-              </li>
-            ))}
-          </ul>
-        </>
+        <ul className="space-y-3">
+          {sorted.map((b) => (
+            <li key={b.id}>
+              <BookCard book={b} showHolder />
+            </li>
+          ))}
+        </ul>
       )}
     </Shell>
   );
@@ -1068,8 +1073,8 @@ export function DonationMonth() {
     URL.revokeObjectURL(a.href);
   };
 
-  return (
-    <Shell title={t("slips.monthTitle")} back={BACK}>
+  const side = (
+    <>
       <MonthNav month={month} onChange={(m) => set("month", m)} />
       {seesAll && (
         <div className="mt-3">
@@ -1083,28 +1088,36 @@ export function DonationMonth() {
           />
         </div>
       )}
-      {donations.isLoading ? (
-        <Loading />
-      ) : all.length === 0 ? (
-        <div className="mt-4">
-          <Empty>{t("slips.noDonations")}</Empty>
-        </div>
-      ) : (
+      {!donations.isLoading && all.length > 0 && (
         <>
           <div className="mt-4 rounded-3xl bg-m-slips px-5 py-4 text-white">
             <p className="text-lg opacity-90">{t("slips.total")}</p>
             <p className="text-5xl font-bold leading-tight tabular-nums">{formatRupees(sum(list))}</p>
             <p className="opacity-90">{t("slips.count", { count: list.length })}</p>
           </div>
-          <Totals title={t("slips.byMode")} rows={grouped(list, modeName)} />
-          <Totals title={t("slips.byPurpose")} rows={grouped(list, names.purpose)} />
-          {scope === "all" && <Totals title={t("slips.byPerson")} rows={grouped(list, (d) => names.person(d.collectedBy))} />}
-          <div className="mt-5">
+          <div className="mt-3">
             <Button variant="plain" icon={<Download className="size-5 shrink-0" aria-hidden />} onClick={download}>
               {t("slips.download")}
             </Button>
           </div>
+        </>
+      )}
+    </>
+  );
 
+  return (
+    <Shell title={t("slips.monthTitle")} back={BACK} side={side}>
+      {donations.isLoading ? (
+        <Loading />
+      ) : all.length === 0 ? (
+        <Empty>{t("slips.noDonations")}</Empty>
+      ) : (
+        <>
+          <div className="-mt-5">
+            <Totals title={t("slips.byMode")} rows={grouped(list, modeName)} />
+          </div>
+          <Totals title={t("slips.byPurpose")} rows={grouped(list, names.purpose)} />
+          {scope === "all" && <Totals title={t("slips.byPerson")} rows={grouped(list, (d) => names.person(d.collectedBy))} />}
           <ul className="mt-5 space-y-2">
             {all.map((d) => (
               <li key={d.id}>
@@ -1270,13 +1283,7 @@ export function CashPage() {
   const waiting = handovers.filter((h) => h.status === "open");
   const rest = handovers.filter((h) => h.status !== "open").slice(0, 30);
 
-  return (
-    <Shell title={t("slips.cashTitle")} back={BACK}>
-      {cash.isLoading ? (
-        <Loading />
-      ) : (
-        <>
-          {canFill && (mine || !seesAll) && (
+  const side = !cash.isLoading && canFill && (mine || !seesAll) && (
             <>
               <div className="rounded-3xl bg-m-slips px-5 py-4 text-white">
                 <p className="text-lg opacity-90">{t("slips.myCash")}</p>
@@ -1292,8 +1299,14 @@ export function CashPage() {
                 </Link>
               )}
             </>
-          )}
+  );
 
+  return (
+    <Shell title={t("slips.cashTitle")} back={BACK} side={side}>
+      {cash.isLoading ? (
+        <Loading />
+      ) : (
+        <>
           {waiting.length > 0 && (
             <>
               <SectionTitle>{t("slips.waitingList")}</SectionTitle>

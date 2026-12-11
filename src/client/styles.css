@@ -103,3 +103,32 @@ body {
   .pop, .shake { animation: none; }
   .pressable { transition: none; }
 }
+
+/* On a wide enough pane (a computer screen), a long list runs in two columns. */
+.pane {
+  container-type: inline-size;
+}
+/* Whatever comes first in the pane starts at its top edge, level with the side column. */
+.pane > :first-child {
+  margin-top: 0;
+}
+@container (min-width: 44rem) {
+  .pane ul.space-y-2,
+  .pane ul.space-y-3 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+    align-items: start;
+  }
+  .pane ul.space-y-2 > li,
+  .pane ul.space-y-3 > li {
+    margin-block: 0;
+  }
+}
+
+/* A mouse pointer gets a hint that a block can be pressed. */
+@media (hover: hover) {
+  .pressable:hover:not(:disabled) {
+    filter: brightness(1.06);
+  }
+}

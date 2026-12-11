@@ -1,6 +1,7 @@
 export const gu = {
   app: { name: "ગૌ સેતુ", org: "સીતારામ ગૌશાળા" },
   common: {
+    menu: "મેનુ",
     save: "સાચવો",
     saved: "સચવાઈ ગયું",
     cancel: "રદ કરો",
@@ -57,6 +58,7 @@ export const gu = {
     greeting: "જય સીતારામ",
   },
   tiles: {
+    home: "મુખ્ય પાનું",
     people: "સભ્યો",
     teams: "ધૂન મંડળ",
     places: "સ્થળ",

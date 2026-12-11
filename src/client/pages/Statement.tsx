@@ -76,18 +76,33 @@ export function TxnList() {
   const data = txns.data;
   if (!account || !data) return <Shell title={title} back={back}><Empty>{t("errors.not_found")}</Empty></Shell>;
 
-  return (
-    <Shell title={title} back={back}>
-      {data.count === 0 ? (
-        <Empty>{t("money.noStatement")}</Empty>
-      ) : (
+  const side = (
+    <>
+      {data.count > 0 && (
         <>
           <MonthNav month={month} onChange={(m) => setParams({ month: m }, { replace: true })} />
           <div className="mt-3">
             <InOut rows={data.txns} />
           </div>
+        </>
+      )}
+      {canManage && account.isActive && (
+        <Link to={`/money/accounts/${id}/import`} className={`${plainLink} mt-4`}>
+          <Upload className="size-5" aria-hidden />
+          {t("money.upload")}
+        </Link>
+      )}
+    </>
+  );
+
+  return (
+    <Shell title={title} back={back} side={side}>
+      {data.count === 0 ? (
+        <Empty>{t("money.noStatement")}</Empty>
+      ) : (
+        <>
           {data.txns.length === 0 ? (
-            <div className="mt-3 space-y-2">
+            <div className="space-y-2">
               <Empty>{t("money.noTxnsThisMonth")}</Empty>
               {data.last && data.last.slice(0, 7) !== month && (
                 <Button variant="plain" onClick={() => setParams({ month: (data.last ?? month).slice(0, 7) }, { replace: true })}>
@@ -97,7 +112,7 @@ export function TxnList() {
             </div>
           ) : (
             <>
-              <p className="mt-3 text-sm text-ink-soft">{t("money.txnCount", { count: data.txns.length })}</p>
+              <p className="text-sm text-ink-soft">{t("money.txnCount", { count: data.txns.length })}</p>
               <ul className="mt-2 space-y-2">
                 {data.txns.map((x) => (
                   <TxnRow key={x.id} x={x} />
@@ -106,12 +121,6 @@ export function TxnList() {
             </>
           )}
         </>
-      )}
-      {canManage && account.isActive && (
-        <Link to={`/money/accounts/${id}/import`} className={`${plainLink} mt-4`}>
-          <Upload className="size-5" aria-hidden />
-          {t("money.upload")}
-        </Link>
       )}
       {data.uploads.length > 0 && (
         <>

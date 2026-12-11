@@ -32,14 +32,15 @@ export function TeamList() {
   const people = usePeople();
   const label = useLabel();
   const canManage = useCan("teams.manage");
+  const side = canManage && (
+    <Link to="/teams/new" className={addButton}>
+      <Plus className="size-6" aria-hidden />
+      {t("teams.add")}
+    </Link>
+  );
+
   return (
-    <Shell title={t("teams.title")} back="/">
-      {canManage && (
-        <Link to="/teams/new" className={addButton}>
-          <Plus className="size-6" aria-hidden />
-          {t("teams.add")}
-        </Link>
-      )}
+    <Shell title={t("teams.title")} back="/" side={side}>
       {teams.isLoading ? (
         <Loading />
       ) : !teams.data?.length ? (

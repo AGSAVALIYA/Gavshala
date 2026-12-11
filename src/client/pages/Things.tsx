@@ -106,19 +106,15 @@ export function ThingList() {
   const shown = where === "all" ? groups : groups.filter((g) => g.key === where);
   const toRepair = all.filter((a) => a.isActive && a.condition !== "good").length;
 
-  return (
-    <Shell title={t("things.title")} back="/">
+  const side = (
+    <>
       {canManage && (
         <Link to="/things/new" className={bigLink}>
           <Plus className="size-7" aria-hidden />
           {t("things.add")}
         </Link>
       )}
-      {all.length === 0 ? (
-        <div className="mt-4">
-          <Empty>{t("things.empty")}</Empty>
-        </div>
-      ) : (
+      {all.length > 0 && (
         <>
           <p className="mt-3 text-ink-soft">
             {t("things.count", { count: all.filter((a) => a.isActive).length })}
@@ -133,6 +129,17 @@ export function ThingList() {
               />
             </div>
           )}
+        </>
+      )}
+    </>
+  );
+
+  return (
+    <Shell title={t("things.title")} back="/" side={side}>
+      {all.length === 0 ? (
+        <Empty>{t("things.empty")}</Empty>
+      ) : (
+        <>
           {shown.map((g) => (
             <section key={g.key}>
               <SectionTitle>

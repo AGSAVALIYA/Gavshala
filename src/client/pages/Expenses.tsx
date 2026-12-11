@@ -121,8 +121,8 @@ export function ExpensesHome() {
   const shown = onlyOpen ? all.filter((e) => e.status === "open") : all;
   const open = all.filter((e) => e.status === "open").length;
 
-  return (
-    <Shell title={t("expenses.title")} back="/">
+  const side = (
+    <>
       {canAdd && (
         <Link
           to="/expenses/new"
@@ -186,9 +186,7 @@ export function ExpensesHome() {
         </div>
       )}
 
-      {expenses.isLoading ? (
-        <Loading />
-      ) : (
+      {!expenses.isLoading && (
         <>
           <div className="mt-4 rounded-3xl bg-m-expense px-5 py-4 text-white">
             <p className="text-lg opacity-90">{t("expenses.total")}</p>
@@ -210,12 +208,21 @@ export function ExpensesHome() {
             </div>
           )}
 
+        </>
+      )}
+    </>
+  );
+
+  return (
+    <Shell title={t("expenses.title")} back="/" side={side}>
+      {expenses.isLoading ? (
+        <Loading />
+      ) : (
+        <>
           {shown.length === 0 ? (
-            <div className="mt-4">
-              <Empty>{t("expenses.empty")}</Empty>
-            </div>
+            <Empty>{t("expenses.empty")}</Empty>
           ) : (
-            <ul className="mt-4 space-y-2">
+            <ul className="space-y-2">
               {shown.map((e) => (
                 <li key={e.id}>
                   <Link

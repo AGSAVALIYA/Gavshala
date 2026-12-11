@@ -3,6 +3,7 @@ import type { Strings } from "./gu";
 export const en: Strings = {
   app: { name: "Gau Setu", org: "Sitaram Gavshala" },
   common: {
+    menu: "Menu",
     save: "Save",
     saved: "Saved",
     cancel: "Cancel",
@@ -59,6 +60,7 @@ export const en: Strings = {
     greeting: "Jai Sitaram",
   },
   tiles: {
+    home: "Home",
     people: "Members",
     teams: "Dhun Mandals",
     places: "Places",

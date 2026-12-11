@@ -48,6 +48,8 @@ built so that a volunteer who rarely uses apps can still use it.
 - Salaries (પગાર): monthly pay for each paid worker, and each payment recorded as salary, advance or bonus
   with how and when it was given. The month shows who is paid in full and who is waiting. Trustees and the
   treasurer see all of it, only the treasurer can change it, and each worker sees only their own.
+- Works on a computer too: on a wide screen a menu of all parts stays at the left and list screens show
+  their totals beside the list. On a phone nothing changes.
 - Payment photos: a slip or donation that came by UPI, cheque or bank can carry a photo of the payment
   (screenshot or cheque), and an expense can carry a payment screenshot next to the bill.
 - Giving money back (પાછા આપવાના પૈસા): an expense a member paid from their own pocket shows up for the

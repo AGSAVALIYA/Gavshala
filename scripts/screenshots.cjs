@@ -1,4 +1,4 @@
-// Takes a phone-sized picture of every screen into docs/screenshots.
+// Takes a phone-sized picture of every screen, and a few computer-sized ones, into docs/screenshots.
 // Needs the dev server running with demo data (`npm run dev`, `npm run seed`)
 // and Playwright available (`npx playwright install chromium` on your own computer).
 //   node scripts/screenshots.cjs
@@ -251,7 +251,7 @@ const PIN = "246810";
   await page.goBack();
   await page.waitForLoadState("networkidle");
   await page.getByRole("link", { name: /^પાવતી નં. 62:/ }).click();
-  await page.waitForSelector("img");
+  await page.waitForSelector("main img");
   await shot("41-slip");
   await go("/slips/cash");
   await shot("42-cash-mine");
@@ -317,6 +317,31 @@ const PIN = "246810";
   await page.getByRole("link", { name: /મારા પાછા આવવાના પૈસા/ }).click();
   await page.waitForLoadState("networkidle");
   await shot("71-my-payback");
+
+  // The same app on a computer screen: menu down the left, totals beside the list
+  const desk = await browser.newContext({ viewport: { width: 1366, height: 800 }, deviceScaleFactor: SCALE, locale: "gu-IN" });
+  const wide = await desk.newPage();
+  wide.on("pageerror", (e) => problems.push(String(e)));
+  await wide.goto(BASE + "/login");
+  await wide.locator("input").fill("9000000001");
+  await wide.keyboard.press("Enter");
+  await wide.keyboard.type(PIN);
+  await wide.waitForURL(BASE + "/");
+  for (const [name, to] of [
+    ["desktop-1-home", "/"],
+    ["desktop-2-expenses", "/expenses"],
+    ["desktop-3-cattle", "/cattle"],
+    ["desktop-4-bank", "/money"],
+    ["desktop-5-cattle-report", "/cattle/report"],
+    ["desktop-6-expense-form", "/expenses/new"],
+  ]) {
+    await wide.goto(BASE + to);
+    await wide.waitForLoadState("networkidle");
+    await wide.evaluate(() => document.fonts.ready);
+    await wide.waitForTimeout(350);
+    await wide.screenshot({ path: path.join(OUT, `${name}.png`) });
+    console.log("saved", name);
+  }
 
   await browser.close();
   if (problems.length) {

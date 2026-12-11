@@ -3,6 +3,23 @@
 Pictures of the app as it is today, taken on a phone-sized screen with demo data.
 Retake them with `node scripts/screenshots.cjs` whenever a screen changes.
 
+## On a computer screen
+
+The same app, the same buttons and the same words. On a wide screen a menu of all parts stays at the left,
+and list screens show their totals and main buttons beside the list. Nothing is different on a phone.
+
+| Home on a computer: every part of the app in the left menu | Expenses: totals and buttons stay at the left, the list scrolls beside them |
+|---|---|
+| <img src="screenshots/desktop-1-home.png" width="420" alt="Home on a computer: every part of the app in the left menu"> | <img src="screenshots/desktop-2-expenses.png" width="420" alt="Expenses: totals and buttons stay at the left, the list scrolls beside them"> |
+
+| Cattle count | Bank accounts and FDs |
+|---|---|
+| <img src="screenshots/desktop-3-cattle.png" width="420" alt="Cattle count"> | <img src="screenshots/desktop-4-bank.png" width="420" alt="Bank accounts and FDs"> |
+
+| Day-wise cattle report for the aid claim | Forms stay narrow so they are easy to fill |
+|---|---|
+| <img src="screenshots/desktop-5-cattle-report.png" width="420" alt="Day-wise cattle report for the aid claim"> | <img src="screenshots/desktop-6-expense-form.png" width="420" alt="Forms stay narrow so they are easy to fill"> |
+
 ## Login
 
 | Mobile number | 6-digit PIN on a big number pad | Changing the PIN |
@@ -11,9 +28,9 @@ Retake them with `node scripts/screenshots.cjs` whenever a screen changes.
 
 ## Home
 
-| Admin's home. Greyed tiles are modules still to be built | A volunteer sees fewer tiles | The same screen in English |
+| Admin's home | A volunteer sees fewer tiles | The same screen in English |
 |---|---|---|
-| <img src="screenshots/03-home.png" width="250" alt="Admin's home. Greyed tiles are modules still to be built"> | <img src="screenshots/20-home-volunteer.png" width="250" alt="A volunteer sees fewer tiles"> | <img src="screenshots/18-home-english.png" width="250" alt="The same screen in English"> |
+| <img src="screenshots/03-home.png" width="250" alt="Admin's home"> | <img src="screenshots/20-home-volunteer.png" width="250" alt="A volunteer sees fewer tiles"> | <img src="screenshots/18-home-english.png" width="250" alt="The same screen in English"> |
 
 ## Members
 

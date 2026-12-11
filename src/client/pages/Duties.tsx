@@ -305,7 +305,7 @@ export function OrgChart() {
   const alone = top.filter((p) => !children.has(p.id));
 
   return (
-    <Shell title={t("chart.title")} back="/people">
+    <Shell wide title={t("chart.title")} back="/people">
       {people.isLoading ? (
         <Loading />
       ) : !heads.length ? (

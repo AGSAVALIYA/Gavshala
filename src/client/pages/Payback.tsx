@@ -134,29 +134,31 @@ export function PaybackHome() {
   const total = rows.reduce((s, r) => s + r.readyPaise, 0);
   const waiting = rows.reduce((s, r) => s + r.waitingPaise, 0);
 
+  const side = !payback.isLoading && (
+    <>
+      <div className="rounded-3xl bg-m-expense px-5 py-4 text-white">
+        <p className="text-lg opacity-90">{t("payback.toGive")}</p>
+        <p className="text-5xl font-bold leading-tight tabular-nums">{formatRupees(total)}</p>
+        {waiting > 0 && (
+          <p className="opacity-90">
+            {t("payback.waiting")}: {formatRupees(waiting)}
+          </p>
+        )}
+      </div>
+      <p className="mt-3 text-ink-soft">{t("payback.help")}</p>
+    </>
+  );
+
   return (
-    <Shell title={t("payback.title")} back="/expenses">
+    <Shell title={t("payback.title")} back="/expenses" side={side}>
       {payback.isLoading ? (
         <Loading />
       ) : (
         <>
-          <div className="rounded-3xl bg-m-expense px-5 py-4 text-white">
-            <p className="text-lg opacity-90">{t("payback.toGive")}</p>
-            <p className="text-5xl font-bold leading-tight tabular-nums">{formatRupees(total)}</p>
-            {waiting > 0 && (
-              <p className="opacity-90">
-                {t("payback.waiting")}: {formatRupees(waiting)}
-              </p>
-            )}
-          </div>
-          <p className="mt-3 text-ink-soft">{t("payback.help")}</p>
-
           {rows.length === 0 ? (
-            <div className="mt-4">
-              <Empty>{t("payback.none")}</Empty>
-            </div>
+            <Empty>{t("payback.none")}</Empty>
           ) : (
-            <ul className="mt-4 space-y-2">
+            <ul className="space-y-2">
               {rows.map((r) => (
                 <li key={r.personId}>
                   <RowLink

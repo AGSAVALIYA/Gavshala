@@ -113,14 +113,15 @@ export function EventList() {
   const upcoming = all.filter((e) => e.toDate >= today).reverse();
   const past = all.filter((e) => e.toDate < today);
 
+  const side = canManage && (
+    <Link to="/events/new" className={bigLink}>
+      <Plus className="size-7" aria-hidden />
+      {t("events.add")}
+    </Link>
+  );
+
   return (
-    <Shell title={t("events.title")} back="/">
-      {canManage && (
-        <Link to="/events/new" className={`${bigLink} mb-4`}>
-          <Plus className="size-7" aria-hidden />
-          {t("events.add")}
-        </Link>
-      )}
+    <Shell title={t("events.title")} back="/" side={side}>
       {events.isLoading ? (
         <Loading />
       ) : all.length === 0 ? (

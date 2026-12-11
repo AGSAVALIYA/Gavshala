@@ -90,8 +90,8 @@ export function PayHome() {
     .filter((r) => r.pay.isActive || r.paidPaise + r.bonusPaise > 0);
   const total = (key: "duePaise" | "paidPaise" | "leftPaise" | "bonusPaise") => rows.reduce((s, r) => s + r[key], 0);
 
-  return (
-    <Shell title={t("pay.title")} back="/">
+  const side = (
+    <>
       <MonthNav month={month} onChange={(m) => setParams({ month: m }, { replace: true })} />
       <div className="mt-3 rounded-3xl bg-m-pay px-5 py-4 text-white">
         <p className="text-base opacity-90">{t("pay.monthTotal")}</p>
@@ -110,7 +110,18 @@ export function PayHome() {
           <p className="mt-2 text-sm opacity-90">{t("pay.bonusAlso", { amount: formatRupees(total("bonusPaise")) })}</p>
         )}
       </div>
+      {canManage && (
+        <Link to="/pay/set" className={`${plainLink} mt-3`}>
+          <Plus className="size-5" aria-hidden />
+          {t("pay.setNew")}
+        </Link>
+      )}
+      <p className="mt-3 text-sm text-ink-soft">{t("pay.privacy")}</p>
+    </>
+  );
 
+  return (
+    <Shell title={t("pay.title")} back="/" side={side}>
       <SectionTitle>{t("pay.staff")}</SectionTitle>
       {rows.length === 0 ? (
         <Empty>{t("pay.empty")}</Empty>
@@ -137,13 +148,6 @@ export function PayHome() {
           ))}
         </ul>
       )}
-      {canManage && (
-        <Link to="/pay/set" className={`${plainLink} mt-3`}>
-          <Plus className="size-5" aria-hidden />
-          {t("pay.setNew")}
-        </Link>
-      )}
-      <p className="mt-4 text-sm text-ink-soft">{t("pay.privacy")}</p>
     </Shell>
   );
 }

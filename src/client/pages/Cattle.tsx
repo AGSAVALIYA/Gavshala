@@ -74,11 +74,8 @@ export function CattleHome() {
   const total = rows.reduce((sum, r) => sum + r.count, 0);
   const types = (lists.data ?? []).filter((i) => i.list === "cattle_type");
 
-  return (
-    <Shell title={t("cattle.title")} back="/">
-      {summary.isLoading || places.isLoading || lists.isLoading ? (
-        <Loading />
-      ) : (
+  const loading = summary.isLoading || places.isLoading || lists.isLoading;
+  const side = !loading && (
         <>
           <div className="rounded-3xl bg-m-cattle px-5 py-4 text-white">
             <p className="text-lg opacity-90">{t("cattle.total")}</p>
@@ -93,31 +90,6 @@ export function CattleHome() {
               </Notice>
             </div>
           )}
-
-          <div className="mt-3 space-y-3">
-            {activePlaces(places.data).map((place) => {
-              const here = rows.filter((r) => r.placeId === place.id);
-              if (!here.length) return null;
-              return (
-                <section key={place.id} className="overflow-hidden rounded-2xl border border-line bg-card">
-                  <h2 className="flex items-baseline justify-between gap-3 bg-m-cattle/10 px-4 py-2.5 text-xl font-bold">
-                    <span>{label(place)}</span>
-                    <span className="tabular-nums">{here.reduce((s, r) => s + r.count, 0)}</span>
-                  </h2>
-                  <ul>
-                    {types
-                      .filter((type) => countOf(here, place.id, type.id) !== 0)
-                      .map((type) => (
-                        <li key={type.id} className="flex items-baseline justify-between gap-3 border-t border-line px-4 py-2 text-lg">
-                          <span>{label(type)}</span>
-                          <span className="font-semibold tabular-nums">{countOf(here, place.id, type.id)}</span>
-                        </li>
-                      ))}
-                  </ul>
-                </section>
-              );
-            })}
-          </div>
 
           {canRecord && (
             <div className="mt-5 grid grid-cols-2 gap-3">
@@ -147,6 +119,40 @@ export function CattleHome() {
               <ListChecks className="size-6 shrink-0" aria-hidden />
               {t("cattle.entries")}
             </Link>
+          </div>
+
+        </>
+  );
+
+  return (
+    <Shell title={t("cattle.title")} back="/" side={side}>
+      {loading ? (
+        <Loading />
+      ) : (
+        <>
+          <div className="space-y-3">
+            {activePlaces(places.data).map((place) => {
+              const here = rows.filter((r) => r.placeId === place.id);
+              if (!here.length) return null;
+              return (
+                <section key={place.id} className="overflow-hidden rounded-2xl border border-line bg-card">
+                  <h2 className="flex items-baseline justify-between gap-3 bg-m-cattle/10 px-4 py-2.5 text-xl font-bold">
+                    <span>{label(place)}</span>
+                    <span className="tabular-nums">{here.reduce((s, r) => s + r.count, 0)}</span>
+                  </h2>
+                  <ul>
+                    {types
+                      .filter((type) => countOf(here, place.id, type.id) !== 0)
+                      .map((type) => (
+                        <li key={type.id} className="flex items-baseline justify-between gap-3 border-t border-line px-4 py-2 text-lg">
+                          <span>{label(type)}</span>
+                          <span className="font-semibold tabular-nums">{countOf(here, place.id, type.id)}</span>
+                        </li>
+                      ))}
+                  </ul>
+                </section>
+              );
+            })}
           </div>
 
           {!!recent.data?.length && (
@@ -616,7 +622,7 @@ export function CattleReport() {
   };
 
   return (
-    <Shell title={t("cattle.report")} back={BACK}>
+    <Shell wide title={t("cattle.report")} back={BACK}>
       <div className="print:hidden">
         <MonthNav month={month} onChange={setMonth} />
         <div className="mt-3">
