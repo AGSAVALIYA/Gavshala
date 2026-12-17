@@ -3,7 +3,7 @@ import {
   ArrowLeftRight,
   ChevronRight,
   Download,
-  HandCoins,
+  HandHeart,
   History,
   ListChecks,
   Minus,
@@ -30,6 +30,7 @@ import {
   Loading,
   MonthNav,
   Notice,
+  sectionTitle,
   SectionTitle,
   Stepper,
   TextInput,
@@ -126,12 +127,12 @@ export function CattleHome() {
 
       {canRecord && (
         <div className="mt-5 grid grid-cols-2 gap-3">
-          <Link to="/cattle/in" className={`${linkButton} min-h-20 border-ok-deep bg-ok text-white`}>
-            <Plus className="size-7 shrink-0" aria-hidden />
+          <Link to="/cattle/in" className={`${linkButton} min-h-20 flex-col gap-0.5 border-ok-deep bg-ok py-2 text-xl font-bold text-white`}>
+            <Plus className="size-8 shrink-0" aria-hidden />
             {t("cattle.in")}
           </Link>
-          <Link to="/cattle/out" className={`${linkButton} min-h-20 border-bad-deep bg-bad text-white`}>
-            <Minus className="size-7 shrink-0" aria-hidden />
+          <Link to="/cattle/out" className={`${linkButton} min-h-20 flex-col gap-0.5 border-bad-deep bg-bad py-2 text-xl font-bold text-white`}>
+            <Minus className="size-8 shrink-0" aria-hidden />
             {t("cattle.out")}
           </Link>
           {activePlaces(places.data).length > 1 && (
@@ -144,16 +145,16 @@ export function CattleHome() {
       )}
 
       <div className="mt-3 grid grid-cols-2 gap-3">
-        <Link to="/cattle/report" className={plainLink}>
+        <Link to="/cattle/report" className={`${plainLink} flex-col gap-0.5 py-2`}>
           <TableProperties className="size-6 shrink-0" aria-hidden />
           {t("cattle.report")}
         </Link>
-        <Link to="/cattle/entries" className={plainLink}>
+        <Link to="/cattle/entries" className={`${plainLink} flex-col gap-0.5 py-2`}>
           <ListChecks className="size-6 shrink-0" aria-hidden />
           {t("cattle.entries")}
         </Link>
         <Link to="/cattle/aid" className={`${plainLink} col-span-2`}>
-          <HandCoins className="size-6 shrink-0" aria-hidden />
+          <HandHeart className="size-6 shrink-0" aria-hidden />
           {t("aid.title")}
         </Link>
       </div>
@@ -659,8 +660,8 @@ export function CattleEntryView() {
       <dl className="mt-5 overflow-hidden rounded-2xl border border-line bg-card">
         {facts.map(([k, v], i) => (
           <div key={k} className={`flex items-baseline justify-between gap-4 px-4 py-3 ${i ? "border-t border-line" : ""}`}>
-            <dt className="shrink-0 text-ink-soft">{k}</dt>
-            <dd className="text-right font-semibold">{v}</dd>
+            <dt className="min-w-0 flex-1 text-ink-soft">{k}</dt>
+            <dd className="max-w-[65%] text-right font-semibold [overflow-wrap:anywhere]">{v}</dd>
           </div>
         ))}
       </dl>
@@ -696,7 +697,7 @@ export function CattleEntryView() {
             {t("cattle.cancelConfirm")}
           </Button>
           <Button variant="plain" onClick={() => setAsking(false)}>
-            {t("common.back")}
+            {t("common.keep")}
           </Button>
         </div>
       )}
@@ -801,7 +802,7 @@ export function CattleReport() {
     setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
   };
 
-  const cellNum = "px-3 py-1.5";
+  const cellNum = "px-2 py-1.5 sm:px-3";
   return (
     <Shell wide title={t("cattle.report")} back={BACK}>
       <div className="space-y-3 print:hidden">
@@ -831,16 +832,16 @@ export function CattleReport() {
       ) : (
         <>
           {to < range.to && <p className="mt-3 text-ink-soft">{t("cattle.tillToday")}</p>}
-          <h2 className="mt-4 text-xl font-bold">{shownKind ? label(types.find((ty) => ty.id === shownKind)) : t("cattle.allTypes")}</h2>
+          <h2 className={sectionTitle}>{shownKind ? label(types.find((ty) => ty.id === shownKind)) : t("cattle.allTypes")}</h2>
           <div className="mt-2 overflow-x-auto rounded-2xl border border-line bg-card print:overflow-visible print:rounded-none">
             <table className="w-full border-collapse text-right tabular-nums" data-testid="register">
               <thead>
                 <tr className="bg-m-cattle text-white print:bg-transparent print:text-ink">
-                  <th className="px-3 py-2 text-left font-semibold">{t("cattle.day")}</th>
-                  <th className="px-3 py-2 font-semibold">{t("cattle.opening")}</th>
-                  <th className="px-3 py-2 font-semibold">{t("cattle.came")}</th>
-                  <th className="px-3 py-2 font-semibold">{t("cattle.left")}</th>
-                  <th className="px-3 py-2 font-bold">{t("cattle.closing")}</th>
+                  <th className="px-2 py-2 sm:px-3 text-left font-semibold">{t("cattle.day")}</th>
+                  <th className="px-2 py-2 sm:px-3 font-semibold">{t("cattle.opening")}</th>
+                  <th className="px-2 py-2 sm:px-3 font-semibold">{t("cattle.came")}</th>
+                  <th className="px-2 py-2 sm:px-3 font-semibold">{t("cattle.left")}</th>
+                  <th className="px-2 py-2 sm:px-3 font-bold">{t("cattle.closing")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -849,7 +850,7 @@ export function CattleReport() {
                   const left = total(d.out, shownKind);
                   return (
                     <tr key={d.date} className={`border-t border-line ${came || left ? "bg-m-cattle/5" : ""}`} data-day={d.date}>
-                      <th className="px-3 py-1.5 text-left font-semibold">{Number(d.date.slice(8))}</th>
+                      <th className="px-2 py-1.5 sm:px-3 text-left font-semibold">{Number(d.date.slice(8))}</th>
                       <td className={cellNum}>{total(d.opening, shownKind)}</td>
                       <td className={`${cellNum} ${came ? "font-semibold text-ok" : "text-ink-soft"}`}>{came ? `+${came}` : "–"}</td>
                       <td className={`${cellNum} ${left ? "font-semibold text-bad" : "text-ink-soft"}`}>{left ? `−${left}` : "–"}</td>
@@ -860,17 +861,17 @@ export function CattleReport() {
               </tbody>
               <tfoot>
                 <tr className="border-t-2 border-ink font-bold" data-testid="register-total">
-                  <th className="px-3 py-2 text-left">{t("cattle.monthTotal")}</th>
-                  <td className="px-3 py-2">{first ? total(first.opening, shownKind) : 0}</td>
-                  <td className="px-3 py-2 text-ok">+{sumOf((d) => d.in, shownKind)}</td>
-                  <td className="px-3 py-2 text-bad">−{sumOf((d) => d.out, shownKind)}</td>
-                  <td className="px-3 py-2">{last ? total(last.counts, shownKind) : 0}</td>
+                  <th className="px-2 py-2 sm:px-3 text-left">{t("cattle.monthTotal")}</th>
+                  <td className="px-2 py-2 sm:px-3">{first ? total(first.opening, shownKind) : 0}</td>
+                  <td className="px-2 py-2 sm:px-3 text-ok">+{sumOf((d) => d.in, shownKind)}</td>
+                  <td className="px-2 py-2 sm:px-3 text-bad">−{sumOf((d) => d.out, shownKind)}</td>
+                  <td className="px-2 py-2 sm:px-3">{last ? total(last.counts, shownKind) : 0}</td>
                 </tr>
                 <tr className="font-bold" data-testid="register-animal-days">
-                  <th className="px-3 py-2 text-left" colSpan={4}>
+                  <th className="px-2 py-2 sm:px-3 text-left" colSpan={4}>
                     {t("cattle.animalDays")}
                   </th>
-                  <td className="px-3 py-2">{number.format(sumOf((d) => d.counts, shownKind))}</td>
+                  <td className="px-2 py-2 sm:px-3">{number.format(sumOf((d) => d.counts, shownKind))}</td>
                 </tr>
               </tfoot>
             </table>
@@ -889,7 +890,7 @@ export function CattleReport() {
             </div>
           )}
 
-          <h2 className="mt-6 text-xl font-bold">{t("cattle.byType")}</h2>
+          <h2 className={sectionTitle}>{t("cattle.byType")}</h2>
           <div className="mt-2 overflow-x-auto rounded-2xl border border-line bg-card print:overflow-visible print:rounded-none">
             <table className="w-full border-collapse text-right tabular-nums">
               <thead>

@@ -18,6 +18,7 @@ import {
   inputClass,
   Loading,
   Notice,
+  plainLink,
   SectionTitle,
   TextInput,
   useToast,
@@ -31,8 +32,6 @@ const STALE_DAYS = 30;
 /** An FD this close to its last day is pointed out. */
 const SOON_DAYS = 30;
 
-const plainLink =
-  "pressable flex min-h-14 items-center justify-center gap-2 rounded-2xl border-x border-t border-line bg-card px-4 text-center text-lg font-semibold leading-tight";
 
 const sum = (list: number[]) => list.reduce((s, n) => s + n, 0);
 const rupees = (paise: number | null | undefined) => (paise ? String(paise / 100) : "");
@@ -204,7 +203,7 @@ export function MoneyHome() {
     <Shell title={t("money.title")} back="/" side={side}>
       <SectionTitle>{t("money.accounts")}</SectionTitle>
       {accounts.length === 0 ? (
-        <Empty>{t("money.noAccounts")}</Empty>
+        <Empty hint={canManage ? t("common.emptyAddHint", { button: t("money.addAccount") }) : undefined}>{t("money.noAccounts")}</Empty>
       ) : (
         <ul className="space-y-2">
           {accounts.map((a) => (
@@ -261,8 +260,8 @@ export function MoneyHome() {
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex items-baseline justify-between gap-4 border-b border-line py-2.5 last:border-0">
-      <dt className="shrink-0 text-ink-soft">{label}</dt>
-      <dd className="text-right text-lg font-semibold">{children}</dd>
+      <dt className="min-w-0 flex-1 text-ink-soft">{label}</dt>
+      <dd className="max-w-[65%] text-right text-lg font-semibold [overflow-wrap:anywhere]">{children}</dd>
     </div>
   );
 }
@@ -332,7 +331,7 @@ export function AccountView() {
             {t("common.save")}
           </Button>
           <Button variant="plain" onClick={() => setAsking(false)}>
-            {t("common.back")}
+            {t("common.keep")}
           </Button>
         </form>
       )}
@@ -436,10 +435,10 @@ function AccountFormInner({ existing }: { existing?: BankAccount }) {
         <Field label={t("money.bankName")}>
           <TextInput value={bankName} onChange={(e) => setBankName(e.target.value)} required maxLength={80} />
         </Field>
-        <Field label={t("money.branch")}>
+        <Field label={t("money.branch")} optional>
           <TextInput value={branch} onChange={(e) => setBranch(e.target.value)} maxLength={60} />
         </Field>
-        <Field label={t("money.accountNo")}>
+        <Field label={t("money.accountNo")} optional>
           <TextInput inputMode="numeric" value={accountNo} onChange={(e) => setAccountNo(e.target.value)} maxLength={30} />
         </Field>
         <div>
@@ -684,13 +683,13 @@ function CloseDeposit({ d, onBack }: { d: FixedDeposit; onBack: () => void }) {
               className={inputClass}
             />
           </Field>
-          <Field label={`${t("money.rate")} (%)`}>
+          <Field label={`${t("money.rate")} (%)`} optional>
             <TextInput inputMode="decimal" value={newRate} onChange={onlyMoney(setNewRate)} maxLength={5} />
           </Field>
-          <Field label={`${t("money.maturityAmount")} (₹)`} help={t("money.maturityAmountHelp")}>
+          <Field label={`${t("money.maturityAmount")} (₹)`} optional help={t("money.maturityAmountHelp")}>
             <TextInput inputMode="decimal" value={newMaturity} onChange={onlyMoney(setNewMaturity)} />
           </Field>
-          <Field label={t("money.fdNo")}>
+          <Field label={t("money.fdNo")} optional>
             <TextInput value={newFdNo} onChange={(e) => setNewFdNo(e.target.value)} maxLength={40} />
           </Field>
         </div>
@@ -700,7 +699,7 @@ function CloseDeposit({ d, onBack }: { d: FixedDeposit; onBack: () => void }) {
         {t(renewed ? "money.saveRenewed" : "money.closeDeposit")}
       </Button>
       <Button variant="plain" onClick={onBack}>
-        {t("common.back")}
+        {t("common.keep")}
       </Button>
     </form>
   );
@@ -791,14 +790,14 @@ function DepositFormInner({ existing, banks }: { existing?: FixedDeposit; banks:
               className={inputClass}
             />
           </Field>
-          <Field label={`${t("money.rate")} (%)`}>
+          <Field label={`${t("money.rate")} (%)`} optional>
             <TextInput inputMode="decimal" value={rate} onChange={onlyMoney(setRate)} maxLength={5} />
           </Field>
-          <Field label={`${t("money.maturityAmount")} (₹)`} help={t("money.maturityAmountHelp")}>
+          <Field label={`${t("money.maturityAmount")} (₹)`} optional help={t("money.maturityAmountHelp")}>
             <TextInput inputMode="decimal" value={maturity} onChange={onlyMoney(setMaturity)} />
           </Field>
         </div>
-        <Field label={t("money.fdNo")}>
+        <Field label={t("money.fdNo")} optional>
           <TextInput value={fdNo} onChange={(e) => setFdNo(e.target.value)} maxLength={40} />
         </Field>
         <div>

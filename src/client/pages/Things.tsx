@@ -7,6 +7,7 @@ import { formatRupees, rupeesToPaise } from "../../shared/money";
 import type { Asset } from "../../shared/types";
 import { Shell } from "../components/Shell";
 import {
+  bigLink,
   Button,
   Check,
   Choices,
@@ -15,6 +16,7 @@ import {
   inputClass,
   Loading,
   Notice,
+  plainLink,
   SectionTitle,
   Stepper,
   TextInput,
@@ -36,10 +38,7 @@ import {
 } from "../lib/data";
 
 const BACK = "/things";
-const bigLink =
-  "pressable flex min-h-16 items-center justify-center gap-2 rounded-2xl border-m-things-deep bg-m-things px-5 text-center text-xl font-bold leading-tight text-white";
-const plainLink =
-  "pressable flex min-h-14 items-center justify-center gap-2 rounded-2xl border-x border-t border-line bg-card px-4 text-center text-lg font-semibold leading-tight";
+const bigLinkClass = bigLink("bg-m-things border-m-things-deep");
 
 const conditionBadge: Record<Asset["condition"], string> = {
   good: "",
@@ -130,7 +129,7 @@ export function ThingList() {
   const side = (
     <>
       {canAdd && (
-        <Link to="/things/new" className={bigLink}>
+        <Link to="/things/new" className={bigLinkClass}>
           <Plus className="size-7" aria-hidden />
           {t("things.add")}
         </Link>
@@ -162,7 +161,7 @@ export function ThingList() {
   return (
     <Shell title={t("things.title")} back="/" side={side}>
       {all.length === 0 ? (
-        <Empty>{t("things.empty")}</Empty>
+        <Empty hint={canAdd ? t("common.emptyAddHint", { button: t("things.add") }) : undefined}>{t("things.empty")}</Empty>
       ) : (
         <>
           {shown.map((g) => (
@@ -318,10 +317,10 @@ function ThingFormInner({ existing }: { existing?: Asset }) {
             options={(["good", "repair", "unusable"] as const).map((c) => ({ value: c, label: t(`things.conditions.${c}`) }))}
           />
         </div>
-        <Field label={t("things.boughtOn")}>
+        <Field label={t("things.boughtOn")} optional>
           <input type="date" value={boughtOn} onChange={(e) => setBoughtOn(e.target.value)} className={inputClass} />
         </Field>
-        <Field label={`${t("things.cost")} (₹)`}>
+        <Field label={`${t("things.cost")} (₹)`} optional>
           <TextInput inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value.replace(/[^\d.]/g, ""))} />
         </Field>
         <Field label={t("things.note")}>

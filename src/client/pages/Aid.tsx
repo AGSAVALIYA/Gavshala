@@ -9,6 +9,7 @@ import { formatRupees, rupeesToPaise } from "../../shared/money";
 import type { AidClaim } from "../../shared/types";
 import { Shell } from "../components/Shell";
 import {
+  bigLink,
   Button,
   Choices,
   DayChoice,
@@ -17,8 +18,10 @@ import {
   Loading,
   MonthNav,
   Notice,
+  plainLink,
   RowLink,
   SectionTitle,
+  sectionTitle,
   TextInput,
   useToast,
 } from "../components/ui";
@@ -26,10 +29,7 @@ import { api } from "../lib/api";
 import { useAid, useCan, useDayText, useErrorText, useLabel, usePlaces, useSettings } from "../lib/data";
 
 const BACK = "/cattle/aid";
-const bigLink =
-  "pressable flex min-h-16 items-center justify-center gap-2 rounded-2xl border-m-cattle-deep bg-m-cattle px-5 text-xl font-bold text-white";
-const plainLink =
-  "pressable flex min-h-14 items-center justify-center gap-2 rounded-2xl border-x border-t border-line bg-card px-4 text-center text-lg font-semibold leading-tight";
+const bigLinkClass = bigLink("bg-m-cattle border-m-cattle-deep");
 
 /** What a period brings as per the register today, for one place or all together. */
 function useExpected(placeId: string | null, from: string, to: string, enabled: boolean) {
@@ -124,7 +124,7 @@ export function AidHome() {
         <span className="font-bold tabular-nums text-ok">{formatRupees(sum(received, (c) => c.receivedPaise))}</span>
       </div>
       {canManage && (
-        <Link to="/cattle/aid/new" className={`${bigLink} mt-3`}>
+        <Link to="/cattle/aid/new" className={`${bigLinkClass} mt-3`}>
           <Plus className="size-7" aria-hidden />
           {t("aid.add")}
         </Link>
@@ -138,12 +138,12 @@ export function AidHome() {
       {aid.isLoading ? (
         <Loading />
       ) : all.length === 0 ? (
-        <Empty>{t("aid.none")}</Empty>
+        <Empty hint={canManage ? t("common.emptyAddHint", { button: t("aid.add") }) : undefined}>{t("aid.none")}</Empty>
       ) : (
         <>
           {waiting.length > 0 && (
             <>
-              <h2 className="mb-2 text-xl font-bold">{t("aid.waitingList")}</h2>
+              <h2 className={sectionTitle}>{t("aid.waitingList")}</h2>
               <ul className="space-y-2">{waiting.map(row)}</ul>
             </>
           )}
@@ -394,8 +394,8 @@ export function AidView() {
       <dl className="mt-5 overflow-hidden rounded-2xl border border-line bg-card">
         {facts.map(([k, v], i) => (
           <div key={k} className={`flex items-baseline justify-between gap-4 px-4 py-3 ${i ? "border-t border-line" : ""}`}>
-            <dt className="shrink-0 text-ink-soft">{k}</dt>
-            <dd className="text-right font-semibold">{v}</dd>
+            <dt className="min-w-0 flex-1 text-ink-soft">{k}</dt>
+            <dd className="max-w-[65%] text-right font-semibold [overflow-wrap:anywhere]">{v}</dd>
           </div>
         ))}
       </dl>
@@ -443,7 +443,7 @@ export function AidView() {
             {t("aid.receiveConfirm")}
           </Button>
           <Button variant="plain" onClick={() => setAsking(null)}>
-            {t("common.back")}
+            {t("common.keep")}
           </Button>
         </div>
       )}
@@ -458,7 +458,7 @@ export function AidView() {
             {t("aid.rejectConfirm")}
           </Button>
           <Button variant="plain" onClick={() => setAsking(null)}>
-            {t("common.back")}
+            {t("common.keep")}
           </Button>
         </div>
       )}
@@ -474,7 +474,7 @@ export function AidView() {
             {t("aid.undoConfirm")}
           </Button>
           <Button variant="plain" onClick={() => setAsking(null)}>
-            {t("common.back")}
+            {t("common.keep")}
           </Button>
         </div>
       )}

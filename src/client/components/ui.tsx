@@ -1,10 +1,12 @@
-import { ChevronLeft, ChevronRight, CircleCheck, Minus, Plus, TriangleAlert } from "lucide-react";
+import { ChevronLeft, ChevronRight, CircleCheck, Inbox, Minus, Pencil, Phone, Plus, TriangleAlert } from "lucide-react";
+import { useQueryClient, type Query } from "@tanstack/react-query";
 import {
   createContext,
   useCallback,
   useContext,
   useRef,
   useState,
+  useSyncExternalStore,
   type ButtonHTMLAttributes,
   type InputHTMLAttributes,
   type ReactNode,
@@ -13,6 +15,7 @@ import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
 import { addDays, addMonths, todayIST } from "../../shared/dates";
 import { latinDigits } from "../../shared/land";
+import { ApiError } from "../lib/api";
 
 type Variant = "primary" | "ok" | "bad" | "plain" | "danger";
 
@@ -43,18 +46,33 @@ export function Button({
   );
 }
 
+/** The main coloured button of a part of the app, as a link. Pass the part's colours, e.g. "bg-m-land border-m-land-deep". */
+export const bigLink = (color: string) =>
+  `pressable flex min-h-16 items-center justify-center gap-2 rounded-2xl px-5 text-center text-xl font-bold leading-tight text-white ${color}`;
+
+/** A white button-like link for the other things a screen offers. */
+export const plainLink =
+  "pressable flex min-h-14 items-center justify-center gap-2 rounded-2xl border-x border-t border-line bg-card px-4 text-center text-lg font-semibold leading-tight";
+
 export function Field({
   label,
   help,
+  optional,
   children,
 }: {
   label: string;
   help?: string;
+  /** May be left empty: adds "(if any)" after the label, the way the other such labels already read. */
+  optional?: boolean;
   children: ReactNode;
 }) {
+  const { t } = useTranslation();
   return (
     <label className="block">
-      <span className="mb-1.5 block font-semibold">{label}</span>
+      <span className="mb-1.5 block font-semibold">
+        {label}
+        {optional && ` (${t("common.ifAny")})`}
+      </span>
       {children}
       {help && <span className="mt-1 block text-sm text-ink-soft">{help}</span>}
     </label>
@@ -222,7 +240,7 @@ export function MonthNav({ month, onChange }: { month: string; onChange: (month:
       <button type="button" className={arrow} aria-label={t("common.prevMonth")} onClick={() => onChange(addMonths(month, -1))}>
         <ChevronLeft className="size-7" aria-hidden />
       </button>
-      <p className="flex-1 text-center text-2xl font-bold">{name}</p>
+      <p className="min-w-0 flex-1 text-center text-xl font-bold leading-tight sm:text-2xl">{name}</p>
       <button
         type="button"
         className={arrow}
@@ -243,25 +261,89 @@ export function RowLink({
   title,
   sub,
   dim,
+  action,
 }: {
   to: string;
   lead?: ReactNode;
   title: ReactNode;
   sub?: ReactNode;
   dim?: boolean;
+  /** A button of its own at the right end of the row (such as "call"), outside the part that opens the screen. */
+  action?: ReactNode;
 }) {
+  const inner = (
+    <>
+      {lead}
+      <span className="min-w-0 flex-1">
+        <span className="block text-lg font-semibold leading-tight break-words">{title}</span>
+        {sub && <span className="mt-0.5 block text-sm leading-snug text-ink-soft">{sub}</span>}
+      </span>
+      {/* With a button at the end, the arrow would sit between two things to press; the row is still one big link. */}
+      {!action && <ChevronRight className="size-5 shrink-0 text-ink-soft" aria-hidden />}
+    </>
+  );
+  if (!action) {
+    return (
+      <Link
+        to={to}
+        className={`flex min-h-16 items-center gap-3 rounded-2xl border border-line bg-card px-3 py-2.5 hover:border-ink-soft/40 ${dim ? "opacity-60" : ""}`}
+      >
+        {inner}
+      </Link>
+    );
+  }
+  return (
+    <div className={`flex items-center rounded-2xl border border-line bg-card hover:border-ink-soft/40 ${dim ? "opacity-60" : ""}`}>
+      <Link to={to} className="flex min-h-16 min-w-0 flex-1 items-center gap-3 rounded-2xl py-2.5 pl-3 pr-2">
+        {inner}
+      </Link>
+      <span className="shrink-0 py-2 pr-2">{action}</span>
+    </div>
+  );
+}
+
+/** A small "Edit" button at the top right of a card, big enough for a thumb. */
+export function EditLink({ to }: { to: string }) {
+  const { t } = useTranslation();
   return (
     <Link
       to={to}
-      className={`flex min-h-16 items-center gap-3 rounded-2xl border border-line bg-card px-3 py-2.5 ${dim ? "opacity-60" : ""}`}
+      className="pressable flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border-x border-t border-line bg-card px-3 font-semibold text-brand"
     >
-      {lead}
-      <span className="min-w-0 flex-1">
-        <span className="block text-lg font-semibold leading-tight">{title}</span>
-        {sub && <span className="block text-sm leading-snug text-ink-soft">{sub}</span>}
-      </span>
-      <ChevronRight className="size-5 shrink-0 text-ink-soft" aria-hidden />
+      <Pencil className="size-4" aria-hidden />
+      {t("common.edit")}
     </Link>
+  );
+}
+
+/** A green phone button that dials the number. */
+export function CallButton({ phone, name }: { phone: string; name: string }) {
+  const { t } = useTranslation();
+  return (
+    <a
+      href={`tel:+91${phone}`}
+      aria-label={`${t("people.call")}: ${name}`}
+      className="pressable flex size-12 shrink-0 items-center justify-center rounded-2xl border-ok-deep bg-ok text-white"
+    >
+      <Phone className="size-6" aria-hidden />
+    </a>
+  );
+}
+
+/** Two or three totals side by side, such as money in, money out and what is left. */
+export function Stats({ items }: { items: { label: string; value: ReactNode; tone?: string }[] }) {
+  return (
+    <dl
+      className="@container grid overflow-hidden rounded-2xl border border-line bg-card text-center"
+      style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}
+    >
+      {items.map((it, i) => (
+        <div key={it.label} className={`px-1.5 py-3 ${i ? "border-l border-line" : ""}`}>
+          <dt className="text-sm leading-snug text-ink-soft">{it.label}</dt>
+          <dd className={`text-lg font-bold leading-tight tabular-nums [overflow-wrap:anywhere] @sm:text-xl ${it.tone ?? "text-ink"}`}>{it.value}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
@@ -299,21 +381,51 @@ export function Avatar({ name, id, size = "md" }: { name: string; id: string; si
   );
 }
 
+/** Shown while a screen's details come from the server. It appears only after a moment, so a quick answer does not flash. */
 export function Loading() {
   const { t } = useTranslation();
-  return <p className="py-10 text-center text-ink-soft">{t("common.loading")}</p>;
-}
-
-export function Empty({ children }: { children: ReactNode }) {
   return (
-    <p className="rounded-2xl border-2 border-dashed border-line px-4 py-8 text-center text-ink-soft">
-      {children}
-    </p>
+    <div aria-busy="true" className="appear flex flex-col items-center gap-3 py-12 text-ink-soft">
+      <span className="spinner" aria-hidden />
+      <span>{t("common.loading")}</span>
+    </div>
   );
 }
 
+/** A list or detail that could not be fetched (no network, or the server failed), as opposed to a "no" from the server. */
+export const failedToLoad = (q: Query) =>
+  q.state.status === "error" &&
+  q.getObserversCount() > 0 &&
+  q.queryKey[0] !== "me" &&
+  (!(q.state.error instanceof ApiError) || q.state.error.status === 0 || q.state.error.status >= 500);
+
+/** True while something on the screen could not be fetched; the frame then says so and offers to try again. */
+export function useLoadFailed() {
+  const cache = useQueryClient().getQueryCache();
+  return useSyncExternalStore(
+    useCallback((changed) => cache.subscribe(changed), [cache]),
+    () => cache.getAll().some(failedToLoad),
+  );
+}
+
+/** Nothing to show yet. `hint` says what to do about it, for someone who can. */
+export function Empty({ children, hint }: { children: ReactNode; hint?: ReactNode }) {
+  // A list that did not arrive is not an empty list; the "could not load" message above says what happened.
+  if (useLoadFailed()) return null;
+  return (
+    <div className="flex flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-line px-4 py-8 text-center">
+      <Inbox className="size-9 text-ink-soft/70" aria-hidden />
+      <p className="font-semibold text-ink">{children}</p>
+      {hint && <p className="text-ink-soft">{hint}</p>}
+    </div>
+  );
+}
+
+/** The heading of one part of a screen. Every screen uses this one size, so the parts look alike everywhere. */
+export const sectionTitle = "mb-2 mt-6 text-xl font-bold leading-tight";
+
 export function SectionTitle({ children }: { children: ReactNode }) {
-  return <h2 className="mb-2 mt-6 text-base font-bold text-ink-soft">{children}</h2>;
+  return <h2 className={sectionTitle}>{children}</h2>;
 }
 
 // ---- A short "done" message that shows after saving.

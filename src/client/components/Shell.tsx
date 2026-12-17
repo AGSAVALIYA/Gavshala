@@ -1,10 +1,38 @@
-import { ArrowLeft } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, RotateCw, WifiOff } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate } from "react-router";
 import { fullName, useMe } from "../lib/data";
 import { HOME, useModules, type Module } from "../lib/modules";
-import { Avatar } from "./ui";
+import { Avatar, failedToLoad, useLoadFailed } from "./ui";
+
+/**
+ * When something on the screen could not be fetched, the screen would otherwise look empty ("no members yet").
+ * This says plainly that it did not come, and offers to try again.
+ */
+function LoadFailed() {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const failed = useLoadFailed();
+  if (!failed) return null;
+  return (
+    <div role="alert" className="mb-4 flex flex-col gap-3 rounded-2xl border-2 border-bad/40 bg-bad/10 p-4 sm:flex-row sm:items-center">
+      <p className="flex flex-1 items-start gap-2 font-medium text-bad">
+        <WifiOff className="mt-0.5 size-5 shrink-0" aria-hidden />
+        {t("common.loadFailed")}
+      </p>
+      <button
+        type="button"
+        onClick={() => void qc.refetchQueries({ predicate: failedToLoad })}
+        className="pressable flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-2xl border-x border-t border-line bg-card px-4 font-semibold"
+      >
+        <RotateCw className="size-5" aria-hidden />
+        {t("common.retry")}
+      </button>
+    </div>
+  );
+}
 
 /** On a computer screen: every part of the app down the left side, one click away. */
 function SideNav() {
@@ -90,6 +118,12 @@ export function Shell({
   const width = side || wide ? "lg:max-w-7xl" : "lg:max-w-2xl";
   return (
     <div className="min-h-dvh lg:pl-72 print:pl-0">
+      <a
+        href="#main"
+        className="sr-only z-30 rounded-2xl bg-card px-4 py-3 font-semibold focus:not-sr-only focus:fixed focus:left-2 focus:top-2"
+      >
+        {t("common.skipToContent")}
+      </a>
       <SideNav />
       <header className="sticky top-0 z-10">
         <div className="bg-brand text-white">
@@ -109,7 +143,7 @@ export function Shell({
                 <ArrowLeft className="size-7" aria-hidden />
               </button>
             )}
-            <h1 className={`min-w-0 flex-1 truncate text-2xl font-bold ${back ? "" : "pl-2"}`}>
+            <h1 className={`line-clamp-2 min-w-0 flex-1 py-1 text-2xl font-bold leading-snug ${back ? "" : "pl-2"}`}>
               {title}
             </h1>
             {right}
@@ -117,7 +151,8 @@ export function Shell({
         </div>
         <div className="toran" aria-hidden />
       </header>
-      <main className={`mx-auto max-w-xl px-4 pb-24 pt-4 lg:mx-0 lg:px-8 lg:pt-6 ${width}`}>
+      <main id="main" tabIndex={-1} className={`mx-auto max-w-xl px-4 pb-24 pt-4 focus:outline-none lg:mx-0 lg:px-8 lg:pt-6 ${width}`}>
+        <LoadFailed />
         {side ? (
           <div className="lg:grid lg:grid-cols-[22rem_minmax(0,1fr)] lg:items-start lg:gap-8">
             <div className="lg:sticky lg:top-24">{side}</div>

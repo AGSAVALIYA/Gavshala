@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, HandCoins, History, ListPlus, MapPin, Plus, ShieldCheck } from "lucide-react";
+import { ArrowRight, History, ListPlus, MapPin, Plus, ShieldCheck, SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
@@ -11,6 +11,7 @@ import { LISTS } from "../../shared/schemas";
 import type { AuditEntry, LandUse, ListItem, ListName, Named, Place, Role } from "../../shared/types";
 import { Shell } from "../components/Shell";
 import {
+  bigLink,
   Button,
   Check,
   Empty,
@@ -18,6 +19,7 @@ import {
   Loading,
   Notice,
   RowLink,
+  sectionTitle,
   TextInput,
   useToast,
 } from "../components/ui";
@@ -44,8 +46,7 @@ import {
 } from "../lib/data";
 
 const badge = "flex size-12 shrink-0 items-center justify-center rounded-full bg-m-settings text-white";
-const addButton =
-  "pressable mb-4 flex min-h-14 items-center justify-center gap-2 rounded-2xl border-m-settings-deep bg-m-settings px-5 text-lg font-semibold text-white";
+const addButton = `${bigLink("bg-m-settings border-m-settings-deep")} mb-4`;
 
 export function SettingsMenu() {
   const { t } = useTranslation();
@@ -53,7 +54,7 @@ export function SettingsMenu() {
     { on: useCan("places.manage"), to: "/settings/places", icon: <MapPin className="size-6" aria-hidden />, key: "places" },
     { on: useCan("roles.manage"), to: "/settings/roles", icon: <ShieldCheck className="size-6" aria-hidden />, key: "roles" },
     { on: useCan("lists.manage"), to: "/settings/lists", icon: <ListPlus className="size-6" aria-hidden />, key: "lists" },
-    { on: useCan("lists.manage"), to: "/settings/aid", icon: <HandCoins className="size-6" aria-hidden />, key: "aid" },
+    { on: useCan("lists.manage"), to: "/settings/aid", icon: <SlidersHorizontal className="size-6" aria-hidden />, key: "aid" },
     { on: useCan("audit.view"), to: "/history", icon: <History className="size-6" aria-hidden />, key: "history" },
   ];
   return (
@@ -208,7 +209,7 @@ export function RoleList() {
                 to={`/settings/roles/${r.id}`}
                 lead={<span className={badge}><ShieldCheck className="size-6" aria-hidden /></span>}
                 title={label(r)}
-                sub={summary(r)}
+                sub={<span className="line-clamp-2">{summary(r)}</span>}
               />
             </li>
           ))}
@@ -313,7 +314,7 @@ export function ListsPage() {
       ) : (
         LISTS.map((list) => (
           <section key={list} className="mb-6">
-            <h2 className="mb-2 text-xl font-bold">{t(`lists.${list}`)}</h2>
+            <h2 className={sectionTitle}>{t(`lists.${list}`)}</h2>
             <ul className="space-y-2">
               {(lists.data ?? [])
                 .filter((i) => i.list === list)

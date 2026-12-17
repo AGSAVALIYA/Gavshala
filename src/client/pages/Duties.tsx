@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Phone, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
@@ -8,14 +8,18 @@ import type { Duty, Person } from "../../shared/types";
 import { Shell } from "../components/Shell";
 import {
   Avatar,
+  bigLink,
   Button,
+  CallButton,
   Check,
   Choices,
+  EditLink,
   Empty,
   Field,
   inputClass,
   Loading,
   Notice,
+  sectionTitle,
   TextInput,
   useToast,
 } from "../components/ui";
@@ -29,7 +33,7 @@ export function Carer({ person, role }: { person: Person | undefined; role: stri
   if (!person) return null;
   return (
     <div className="flex items-center gap-3 border-t border-line px-3 py-2">
-      <Link to={`/people/${person.id}`} className="flex min-w-0 flex-1 items-center gap-3">
+      <Link to={`/people/${person.id}`} className="flex min-h-12 min-w-0 flex-1 items-center gap-3">
         <Avatar name={person.name} id={person.id} />
         <span className="min-w-0">
           <span className="block text-lg font-semibold leading-tight">{fullName(person.name, person.honorific)}</span>
@@ -38,15 +42,7 @@ export function Carer({ person, role }: { person: Person | undefined; role: stri
           {!person.isActive && <span className="block text-sm font-semibold text-bad">{t("duties.hasLeft")}</span>}
         </span>
       </Link>
-      {person.phone && person.isActive && (
-        <a
-          href={`tel:+91${person.phone}`}
-          aria-label={`${t("people.call")}: ${person.name}`}
-          className="pressable flex size-12 shrink-0 items-center justify-center rounded-2xl border-ok-deep bg-ok text-white"
-        >
-          <Phone className="size-6" aria-hidden />
-        </a>
-      )}
+      {person.phone && person.isActive && <CallButton phone={person.phone} name={person.name} />}
     </div>
   );
 }
@@ -83,7 +79,7 @@ export function DutyList() {
       {canManage && (
         <Link
           to="/duties/new"
-          className="pressable mb-4 flex min-h-14 items-center justify-center gap-2 rounded-2xl border-m-people-deep bg-m-people px-5 text-lg font-semibold text-white"
+          className={`${bigLink("bg-m-people border-m-people-deep")} mb-4`}
         >
           <Plus className="size-6" aria-hidden />
           {t("duties.add")}
@@ -92,11 +88,11 @@ export function DutyList() {
       {duties.isLoading ? (
         <Loading />
       ) : !groups.length ? (
-        <Empty>{t("duties.empty")}</Empty>
+        <Empty hint={canManage ? t("common.emptyAddHint", { button: t("duties.add") }) : undefined}>{t("duties.empty")}</Empty>
       ) : (
         groups.map((g) => (
           <section key={g.title} className="mb-6">
-            <h2 className="mb-2 text-xl font-bold">{g.title}</h2>
+            <h2 className={sectionTitle}>{g.title}</h2>
             <ul className="space-y-3">
               {g.items.map((d) => (
                 <li key={d.id} className={`overflow-hidden rounded-2xl border border-line bg-card ${d.isActive ? "" : "opacity-60"}`}>
@@ -106,9 +102,7 @@ export function DutyList() {
                       {d.note && <p className="text-sm text-ink-soft">{d.note}</p>}
                     </div>
                     {canManage && (
-                      <Link to={`/duties/${d.id}`} className="shrink-0 font-semibold text-brand underline">
-                        {t("common.edit")}
-                      </Link>
+                      <EditLink to={`/duties/${d.id}`} />
                     )}
                   </div>
                   <Carer person={find(d.mainPersonId)} role={t("duties.main")} />

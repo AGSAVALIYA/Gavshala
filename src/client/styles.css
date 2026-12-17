@@ -71,8 +71,13 @@ body {
 }
 
 :focus-visible {
-  outline: 3px solid var(--color-saffron);
+  /* Dark on the cream pages so it is easy to see where the keyboard is; light on the red bars. */
+  outline: 3px solid var(--color-ink);
   outline-offset: 2px;
+}
+.bg-brand :focus-visible,
+.bg-brand:focus-visible {
+  outline-color: #fff;
 }
 
 /* A toran (festive door hanging) under the header. */
@@ -101,9 +106,32 @@ body {
 }
 .shake { animation: shake 320ms ease-in-out; }
 
+/* A quiet turning ring while something loads. */
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+.spinner {
+  display: block;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 999px;
+  border: 4px solid var(--color-line);
+  border-top-color: var(--color-brand);
+  animation: spin 900ms linear infinite;
+}
+
+/* Comes in only after a short wait, so a quick answer does not make the screen flicker. */
+@keyframes appear {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.appear { animation: appear 200ms ease-out 350ms both; }
+
 @media (prefers-reduced-motion: reduce) {
   .pop, .shake { animation: none; }
   .pressable { transition: none; }
+  .spinner { animation-duration: 2.4s; }
+  .appear { animation: none; }
 }
 
 /* On a wide enough pane (a computer screen), a long list runs in two columns. */
@@ -152,4 +180,13 @@ body {
 }
 .leaflet-tooltip.map-name::before {
   display: none;
+}
+
+/* The map's zoom buttons, big enough for a thumb (the map's own style is loaded later, hence the longer rule). */
+.leaflet-container .leaflet-control-zoom a.leaflet-control-zoom-in,
+.leaflet-container .leaflet-control-zoom a.leaflet-control-zoom-out {
+  width: 44px;
+  height: 44px;
+  line-height: 44px;
+  font-size: 24px;
 }

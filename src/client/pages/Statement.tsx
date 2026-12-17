@@ -8,15 +8,23 @@ import { formatRupees } from "../../shared/money";
 import { decodeStatement, fitsAccount, numberTwins, parseStatement, type ParsedStatement } from "../../shared/statement";
 import type { BankTxn, ImportResult } from "../../shared/types";
 import { Shell } from "../components/Shell";
-import { Button, Check, Empty, Loading, MonthNav, Notice, SectionTitle, useToast } from "../components/ui";
+import {
+  bigLink,
+  Button,
+  Check,
+  Empty,
+  Loading,
+  MonthNav,
+  Notice,
+  plainLink,
+  SectionTitle,
+  useToast,
+} from "../components/ui";
 import { api } from "../lib/api";
 import { useCan, useDayText, useErrorText, useFinance, useTxns } from "../lib/data";
 
 const PART = 500;
-const bigLink =
-  "pressable flex min-h-16 items-center justify-center gap-2 rounded-2xl border-m-bank-deep bg-m-bank px-5 text-center text-xl font-bold leading-tight text-white";
-const plainLink =
-  "pressable flex min-h-14 items-center justify-center gap-2 rounded-2xl border-x border-t border-line bg-card px-4 text-center text-lg font-semibold leading-tight";
+const bigLinkClass = bigLink("bg-m-bank border-m-bank-deep");
 
 const sum = (list: number[]) => list.reduce((s, n) => s + n, 0);
 /** "…4521": the last digits are enough to tell accounts apart. */
@@ -246,7 +254,7 @@ export function StatementImport() {
           e.target.value = "";
         }}
       />
-      <button type="button" className={`${bigLink} mt-4 w-full`} onClick={() => picker.current?.click()} disabled={busy}>
+      <button type="button" className={`${bigLinkClass} mt-4 w-full`} onClick={() => picker.current?.click()} disabled={busy}>
         <FileUp className="size-7" aria-hidden />
         {t(parsed ? "money.chooseOther" : "money.chooseFile")}
       </button>
