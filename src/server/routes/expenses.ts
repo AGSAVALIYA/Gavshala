@@ -13,7 +13,7 @@ import { attachments, auditLog, expenses, masterItems, people, places, reimburse
 import type { AppEnv, Auth, DB } from "../env";
 import { ApiError, notFound } from "../errors";
 import { body } from "../validate";
-import { assertOpenEvent } from "./events";
+import { assertOpenEvent, closedEventIds } from "./events";
 import { assertSeesDeposits } from "./finance";
 import { maySeeLandPapers } from "./land";
 import { readSettings } from "./lists";
@@ -62,9 +62,16 @@ function rights(auth: Auth, row: Row, trusteeAbovePaise: number, edits: EditRow[
 }
 
 async function toExpenses(db: DB, auth: Auth, rows: Row[], files: FileRow[], edits: EditRow[]) {
-  const [{ expenseTrusteeAbovePaise }, personOf] = await Promise.all([readSettings(db), personOfLogin(db)]);
-  return rows.map(
-    (r): Expense => ({
+  const [{ expenseTrusteeAbovePaise }, personOf, closed] = await Promise.all([
+    readSettings(db),
+    personOfLogin(db),
+    closedEventIds(db),
+  ]);
+  return rows.map((r): Expense => {
+    const may = rights(auth, r, expenseTrusteeAbovePaise, edits);
+    // A closed event's account is final, so the screens offer no edit or reject for its expenses.
+    const locked = !!r.eventId && closed.has(r.eventId);
+    return {
       id: r.id,
       date: r.date,
       amountPaise: r.amountPaise,
@@ -85,9 +92,11 @@ async function toExpenses(db: DB, auth: Auth, rows: Row[], files: FileRow[], edi
       attachmentIds: filesOf(files, "expense", r.id),
       payPhotoIds: filesOf(files, "expense_pay", r.id),
       reimbursementId: r.reimbursementId,
-      ...rights(auth, r, expenseTrusteeAbovePaise, edits),
-    }),
-  );
+      ...may,
+      canEdit: may.canEdit && !locked,
+      canReject: may.canReject && !locked,
+    };
+  });
 }
 
 /** One expense, for someone who may see it: its spender, whoever entered it, a mandal's lead, or those who see all. */

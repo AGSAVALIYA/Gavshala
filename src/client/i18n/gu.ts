@@ -1006,6 +1006,10 @@ export const gu = {
       import: "સ્ટેટમેન્ટ ચડાવ્યું",
     },
     fields: {
+      fromMonth: "કયા મહિનાથી",
+      leftOn: "છોડ્યાની તારીખ",
+      renewedFrom: "કઈ FDમાંથી નવી",
+      renewedInto: "નવી FD",
       surveyNo: "સર્વે નંબર",
       areaValue: "માપ",
       areaUnit: "એકમ",

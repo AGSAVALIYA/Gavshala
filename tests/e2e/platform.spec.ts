@@ -424,7 +424,7 @@ test.describe("members, mandals, places, lists, roles", () => {
       for (const e of rows) {
         const keys = [`history.actions.${e.action}`, `history.entities.${e.entity}`];
         for (const field of Object.keys({ ...e.before, ...e.after })) {
-          if (!["transferId", "attachmentIds", "payPhotoIds", "key", "id"].includes(field)) keys.push(`history.fields.${field}`);
+          if (!["transferId", "inId", "attachmentIds", "payPhotoIds", "key", "id"].includes(field)) keys.push(`history.fields.${field}`);
         }
         for (const k of keys) if (!has(gu, k) || !has(en, k)) missing.add(k);
       }

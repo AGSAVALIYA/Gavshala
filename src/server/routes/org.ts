@@ -57,6 +57,10 @@ export const orgRoutes = new Hono<AppEnv>()
     const patch = c.req.valid("json");
     const [row] = await db.select().from(places).where(eq(places.id, id));
     if (!row) throw notFound();
+    // A spot on the map needs both numbers; half a spot would put the pin in the sea.
+    const lat = patch.lat !== undefined ? patch.lat : row.lat;
+    const lng = patch.lng !== undefined ? patch.lng : row.lng;
+    if ((lat === null) !== (lng === null)) throw new ApiError(400, "invalid_input");
     const diff = changed(row, patch);
     if (diff && patch.isActive === false) await assertPlaceCanClose(db, id);
     if (diff) {

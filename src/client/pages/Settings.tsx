@@ -491,7 +491,7 @@ const QUIET = ["login", "logout", "setup", "pin_changed", "login_failed", "login
 /** Entries whose changed fields are worth listing. Adding shows what was added; the others show before and after. */
 const SHOW_FIELDS = ["create", "update", "cancel", "reject", "give", "import"];
 /** Inner links and counters nobody needs to read. */
-const SKIP_FIELDS = ["transferId", "attachmentIds", "payPhotoIds", "key", "id"];
+const SKIP_FIELDS = ["transferId", "inId", "attachmentIds", "payPhotoIds", "key", "id"];
 const PERSON_FIELDS = ["reportsTo", "leadPersonId", "personId", "mainPersonId", "backupPersonId", "collectedBy", "withPersonId", "holderId"];
 const DAY_FIELDS = ["fromDate", "toDate", "date", "balanceOn", "startDate", "maturityDate", "closedOn", "boughtOn", "appliedOn", "receivedOn", "paidOn", "leftOn"];
 
@@ -637,6 +637,10 @@ export function HistoryList() {
     if (PERSON_FIELDS.includes(key)) return person(v) ?? "?";
     if (key === "kind") return word([`kinds.${v}`, `events.pledgeKind.${v}`, `money.kinds.${v}`, `pay.kinds.${v}`]);
     if (key === "eventId") return events.data?.find((x) => x.id === v)?.name ?? "?";
+    if (key === "renewedFrom" || key === "renewedInto") {
+      const d = finance.data?.deposits.find((x) => x.id === v);
+      return d ? `${d.bankName} · ${formatRupees(d.principalPaise)}` : "?";
+    }
     if (DAY_FIELDS.includes(key)) return dayText(String(v), true);
     if (key === "honorific") return word([`honorific.${v}`]);
     if (key === "phone") return v === "******" ? t("history.hiddenPhone") : formatPhone(String(v));

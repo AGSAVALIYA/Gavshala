@@ -97,7 +97,7 @@ export const placeSchema = placeFields.extend({
   isActive: z.boolean().default(true),
   lat: placeFields.shape.lat.default(null),
   lng: placeFields.shape.lng.default(null),
-});
+}).refine((p) => (p.lat === null) === (p.lng === null), "invalid_input");
 export const placePatchSchema = placeFields.partial();
 
 const teamFields = z.object({

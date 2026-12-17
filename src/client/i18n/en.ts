@@ -1008,6 +1008,10 @@ export const en: Strings = {
       import: "uploaded a statement",
     },
     fields: {
+      fromMonth: "From month",
+      leftOn: "Left on",
+      renewedFrom: "Renewed from",
+      renewedInto: "Renewed into",
       surveyNo: "Survey number",
       areaValue: "Size",
       areaUnit: "Unit",
