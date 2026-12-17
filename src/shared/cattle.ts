@@ -83,3 +83,80 @@ export function aidEstimate(
   }
   return { animalDays, amountPaise: animalDays * ratePaise };
 }
+
+/** What came and went on one day for one type. Moves between places are counted at each place. */
+export interface DayFlow {
+  date: string;
+  typeId: string;
+  in: number;
+  out: number;
+}
+
+/** One line of the day-wise register: the count at the start, what came, what left, the count at the end. */
+export interface RegisterDay {
+  date: string;
+  opening: Record<string, number>;
+  in: Record<string, number>;
+  out: Record<string, number>;
+  /** Animals present at the end of the day, by type (the closing count). */
+  counts: Record<string, number>;
+}
+
+/**
+ * The day-wise register for a range: for every day and type, opening + in − out = closing,
+ * and each day opens with the count the day before closed with.
+ */
+export function registerDays(opening: Record<string, number>, flows: DayFlow[], from: string, to: string): RegisterDay[] {
+  const byDay = new Map<string, DayFlow[]>();
+  for (const f of flows) {
+    const list = byDay.get(f.date);
+    if (list) list.push(f);
+    else byDay.set(f.date, [f]);
+  }
+  let running = { ...opening };
+  return daysBetween(from, to).map((date) => {
+    const start = running;
+    const inn: Record<string, number> = {};
+    const out: Record<string, number> = {};
+    const end = { ...start };
+    for (const f of byDay.get(date) ?? []) {
+      if (f.in) inn[f.typeId] = (inn[f.typeId] ?? 0) + f.in;
+      if (f.out) out[f.typeId] = (out[f.typeId] ?? 0) + f.out;
+      end[f.typeId] = (end[f.typeId] ?? 0) + f.in - f.out;
+    }
+    running = end;
+    return { date, opening: { ...start }, in: inn, out, counts: { ...end } };
+  });
+}
+
+/** Today's count as a short message for WhatsApp: one line per place with its animals, then the total. */
+export function countMessage({
+  title,
+  places,
+  types,
+  rows,
+  totalLabel,
+}: {
+  title: string;
+  places: { id: string; name: string }[];
+  types: { id: string; name: string }[];
+  rows: { placeId: string; typeId: string; count: number }[];
+  totalLabel: string;
+}): string {
+  const lines = [title];
+  let total = 0;
+  for (const place of places) {
+    const here = rows.filter((r) => r.placeId === place.id && r.count !== 0);
+    if (!here.length) continue;
+    const sum = here.reduce((s, r) => s + r.count, 0);
+    total += sum;
+    // In the order of the list of types, so every message reads the same way.
+    const kinds = types.flatMap((type) => {
+      const n = here.filter((r) => r.typeId === type.id).reduce((s, r) => s + r.count, 0);
+      return n ? [`${type.name} ${n}`] : [];
+    });
+    lines.push(`${place.name}: ${sum} (${kinds.join(", ")})`);
+  }
+  lines.push(`${totalLabel}: ${total}`);
+  return lines.join("\n");
+}

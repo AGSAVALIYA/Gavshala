@@ -80,8 +80,9 @@ export interface LandParcel {
   note: string | null;
   uses: LandUse[];
   isActive: boolean;
-  /** Photos of the papers. */
+  /** Photos of the papers. Empty for members who may not see them; `paperCount` still says how many there are. */
   attachmentIds: string[];
+  paperCount: number;
 }
 
 /** One application for the per-animal government aid. */
@@ -170,6 +171,10 @@ export interface CattleEntry {
   note: string | null;
   /** Set on both halves of a move between two places. */
   transferId: string | null;
+  /** For a move: the place at the other end (where they went to, or came from). */
+  otherPlaceId: string | null;
+  /** For a move: the other half of it. Its history is kept on the "left" half. */
+  otherEntryId: string | null;
   createdAt: number;
   byPersonId: string | null;
   cancelledAt: number | null;
@@ -189,7 +194,16 @@ export interface CattleSummary {
 export interface CattleDaily {
   from: string;
   to: string;
-  days: { date: string; counts: Record<string, number> }[];
+  /** Per day and type: count at the start, came, left, and `counts` at the end of the day. */
+  days: {
+    date: string;
+    opening: Record<string, number>;
+    in: Record<string, number>;
+    out: Record<string, number>;
+    counts: Record<string, number>;
+  }[];
+  /** What these days would bring as government aid, worked out exactly as a claim is. */
+  aid: { animalDays: number; ratePaise: number; maxAnimals: number; expectedPaise: number; aidedTypeIds: string[] };
 }
 
 export type PaidFrom = "cash" | "own" | "bank" | "upi";

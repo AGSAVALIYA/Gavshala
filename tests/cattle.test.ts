@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aidEstimate, dailyCounts, lowestFrom } from "../src/shared/cattle";
+import { aidEstimate, countMessage, dailyCounts, lowestFrom, registerDays } from "../src/shared/cattle";
 import { addDays, addMonths, daysBetween, isDay, monthRange, todayIST } from "../src/shared/dates";
 import { cattleEntrySchema } from "../src/shared/schemas";
 
@@ -106,5 +106,72 @@ describe("a cattle entry", () => {
     expect(cattleEntrySchema.safeParse({ ...good, count: 0 }).success).toBe(false);
     expect(cattleEntrySchema.safeParse({ ...good, count: 1.5 }).success).toBe(false);
     expect(cattleEntrySchema.safeParse({ ...good, date: "11/12/2026" }).success).toBe(false);
+  });
+});
+
+describe("the register: opening, came, left, closing", () => {
+  const flows = [
+    { date: "2026-12-02", typeId: "cow", in: 5, out: 2 },
+    { date: "2026-12-02", typeId: "calf", in: 1, out: 0 },
+    { date: "2026-12-03", typeId: "cow", in: 0, out: 4 },
+  ];
+  const days = registerDays({ cow: 10 }, flows, "2026-12-01", "2026-12-04");
+
+  it("opens each day with what the day before closed with", () => {
+    for (let i = 1; i < days.length; i++) expect(days[i]!.opening).toEqual(days[i - 1]!.counts);
+    expect(days[0]!.opening).toEqual({ cow: 10 });
+  });
+
+  it("closes with opening + came − left for every kind", () => {
+    expect(days[1]).toEqual({ date: "2026-12-02", opening: { cow: 10 }, in: { cow: 5, calf: 1 }, out: { cow: 2 }, counts: { cow: 13, calf: 1 } });
+    expect(days[2]!.counts).toEqual({ cow: 9, calf: 1 });
+    expect(days[3]).toEqual({ date: "2026-12-04", opening: { cow: 9, calf: 1 }, in: {}, out: {}, counts: { cow: 9, calf: 1 } });
+  });
+
+  it("gives the same closing counts as the plain day-wise count", () => {
+    const changes = flows.map((f) => ({ date: f.date, typeId: f.typeId, delta: f.in - f.out }));
+    expect(days.map((d) => d.counts)).toEqual(dailyCounts({ cow: 10 }, changes, "2026-12-01", "2026-12-04").map((d) => d.counts));
+  });
+
+  it("is all zero before the first entry", () => {
+    expect(registerDays({}, [], "2026-01-01", "2026-01-02")).toEqual([
+      { date: "2026-01-01", opening: {}, in: {}, out: {}, counts: {} },
+      { date: "2026-01-02", opening: {}, in: {}, out: {}, counts: {} },
+    ]);
+  });
+});
+
+describe("aid only for aided kinds, up to the cap", () => {
+  it("counts the cap on the aided animals of each day, not on all animals", () => {
+    const days = [{ date: "2026-12-01", counts: { cow: 8, dog: 50 } }];
+    expect(aidEstimate(days, new Set(["cow"]), 3000, 10)).toEqual({ animalDays: 8, amountPaise: 24000 });
+    expect(aidEstimate(days, new Set(["cow", "dog"]), 3000, 10)).toEqual({ animalDays: 10, amountPaise: 30000 });
+  });
+});
+
+describe("today's count on WhatsApp", () => {
+  const places = [
+    { id: "v", name: "વીરડી" },
+    { id: "n", name: "નંદીશાળા" },
+    { id: "x", name: "ખાલી" },
+  ];
+  const types = [
+    { id: "cow", name: "ગાય" },
+    { id: "bull", name: "નંદી" },
+  ];
+  const rows = [
+    { placeId: "v", typeId: "bull", count: 2 },
+    { placeId: "v", typeId: "cow", count: 180 },
+    { placeId: "n", typeId: "bull", count: 38 },
+  ];
+
+  it("has one line per place with animals, kinds in list order, and a total that adds up", () => {
+    expect(countMessage({ title: "આજે", places, types, rows, totalLabel: "કુલ" })).toBe(
+      ["આજે", "વીરડી: 182 (ગાય 180, નંદી 2)", "નંદીશાળા: 38 (નંદી 38)", "કુલ: 220"].join("\n"),
+    );
+  });
+
+  it("says zero when there are no animals", () => {
+    expect(countMessage({ title: "T", places, types, rows: [], totalLabel: "Total" })).toBe("T\nTotal: 0");
   });
 });

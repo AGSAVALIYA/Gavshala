@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { areaNumber, fromSqm, parseArea, toSqm } from "../src/shared/land";
+import { areaNumber, fromSqm, latinDigits, numberTyping, overUsed, parseArea, parseDecimal, toSqm } from "../src/shared/land";
 import { can, DEFAULT_ROLES } from "../src/shared/permissions";
 import { aidClaimSchema, aidReceiveSchema, cattleEntrySchema, landPatchSchema, landSchema, placePatchSchema, placeSchema } from "../src/shared/schemas";
 
@@ -26,6 +26,45 @@ describe("land sizes", () => {
   it("adds pieces measured in different units", () => {
     const total = toSqm(1400, "vigha") + toSqm(500, "acre") + toSqm(800, "guntha");
     expect(fromSqm(total, "vigha")).toBe(27);
+  });
+});
+
+describe("numbers as people type them", () => {
+  it("reads Gujarati and Hindi digits", () => {
+    expect(latinDigits("૧૨.૫")).toBe("12.5");
+    expect(latinDigits("०९८७६")).toBe("09876");
+    expect(parseArea("૧૨")).toBe(1200);
+  });
+  it("takes a comma as the decimal point when one or two digits follow it", () => {
+    expect(parseDecimal("12,5")).toBe(12.5);
+    expect(parseArea("12,5")).toBe(1250);
+    expect(parseArea("૦,૨૫")).toBe(25);
+  });
+  it("takes other commas as thousands, the Indian way too", () => {
+    expect(parseDecimal("1,250")).toBe(1250);
+    expect(parseDecimal("1,25,000")).toBe(125000);
+    expect(parseDecimal("1,250.5")).toBe(1250.5);
+  });
+  it("refuses what is not one number", () => {
+    for (const bad of ["12,5,3", "1.2.3", ".", "12a", "1,2345"]) expect(parseDecimal(bad), bad).toBeNull();
+  });
+  it("keeps only what a number box can hold while typing", () => {
+    expect(numberTyping("૧૨,૫ વીઘા")).toBe("12,5");
+  });
+  it("a size too small for hundredths is no size", () => {
+    expect(parseArea("0.001")).toBeNull();
+  });
+});
+
+describe("uses of a piece of land", () => {
+  const land = { areaValue: 100, areaUnit: "vigha" as const };
+  it("may take all of it, also when written in guntha", () => {
+    expect(overUsed(land, [{ areaValue: 1600, areaUnit: "guntha" }])).toBe(false);
+    expect(overUsed(land, [{ areaValue: 50, areaUnit: "vigha" }, { areaValue: 800, areaUnit: "guntha" }])).toBe(false);
+  });
+  it("may not add up to more than the land", () => {
+    expect(overUsed(land, [{ areaValue: 50, areaUnit: "vigha" }, { areaValue: 900, areaUnit: "guntha" }])).toBe(true);
+    expect(overUsed({ areaValue: 100, areaUnit: "acre" }, [{ areaValue: 300, areaUnit: "vigha" }])).toBe(true);
   });
 });
 

@@ -1,6 +1,7 @@
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 export interface MapPoint {
   id: string;
@@ -38,7 +39,10 @@ export default function PlaceMap({
   onPick?: (lat: number, lng: number) => void;
   className?: string;
 }) {
+  const { t } = useTranslation();
   const box = useRef<HTMLDivElement>(null);
+  // Without internet the map pictures do not come; the pins and the rest of the page still work.
+  const [noTiles, setNoTiles] = useState(false);
   const map = useRef<L.Map | null>(null);
   const layer = useRef<L.LayerGroup | null>(null);
   const handlers = useRef({ onSelect, onPick });
@@ -53,7 +57,10 @@ export default function PlaceMap({
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-    }).addTo(m);
+    })
+      .on("tileerror", () => setNoTiles(true))
+      .on("tileload", () => setNoTiles(false))
+      .addTo(m);
     m.on("click", (e) => handlers.current.onPick?.(e.latlng.lat, e.latlng.lng));
     layer.current = L.layerGroup().addTo(m);
     map.current = m;
@@ -84,5 +91,14 @@ export default function PlaceMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [frame, selected, points.map((p) => p.name).join("|")]);
 
-  return <div ref={box} className={`z-0 overflow-hidden rounded-2xl border border-line ${className}`} />;
+  return (
+    <div className="relative">
+      <div ref={box} className={`z-0 overflow-hidden rounded-2xl border border-line ${className}`} />
+      {noTiles && (
+        <p role="status" className="pointer-events-none absolute inset-x-2 bottom-2 z-[500] rounded-xl bg-card/95 px-3 py-2 text-sm font-semibold shadow">
+          {t("land.tilesFailed")}
+        </p>
+      )}
+    </div>
+  );
 }
