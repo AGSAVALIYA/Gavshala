@@ -86,6 +86,40 @@ The map needs the internet (it uses OpenStreetMap) and the demo map pins are rou
 real ones. One vigha is counted as 16 guntha, as on land papers in Saurashtra; if the trust's papers use
 another vigha, it is one number in `src/shared/land.ts`.
 
+## Rules the app keeps
+
+These came out of a full review of every flow, and each one is covered by a test.
+
+- **Logins:** a member who is switched off is logged out at once. Nobody can give a right they do not hold
+  themselves, and the last admin cannot be removed. Two members cannot share a phone number. Wrong tries on
+  "change PIN" count toward the 15-minute lock.
+- **Money:** amounts and numbers can be typed with Gujarati digits (૧૨૩). A cheque needs its number; UPI,
+  bank and card need a reference or a screenshot. Cash of ₹2,00,000 or more in one slip is refused (Income
+  Tax rule 269ST). Excel files never start a cell with `=`, `+`, `-` or `@`, so a name cannot run as a formula.
+- **Receipt books:** two books of the same year cannot share slip numbers, and a slip's date must fall in its
+  book's year. Cash that was handed over cannot be undone.
+- **Events:** closing an event locks its account: its expenses and donations can no longer be added, changed
+  or rejected. Trustees, the treasurer and the manager run every event; a mandal lead runs only their own
+  mandal's programs (right `events.manage_all`).
+- **Expenses:** changing a checked expense sends it back to "not yet checked". Rejecting one needs the same
+  right as checking that amount. A cash expense carries no payment photo. A date before last book year is
+  refused. A mandal lead sees their own mandal's expenses.
+- **Salaries:** pay is kept month by month, so a raise does not change past months. A worker who left gets
+  no pay after their last day; extra paid or still owed carries to the next month.
+- **Bank and FDs:** an account with money in it cannot be closed; an FD cannot mature below what was put in;
+  a renewal links the old FD and the new one.
+- **Cattle, land and aid:** the count never goes below zero, and a place that holds animals cannot be switched
+  off. An entry more than a year old is refused. Aid is claimed only for whole months that are over; the same
+  days cannot be claimed twice; a claim can be undone. Land cannot be given more uses than its size. Land
+  papers are seen only by those who manage land or read history. A place's map spot needs both numbers.
+- **History:** every field in every entry has a name in both languages; pages of history follow on with no gaps.
+
+Kept as they are, on purpose:
+- The login screen says how many tries are left, which also tells that a number has a login.
+- The aid limit applies to each claim; two places claimed separately are checked one by one.
+- Two people confirming the same cash at the same moment is not guarded; the treasurer sees both.
+- Entries cannot be made with no network yet.
+
 ## Run it on your computer
 
 You need Node.js 22 or newer. Nothing has to be set up on Cloudflare for this: the
@@ -141,6 +175,7 @@ npm run db:reset:local
 | `npm run dev` | Runs the app locally with a local database |
 | `npm run seed` | Adds demo members, logins, mandals, six weeks of cattle entries, 15 expenses, 11 responsibilities, six receipt books with about 140 slips, four programs and events (one big event with duties, money and announcements), three bank accounts (one with six weeks of statement lines), four FDs, salaries for four workers, 27 pieces of equipment, payment photos, one pay-back, four pieces of land with rough map pins, and two aid claims to the local app |
 | `npm test` | Runs the unit tests |
+| `npm run test:e2e` | Runs the whole app in a browser (phone size) on a database of its own, logs in as each role and walks every flow: 74 tests, about two minutes. Your demo database is not touched. |
 | `npm run typecheck` | Checks the code for type errors |
 | `npm run build` | Builds the app for deployment |
 | `npm run db:generate` | Creates a migration after `src/server/db/schema.ts` changes |
@@ -155,7 +190,7 @@ src/server/   the API (Hono on Cloudflare Workers), database tables, login, hist
 src/client/   the screens (React), Gujarati and English text, shared buttons and fields
 migrations/   database changes, in order
 scripts/      local database, demo data and screenshot helpers
-tests/        unit tests
+tests/        unit tests; tests/e2e has the browser tests
 ```
 
 Adding a new permission is one line in `src/shared/permissions.ts`; it then shows up
