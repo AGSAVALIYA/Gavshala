@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
+import { createMiddleware } from "hono/factory";
 import { monthRange, todayIST } from "../../shared/dates";
 import { can } from "../../shared/permissions";
 import {
@@ -28,6 +29,23 @@ export function assertSeesDeposits(auth: Auth) {
   if (!can(auth.permissions, "finance.view") && !can(auth.permissions, "finance.manage")) throw forbidden();
 }
 
+/** Those who may change the bank money may always look at it too. */
+const seesMoney = createMiddleware<AppEnv>(async (c, next) => {
+  assertSeesDeposits(c.get("auth"));
+  await next();
+});
+
+/** The mandals this person leads. Their lead may look after those mandals' equipment. */
+async function ledTeams(db: DB, auth: Auth): Promise<string[]> {
+  return (await db.select({ id: teams.id }).from(teams).where(eq(teams.leadPersonId, auth.personId))).map((t) => t.id);
+}
+
+/** "assets.manage" covers every thing; a mandal lead only the things of the mandal they lead. */
+export function canManageAsset(auth: Auth, led: string[], asset: { placeId: string | null; teamId: string | null }) {
+  if (can(auth.permissions, "assets.manage")) return true;
+  return !asset.placeId && !!asset.teamId && led.includes(asset.teamId);
+}
+
 function linkFiles(db: DB, auth: Auth, depositId: string, ids: string[]) {
   return ids.map((id) =>
     db
@@ -46,6 +64,7 @@ function linkFiles(db: DB, auth: Auth, depositId: string, ids: string[]) {
 async function assertAssetRefs(
   db: DB,
   input: { kindId?: string | null; placeId?: string | null; teamId?: string | null; withPersonId?: string | null },
+  keptBy: string | null = null,
 ) {
   const found = await Promise.all([
     input.kindId
@@ -53,14 +72,19 @@ async function assertAssetRefs(
       : [true],
     input.placeId ? db.select({ id: places.id }).from(places).where(eq(places.id, input.placeId)) : [true],
     input.teamId ? db.select({ id: teams.id }).from(teams).where(eq(teams.id, input.teamId)) : [true],
-    input.withPersonId ? db.select({ id: people.id }).from(people).where(eq(people.id, input.withPersonId)) : [true],
+    input.withPersonId
+      ? db.select({ id: people.id, isActive: people.isActive }).from(people).where(eq(people.id, input.withPersonId))
+      : [true],
   ]);
   if (found.some((rows) => rows.length === 0)) throw new ApiError(400, "invalid_input");
+  // A thing can be left with someone who has since left, but not newly given to them.
+  const keeper = found[3][0];
+  if (typeof keeper === "object" && !keeper.isActive && input.withPersonId !== keptBy) throw new ApiError(400, "person_inactive");
 }
 
 export const financeRoutes = new Hono<AppEnv>()
   // ---- Bank accounts and fixed deposits
-  .get("/finance", requirePermission("finance.view"), async (c) => {
+  .get("/finance", seesMoney, async (c) => {
     const db = c.get("db");
     const [accountRows, depositRows, files] = await Promise.all([
       db.select().from(bankAccounts).orderBy(asc(bankAccounts.createdAt)),
@@ -93,6 +117,8 @@ export const financeRoutes = new Hono<AppEnv>()
       closedOn: d.closedOn,
       closedPaise: d.closedPaise,
       attachmentIds: files.filter((f) => f.entityId === d.id).map((f) => f.id),
+      renewedFrom: d.renewedFrom,
+      renewedInto: depositRows.find((x) => x.renewedFrom === d.id)?.id ?? null,
     }));
     return c.json({ accounts, deposits });
   })
@@ -114,6 +140,9 @@ export const financeRoutes = new Hono<AppEnv>()
     const [row] = await db.select().from(bankAccounts).where(eq(bankAccounts.id, c.req.param("id")));
     if (!row) throw notFound();
     const patch = c.req.valid("json");
+    // Closing an account that still shows money would make that money vanish from the total.
+    // Write the balance as zero first (the money moved to another account).
+    if (patch.isActive === false && row.isActive && row.balancePaise !== 0) throw new ApiError(400, "account_has_balance");
     const diff = changed(row, patch);
     if (diff) {
       await db.batch([
@@ -129,8 +158,11 @@ export const financeRoutes = new Hono<AppEnv>()
     const db = c.get("db");
     const [row] = await db.select().from(bankAccounts).where(eq(bankAccounts.id, c.req.param("id")));
     if (!row) throw notFound();
+    if (!row.isActive) throw new ApiError(400, "account_closed");
     const input = c.req.valid("json");
     if (input.balanceOn > todayIST()) throw new ApiError(400, "date_in_future");
+    // A balance of an earlier day than the one already written would put an old figure over a newer one.
+    if (row.balanceOn && input.balanceOn < row.balanceOn) throw new ApiError(400, "balance_older", { day: row.balanceOn });
     await db.batch([
       db.update(bankAccounts).set({ ...input, updatedAt: Date.now() }).where(eq(bankAccounts.id, row.id)),
       audit(c, {
@@ -165,6 +197,11 @@ export const financeRoutes = new Hono<AppEnv>()
     if (!row) throw notFound();
     const { attachmentIds, ...patch } = c.req.valid("json");
     if ((patch.maturityDate ?? row.maturityDate) <= (patch.startDate ?? row.startDate)) throw new ApiError(400, "bad_dates");
+    const maturity = patch.maturityPaise === undefined ? row.maturityPaise : patch.maturityPaise;
+    if (maturity !== null && maturity < (patch.principalPaise ?? row.principalPaise)) throw new ApiError(400, "maturity_below_principal");
+    // Once closed, what was put in and what came back are settled; only the note, number and photos may be fixed.
+    const settled = ["principalPaise", "rateBp", "startDate", "maturityDate", "maturityPaise", "bankName"] as const;
+    if (row.status === "closed" && settled.some((k) => patch[k] !== undefined && patch[k] !== row[k])) throw new ApiError(400, "already_closed");
     const before = await db
       .select({ id: attachments.id })
       .from(attachments)
@@ -182,24 +219,49 @@ export const financeRoutes = new Hono<AppEnv>()
     return c.json({ ok: true });
   })
 
-  // The FD matured or was broken, and this much came back to the bank account.
+  // The FD matured or was broken, and this much came back. When the bank renewed it,
+  // the new FD is added in the same step, starting the day the old one closed.
   .post("/finance/deposits/:id/close", requirePermission("finance.manage"), body(depositCloseSchema), async (c) => {
     const db = c.get("db");
     const [row] = await db.select().from(fixedDeposits).where(eq(fixedDeposits.id, c.req.param("id")));
     if (!row) throw notFound();
     if (row.status === "closed") throw new ApiError(400, "already_closed");
-    const input = c.req.valid("json");
+    const { renew, ...input } = c.req.valid("json");
     if (input.closedOn > todayIST()) throw new ApiError(400, "date_in_future");
+    if (input.closedOn < row.startDate) throw new ApiError(400, "bad_dates");
+    if (renew && renew.maturityDate <= input.closedOn) throw new ApiError(400, "bad_dates");
+    // Renewed with more than came back would mean money was added; that is a new FD, not a renewal.
+    if (renew && renew.principalPaise > input.closedPaise) throw new ApiError(400, "renew_more_than_back");
+    const now = Date.now();
+    const newId = renew ? crypto.randomUUID() : null;
+    const next = renew
+      ? { bankName: row.bankName, ...renew, startDate: input.closedOn, note: null, renewedFrom: row.id }
+      : null;
     await db.batch([
-      db.update(fixedDeposits).set({ status: "closed", ...input, updatedAt: Date.now() }).where(eq(fixedDeposits.id, row.id)),
-      audit(c, { action: "archive", entity: "deposit", entityId: row.id, before: { status: "active" }, after: { status: "closed", ...input } }),
+      db
+        .update(fixedDeposits)
+        .set({ status: "closed", ...input, updatedAt: now })
+        .where(and(eq(fixedDeposits.id, row.id), eq(fixedDeposits.status, "active"))),
+      audit(c, {
+        action: "archive",
+        entity: "deposit",
+        entityId: row.id,
+        before: { status: "active" },
+        after: { status: "closed", ...input, ...(newId ? { renewedInto: newId } : {}) },
+      }),
+      ...(next && newId
+        ? [
+            db.insert(fixedDeposits).values({ id: newId, ...next, createdAt: now, updatedAt: now, createdBy: c.get("auth").userId }),
+            audit(c, { action: "create", entity: "deposit", entityId: newId, after: next }),
+          ]
+        : []),
     ]);
-    return c.json({ ok: true });
+    return c.json({ ok: true, renewedInto: newId });
   })
 
   // ---- Bank statement lines
 
-  .get("/finance/accounts/:id/txns", requirePermission("finance.view"), async (c) => {
+  .get("/finance/accounts/:id/txns", seesMoney, async (c) => {
     const db = c.get("db");
     const accountId = c.req.param("id");
     const month = c.req.query("month") ?? "";
@@ -245,6 +307,7 @@ export const financeRoutes = new Hono<AppEnv>()
     const db = c.get("db");
     const [account] = await db.select().from(bankAccounts).where(eq(bankAccounts.id, c.req.param("id")));
     if (!account) throw notFound();
+    if (!account.isActive) throw new ApiError(400, "account_closed");
     const input = c.req.valid("json");
     const today = todayIST();
     const rows = input.rows.filter((r) => (r.debitPaise === 0) !== (r.creditPaise === 0));
@@ -275,7 +338,12 @@ export const financeRoutes = new Hono<AppEnv>()
       [earlier] = await db.select().from(bankImports).where(and(eq(bankImports.id, importId), eq(bankImports.accountId, account.id)));
       if (!earlier) throw notFound();
     } else importId = crypto.randomUUID();
-    const lineBase = earlier?.rowCount ?? 0;
+    // Lines keep coming after every line already stored, so a day shared by two uploads stays in order.
+    const [{ top } = { top: null }] = await db
+      .select({ top: sql<number | null>`max(${bankTxns.lineNo})` })
+      .from(bankTxns)
+      .where(eq(bankTxns.accountId, account.id));
+    const lineBase = (top ?? -1) + 1;
     const txnRows = fresh.map(({ twin: _twin, ...r }) => ({
       id: crypto.randomUUID(),
       accountId: account.id,
@@ -326,7 +394,9 @@ export const financeRoutes = new Hono<AppEnv>()
 
   // ---- Things owned. Every member can see the list.
   .get("/assets", async (c) => {
-    const rows = await c.get("db").select().from(assets).orderBy(asc(assets.createdAt));
+    const db = c.get("db");
+    const auth = c.get("auth");
+    const [rows, led] = await Promise.all([db.select().from(assets).orderBy(asc(assets.createdAt)), ledTeams(db, auth)]);
     const out: Asset[] = rows.map((a) => ({
       id: a.id,
       name: a.name,
@@ -340,29 +410,40 @@ export const financeRoutes = new Hono<AppEnv>()
       condition: a.condition,
       note: a.note,
       isActive: a.isActive,
+      canManage: canManageAsset(auth, led, a),
     }));
     return c.json(out);
   })
 
-  .post("/assets", requirePermission("assets.manage"), body(assetSchema), async (c) => {
+  .post("/assets", body(assetSchema), async (c) => {
     const db = c.get("db");
+    const auth = c.get("auth");
     const input = c.req.valid("json");
+    // A thing belongs to one place, one mandal, or the trust as a whole; never two at once.
+    if (input.placeId && input.teamId) throw new ApiError(400, "invalid_input");
+    if (!canManageAsset(auth, await ledTeams(db, auth), input)) throw forbidden();
     await assertAssetRefs(db, input);
     const id = crypto.randomUUID();
     const now = Date.now();
     await db.batch([
-      db.insert(assets).values({ id, ...input, createdAt: now, updatedAt: now, createdBy: c.get("auth").userId }),
+      db.insert(assets).values({ id, ...input, createdAt: now, updatedAt: now, createdBy: auth.userId }),
       audit(c, { action: "create", entity: "asset", entityId: id, after: input }),
     ]);
     return c.json({ id }, 201);
   })
 
-  .patch("/assets/:id", requirePermission("assets.manage"), body(assetPatchSchema), async (c) => {
+  .patch("/assets/:id", body(assetPatchSchema), async (c) => {
     const db = c.get("db");
+    const auth = c.get("auth");
     const [row] = await db.select().from(assets).where(eq(assets.id, c.req.param("id")));
     if (!row) throw notFound();
     const patch = c.req.valid("json");
-    await assertAssetRefs(db, patch);
+    const after = { placeId: patch.placeId === undefined ? row.placeId : patch.placeId, teamId: patch.teamId === undefined ? row.teamId : patch.teamId };
+    if (after.placeId && after.teamId) throw new ApiError(400, "invalid_input");
+    // A mandal lead may change their mandal's things, and may not move them out of the mandal.
+    const led = await ledTeams(db, auth);
+    if (!canManageAsset(auth, led, row) || !canManageAsset(auth, led, after)) throw forbidden();
+    await assertAssetRefs(db, patch, row.withPersonId);
     const diff = changed(row, patch);
     if (diff) {
       await db.batch([

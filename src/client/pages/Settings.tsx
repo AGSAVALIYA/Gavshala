@@ -573,12 +573,12 @@ export function HistoryList() {
     }
     if (key === "purposeId") return named(lists.data, v) ?? "?";
     if (key === "mode") return t(`slips.modes.${v}`);
-    if (key === "month") return monthText(String(v));
+    if (key === "month" || key === "fromMonth") return monthText(String(v));
     if (key === "to") return t(`slips.to.${v}`);
     if (["reportsTo", "leadPersonId", "personId", "mainPersonId", "backupPersonId", "collectedBy", "withPersonId"].includes(key)) return person(v) ?? "?";
     if (key === "kind") return t([`kinds.${v}`, `events.pledgeKind.${v}`, `money.kinds.${v}`, `pay.kinds.${v}`]);
     if (key === "eventId") return events.data?.find((x) => x.id === v)?.name ?? "?";
-    if (["fromDate", "toDate", "date", "balanceOn", "startDate", "maturityDate", "closedOn", "boughtOn", "appliedOn", "receivedOn"].includes(key)) {
+    if (["fromDate", "toDate", "date", "balanceOn", "startDate", "maturityDate", "closedOn", "boughtOn", "appliedOn", "receivedOn", "leftOn"].includes(key)) {
       return dayText(String(v), true);
     }
     if (key === "honorific") return t(`honorific.${v}`);

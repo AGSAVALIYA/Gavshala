@@ -21,6 +21,8 @@ export interface ParsedStatement {
   /** Lines under the heading that were not a transaction (totals, notes). */
   skipped: number;
   problem: null | "not_text" | "no_header" | "no_rows";
+  /** Account numbers (or their visible last digits) written above the table, to warn about a file of another account. */
+  accountHints: string[];
 }
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
@@ -45,8 +47,20 @@ export function parseStatementDate(text: string): string | null {
 export function parseStatementAmount(text: string): number | null {
   const s = text.replace(/[₹,\s]|rs\.?|inr|cr\.?$|dr\.?$/gi, "").replace(/^\((.*)\)$/, "$1").replace(/^[-+]/, "");
   if (s === "" || s === "-") return 0;
-  if (!/^\d+(\.\d+)?$/.test(s)) return null;
+  if (!/^(\d+\.?\d*|\.\d+)$/.test(s)) return null;
   return Math.round(Number(s) * 100);
+}
+
+/**
+ * For a statement with one amount column and nothing else saying which way the
+ * money went: "-500", "(500)" and "500 Dr" went out (negative), "500" and "500 Cr" came in.
+ */
+export function parseSignedAmount(text: string): number | null {
+  const s = text.trim();
+  const amount = parseStatementAmount(s);
+  if (amount === null) return null;
+  const out = /^-|^\(.*\)$|dr\.?$/i.test(s);
+  return out ? -amount : amount;
 }
 
 /** Splits delimited text into cells, honouring "quoted, cells" and doubled quotes. */
@@ -86,6 +100,34 @@ interface Columns {
   type: number;
 }
 
+/**
+ * "Account Number,_00000031045678214", "A/c No : XXXXXXX8214" → the digits of
+ * the account number, from the lines that say they are about the account.
+ */
+function findAccountNumbers(lines: string[][]): string[] {
+  const out = new Set<string>();
+  for (const line of lines) {
+    const text = line.join(" ");
+    if (!/a\/c|account|acct/i.test(text)) continue;
+    for (const hit of text.matchAll(/[Xx*]*\d{4,}/g)) {
+      const digits = hit[0].replace(/^[Xx*]+/, "").replace(/^0+/, "");
+      if (digits.length >= 4) out.add(digits);
+    }
+  }
+  return [...out];
+}
+
+/**
+ * Whether the account numbers found in a statement fit this account: true or
+ * false when the file says, null when it does not say (or the account has no number written).
+ */
+export function fitsAccount(hints: string[], accountNo: string | null): boolean | null {
+  const mine = (accountNo ?? "").replace(/\D/g, "").replace(/^0+/, "");
+  if (mine.length < 4 || hints.length === 0) return null;
+  // A masked number shows only its last digits; a full one must match in full.
+  return hints.some((h) => (h.length >= mine.length ? h.endsWith(mine) : mine.endsWith(h)));
+}
+
 /** Finds which column is which from a heading line, or null when the line is not a heading. */
 function readHeading(cells: string[]): Columns | null {
   const names = cells.map((c) => c.toLowerCase().replace(/[^a-z/ ]/g, " ").replace(/\s+/g, " ").trim());
@@ -104,10 +146,14 @@ function readHeading(cells: string[]): Columns | null {
     credit: find(/credit|deposit/, /^cr$/),
     balance: find(/balance/),
     amount: find(/^amount/, /amount/),
-    type: find(/dr ?\/ ?cr|cr ?\/ ?dr|^type$|txn type|transaction type/),
+    type: find(/dr ?\/ ?cr|cr ?\/ ?dr|debit ?\/ ?credit|credit ?\/ ?debit|^type$|txn type|transaction type/),
   };
+  // A heading "Debit/Credit" is the column that says which way, not a column of amounts.
+  if (cols.debit === cols.type) cols.debit = -1;
+  if (cols.credit === cols.type) cols.credit = -1;
   const twoColumns = cols.debit >= 0 && cols.credit >= 0 && cols.debit !== cols.credit;
-  const oneColumn = cols.amount >= 0 && cols.type >= 0;
+  // One amount column: a Dr/Cr column, or the amount's own sign, says which way the money went.
+  const oneColumn = cols.amount >= 0 && cols.amount !== cols.balance;
   return cols.date >= 0 && (twoColumns || oneColumn) ? cols : null;
 }
 
@@ -127,11 +173,15 @@ function readWith(text: string, delimiter: string): ParsedStatement | null {
     if (cols.debit >= 0 && cols.credit >= 0) {
       debit = parseStatementAmount(at(cols.debit));
       credit = parseStatementAmount(at(cols.credit));
-    } else {
+    } else if (at(cols.type).trim()) {
       const amount = parseStatementAmount(at(cols.amount));
       const out = /^d|withdraw/i.test(at(cols.type).trim());
       debit = amount === null ? null : out ? amount : 0;
       credit = amount === null ? null : out ? 0 : amount;
+    } else {
+      const signed = parseSignedAmount(at(cols.amount));
+      debit = signed === null ? null : Math.max(0, -signed);
+      credit = signed === null ? null : Math.max(0, signed);
     }
     if (!date || debit === null || credit === null || (debit === 0) === (credit === 0)) {
       skipped++;
@@ -150,11 +200,27 @@ function readWith(text: string, delimiter: string): ParsedStatement | null {
   }
   // Some banks print the newest row first.
   if ((rows[0]?.date ?? "") > (rows[rows.length - 1]?.date ?? "")) rows.reverse();
-  return { rows, skipped, problem: rows.length ? null : "no_rows" };
+  return { rows, skipped, problem: rows.length ? null : "no_rows", accountHints: findAccountNumbers(lines.slice(0, headAt)) };
+}
+
+/**
+ * Turns the file's bytes into text. Most banks give UTF-8; Excel's "Unicode
+ * text" is UTF-16; older exports are Windows-1252. Reading those as UTF-8 would
+ * scramble every line.
+ */
+export function decodeStatement(bytes: Uint8Array): string {
+  const [a, b] = [bytes[0], bytes[1]];
+  if (a === 0xff && b === 0xfe) return new TextDecoder("utf-16le").decode(bytes.subarray(2));
+  if (a === 0xfe && b === 0xff) return new TextDecoder("utf-16be").decode(bytes.subarray(2));
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes);
+  } catch {
+    return new TextDecoder("windows-1252").decode(bytes);
+  }
 }
 
 export function parseStatement(text: string): ParsedStatement {
-  const none = { rows: [], skipped: 0 };
+  const none = { rows: [], skipped: 0, accountHints: [] };
   // Real Excel files, PDFs and pictures are not text; they cannot be read line by line.
   if (text.startsWith("PK") || text.startsWith("%PDF") || text.slice(0, 2000).includes("\u0000")) return { ...none, problem: "not_text" };
   const clean = text.replace(/^﻿/, "");

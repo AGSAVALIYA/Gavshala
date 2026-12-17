@@ -222,6 +222,7 @@ export const orgRoutes = new Hono<AppEnv>()
     const input = c.req.valid("json");
     await assertMayEditDuty(db, c.get("auth"), input.eventId);
     await checkDutyLinks(db, input);
+    checkDutyPeople(input);
     const id = crypto.randomUUID();
     const now = Date.now();
     await db.batch([
@@ -238,7 +239,8 @@ export const orgRoutes = new Hono<AppEnv>()
     const [row] = await db.select().from(duties).where(eq(duties.id, id));
     if (!row) throw notFound();
     await assertMayEditDuty(db, c.get("auth"), row.eventId);
-    await checkDutyLinks(db, patch);
+    await checkDutyLinks(db, patch, row);
+    checkDutyPeople({ ...row, ...patch });
     const diff = changed(row, patch);
     if (diff) {
       await db.batch([
@@ -301,20 +303,30 @@ function cleanRole(input: { nameGu: string; nameEn: string; permissions: string[
   return { ...input, permissions };
 }
 
-/** A responsibility can only point at a place and members that exist. */
-async function checkDutyLinks(
-  db: DB,
-  input: { placeId?: string | null; mainPersonId?: string | null; backupPersonId?: string | null; helperIds?: string[] },
-) {
+type DutyPeople = { mainPersonId?: string | null; backupPersonId?: string | null; helperIds?: string[] };
+
+/**
+ * A responsibility can only point at a place and members that exist. Someone
+ * who has left can stay on a duty they already had (so it shows who to replace),
+ * but cannot be newly given one.
+ */
+async function checkDutyLinks(db: DB, input: { placeId?: string | null } & DutyPeople, before?: DutyPeople) {
   if (input.placeId) {
     const [place] = await db.select({ id: places.id }).from(places).where(eq(places.id, input.placeId));
     if (!place) throw notFound();
   }
-  const wanted = [input.mainPersonId, input.backupPersonId, ...(input.helperIds ?? [])].filter(Boolean);
+  const wanted = [input.mainPersonId, input.backupPersonId, ...(input.helperIds ?? [])].filter((id): id is string => !!id);
   if (wanted.length) {
-    const known = new Set((await db.select({ id: people.id }).from(people)).map((p) => p.id));
-    if (wanted.some((id) => !known.has(id!))) throw notFound();
+    const known = new Map((await db.select({ id: people.id, isActive: people.isActive }).from(people)).map((p) => [p.id, p.isActive]));
+    if (wanted.some((id) => !known.has(id))) throw notFound();
+    const had = new Set([before?.mainPersonId, before?.backupPersonId, ...(before?.helperIds ?? [])]);
+    if (wanted.some((id) => !known.get(id) && !had.has(id))) throw new ApiError(400, "person_inactive");
   }
+}
+
+/** The backup is there for when the main person is away, so it must be someone else. */
+function checkDutyPeople(duty: DutyPeople) {
+  if (duty.mainPersonId && duty.mainPersonId === duty.backupPersonId) throw new ApiError(400, "same_person");
 }
 
 /** Permanent responsibilities need the right; an event's duties go with managing that event. */

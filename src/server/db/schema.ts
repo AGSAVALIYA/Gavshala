@@ -464,6 +464,8 @@ export const fixedDeposits = sqliteTable(
     status: text("status", { enum: ["active", "closed"] }).notNull().default("active"),
     closedOn: text("closed_on"),
     closedPaise: integer("closed_paise"),
+    /** The FD this one was renewed from, so the history of the money can be followed. */
+    renewedFrom: text("renewed_from"),
     ...stamps,
   },
   (t) => [index("fixed_deposits_maturity_idx").on(t.maturityDate)],
@@ -492,10 +494,16 @@ export const assets = sqliteTable("assets", {
 /** What a paid worker gets each month. One row per person. */
 export const staffPay = sqliteTable("staff_pay", {
   personId: text("person_id").primaryKey().references(() => people.id),
+  /** The latest pay, the same as the last of `rates`. */
   monthlyPaise: integer("monthly_paise").notNull(),
-  /** Pay is owed from the month of this day onward. */
+  /** Pay is owed from this day onward (a part month counts by days). */
   startDate: text("start_date").notNull(),
+  /** Every pay change with the month it counts from, oldest first, so a raise never changes what was owed before it. */
+  rates: text("rates", { mode: "json" }).$type<{ from: string; monthlyPaise: number }[]>().notNull().default([]),
+  /** The last day worked, once the person has left. */
+  leftOn: text("left_on"),
   note: text("note"),
+  /** False once the person has left. */
   isActive: bool("is_active").notNull().default(true),
   ...stamps,
 });

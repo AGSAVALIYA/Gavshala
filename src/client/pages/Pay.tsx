@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { addMonths, todayIST } from "../../shared/dates";
 import { formatRupees, rupeesToPaise } from "../../shared/money";
-import { monthPay } from "../../shared/salary";
+import { monthPay, rateFor } from "../../shared/salary";
 import { SALARY_KINDS, SALARY_MODES } from "../../shared/schemas";
 import type { SalaryPayment, StaffPay } from "../../shared/types";
 import { Shell } from "../components/Shell";
@@ -53,23 +53,40 @@ function useNames() {
   };
 }
 
-/** "Paid in full", "₹4,000 left" or nothing owed, as a small coloured tag. */
-function PayTag({ due, paid }: { due: number; paid: number }) {
+type MonthState = ReturnType<typeof monthPay>;
+
+/** "Paid in full", "₹4,000 left", "₹3,000 given ahead" or nothing owed, as a small coloured tag. */
+function PayTag({ m }: { m: MonthState }) {
   const { t } = useTranslation();
-  if (!due && !paid) return <span className="text-sm text-ink-soft">{t("pay.notOwed")}</span>;
-  if (paid >= due) {
+  if (m.aheadPaise > 0) {
     return (
-      <span className="flex items-center gap-1 rounded-full bg-ok/10 px-2.5 py-1 text-sm font-semibold text-ok">
-        <CircleCheck className="size-4" aria-hidden />
-        {t("pay.paidFull")}
+      <span className="rounded-full bg-line/60 px-2.5 py-1 text-sm font-semibold text-ink">
+        {t("pay.ahead", { amount: formatRupees(m.aheadPaise) })}
       </span>
     );
   }
+  if (m.leftPaise > 0) {
+    return (
+      <span className="rounded-full bg-saffron/30 px-2.5 py-1 text-sm font-semibold text-ink">
+        {t("pay.left", { amount: formatRupees(m.leftPaise) })}
+      </span>
+    );
+  }
+  if (!m.duePaise && !m.paidPaise) return <span className="text-sm text-ink-soft">{t("pay.notOwed")}</span>;
   return (
-    <span className="rounded-full bg-saffron/30 px-2.5 py-1 text-sm font-semibold text-ink">
-      {t("pay.left", { amount: formatRupees(due - paid) })}
+    <span className="flex items-center gap-1 rounded-full bg-ok/10 px-2.5 py-1 text-sm font-semibold text-ok">
+      <CircleCheck className="size-4" aria-hidden />
+      {t("pay.paidFull")}
     </span>
   );
+}
+
+/** What came from earlier months: salary still owed, or an advance still to cut. */
+function Carried({ m }: { m: MonthState }) {
+  const { t } = useTranslation();
+  if (m.carriedPaise > 0) return <>{t("pay.carriedOwed", { amount: formatRupees(m.carriedPaise) })}</>;
+  if (m.carriedPaise < 0) return <>{t("pay.carriedAhead", { amount: formatRupees(-m.carriedPaise) })}</>;
+  return null;
 }
 
 // ---- Everyone's pay for one month
@@ -78,6 +95,7 @@ export function PayHome() {
   const { t } = useTranslation();
   const salary = useSalary();
   const names = useNames();
+  const dayText = useDayText();
   const canManage = useCan("salary.manage");
   const [params, setParams] = useSearchParams();
   const month = params.get("month") ?? todayIST().slice(0, 7);
@@ -85,10 +103,10 @@ export function PayHome() {
 
   const payments = salary.data?.payments ?? [];
   const rows = (salary.data?.staff ?? [])
-    .map((pay) => ({ pay, ...monthPay(pay, payments, month), ...names(pay.personId) }))
-    // Someone whose pay is switched off shows only in months they were actually given money.
-    .filter((r) => r.pay.isActive || r.paidPaise + r.bonusPaise > 0);
-  const total = (key: "duePaise" | "paidPaise" | "leftPaise" | "bonusPaise") => rows.reduce((s, r) => s + r[key], 0);
+    .map((pay) => ({ pay, m: monthPay(pay, payments, month), ...names(pay.personId) }))
+    // A month before someone started, or after they left and were settled, has nothing to show for them.
+    .filter(({ m }) => m.duePaise > 0 || m.paidPaise + m.bonusPaise > 0 || m.leftPaise > 0);
+  const total = (key: "duePaise" | "paidPaise" | "leftPaise" | "bonusPaise") => rows.reduce((s, r) => s + r.m[key], 0);
 
   const side = (
     <>
@@ -137,11 +155,19 @@ export function PayHome() {
                 <span className="min-w-0 flex-1">
                   <span className="block text-lg font-semibold leading-tight">{r.name}</span>
                   <span className="block text-sm text-ink-soft">
-                    {[r.person?.designation, t("pay.perMonth", { amount: formatRupees(r.pay.monthlyPaise) })].filter(Boolean).join(", ")}
+                    {[r.person?.designation, t("pay.perMonth", { amount: formatRupees(rateFor(r.pay, month)) })].filter(Boolean).join(", ")}
                   </span>
+                  {r.pay.leftOn && r.pay.leftOn.slice(0, 7) <= month && (
+                    <span className="block text-sm text-ink-soft">{t("pay.leftOnShort", { day: dayText(r.pay.leftOn, true) })}</span>
+                  )}
+                  {r.m.carriedPaise !== 0 && (
+                    <span className="block text-sm font-semibold text-m-slips">
+                      <Carried m={r.m} />
+                    </span>
+                  )}
                 </span>
                 <span className="shrink-0">
-                  <PayTag due={r.duePaise} paid={r.paidPaise} />
+                  <PayTag m={r.m} />
                 </span>
               </Link>
             </li>
@@ -234,7 +260,7 @@ export function PersonPay({ myPersonId }: { myPersonId: string }) {
   const canSee = [useCan("salary.view"), useCan("salary.manage")].some(Boolean);
   const canManage = useCan("salary.manage");
   const canHistory = useCan("audit.view");
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const today = todayIST();
   const month = params.get("month") ?? today.slice(0, 7);
   // Someone looking at their own pay came from "my details", not from the salary list.
@@ -256,23 +282,31 @@ export function PersonPay({ myPersonId }: { myPersonId: string }) {
         <div className="min-w-0">
           <p className="text-2xl font-bold leading-tight">{name}</p>
           {person?.designation && <p className="text-ink-soft">{person.designation}</p>}
-          <p className="mt-1 text-xl font-bold tabular-nums text-m-pay">{t("pay.perMonth", { amount: formatRupees(pay.monthlyPaise) })}</p>
-          <p className="text-sm text-ink-soft">
-            {pay.isActive ? t("pay.since", { day: dayText(pay.startDate, true) }) : t("pay.stopped")}
-          </p>
+          <p className="mt-1 text-xl font-bold tabular-nums text-m-pay">{t("pay.perMonth", { amount: formatRupees(rateFor(pay, month)) })}</p>
+          <p className="text-sm text-ink-soft">{t("pay.since", { day: dayText(pay.startDate, true) })}</p>
+          {pay.leftOn && <p className="text-sm font-semibold text-ink-soft">{t("pay.leftOnShort", { day: dayText(pay.leftOn, true) })}</p>}
         </div>
       </div>
       {pay.note && <p className="mt-2 text-ink-soft">{pay.note}</p>}
 
-      <div className="mt-4 rounded-2xl border-2 border-m-pay bg-card px-4 py-3">
+      <div className="mt-4">
+        <MonthNav month={month} onChange={(m) => setParams({ month: m }, { replace: true })} />
+      </div>
+      <div className="mt-3 rounded-2xl border-2 border-m-pay bg-card px-4 py-3">
         <p className="flex items-center justify-between gap-3">
           <span className="text-lg font-bold">{monthText(month)}</span>
-          <PayTag due={now.duePaise} paid={now.paidPaise} />
+          <PayTag m={now} />
         </p>
         <p className="mt-1 text-ink-soft">
           {t("pay.givenOf", { paid: formatRupees(now.paidPaise), due: formatRupees(now.duePaise) })}
           {now.bonusPaise > 0 && `, ${t("pay.bonusAlso", { amount: formatRupees(now.bonusPaise) })}`}
         </p>
+        {now.carriedPaise !== 0 && (
+          <p className="mt-1 font-semibold text-m-slips">
+            <Carried m={now} />
+          </p>
+        )}
+        {now.duePaise > 0 && now.duePaise !== rateFor(pay, month) && <p className="mt-1 text-sm text-ink-soft">{t("pay.partMonth")}</p>}
       </div>
       {canManage && (
         <Link to={`/pay/${personId}/give?month=${month}`} className={`${bigLink} mt-3`}>
@@ -298,6 +332,20 @@ export function PersonPay({ myPersonId }: { myPersonId: string }) {
             </ul>
           </section>
         ))
+      )}
+
+      {pay.rates.length > 1 && (
+        <>
+          <SectionTitle>{t("pay.changes")}</SectionTitle>
+          <ul className="rounded-2xl border border-line bg-card px-4">
+            {[...pay.rates].reverse().map((r) => (
+              <li key={r.from} className="flex justify-between gap-3 border-b border-line py-2.5 last:border-0">
+                <span className="text-ink-soft">{t("pay.fromMonth", { month: monthText(r.from) })}</span>
+                <span className="font-semibold tabular-nums">{formatRupees(r.monthlyPaise)}</span>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
 
       <div className="mt-5 space-y-2">
@@ -336,15 +384,23 @@ function PaySetInner({ existing, taken }: { existing?: StaffPay; taken: string[]
   const qc = useQueryClient();
   const toast = useToast();
   const errorText = useErrorText();
+  const monthText = useMonthText();
   const people = usePeople();
+  const thisMonth = todayIST().slice(0, 7);
   const [personId, setPersonId] = useState(existing?.personId ?? "");
   const [amount, setAmount] = useState(existing ? String(existing.monthlyPaise / 100) : "");
-  const [startDate, setStartDate] = useState(existing?.startDate ?? `${todayIST().slice(0, 7)}-01`);
+  const [fromMonth, setFromMonth] = useState(thisMonth);
+  const [startDate, setStartDate] = useState(existing?.startDate ?? `${thisMonth}-01`);
   const [note, setNote] = useState(existing?.note ?? "");
-  const [isActive, setIsActive] = useState(existing?.isActive ?? true);
+  const [left, setLeft] = useState(!!existing?.leftOn);
+  const [leftOn, setLeftOn] = useState(existing?.leftOn ?? todayIST());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const back = existing ? `/pay/${existing.personId}` : BACK;
+  const newPaise = rupeesToPaise(amount);
+  const raised = !!existing && newPaise !== null && newPaise !== existing.monthlyPaise;
+  // A change counts from a month: last month (arrears), this month or next month, never before the pay started.
+  const fromChoices = [addMonths(thisMonth, -1), thisMonth, addMonths(thisMonth, 1)].filter((m) => m >= startDate.slice(0, 7));
 
   // Paid workers first, since they are who this screen is for.
   const free = (people.data ?? []).filter((p) => p.isActive && !taken.includes(p.id));
@@ -353,12 +409,18 @@ function PaySetInner({ existing, taken }: { existing?: StaffPay; taken: string[]
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!personId) return setError(t("errors.person_required_pay"));
-    const monthlyPaise = rupeesToPaise(amount);
-    if (!monthlyPaise) return setError(t("errors.amount_required"));
+    if (!newPaise) return setError(t("errors.amount_required"));
+    if (left && leftOn < startDate) return setError(t("errors.bad_dates"));
     setBusy(true);
     setError(null);
     try {
-      await api.put(`/salary/staff/${personId}`, { monthlyPaise, startDate, note: note.trim() || null, isActive });
+      await api.put(`/salary/staff/${personId}`, {
+        monthlyPaise: newPaise,
+        startDate,
+        fromMonth: raised ? fromMonth : null,
+        leftOn: left ? leftOn : null,
+        note: note.trim() || null,
+      });
       await qc.invalidateQueries({ queryKey: ["salary"] });
       toast(t("common.saved"));
       navigate(`/pay/${personId}`, { replace: true });
@@ -393,13 +455,25 @@ function PaySetInner({ existing, taken }: { existing?: StaffPay; taken: string[]
             className="text-2xl font-bold tabular-nums"
           />
         </Field>
+        {raised && fromChoices.length > 0 && (
+          <div>
+            <p className="mb-1.5 font-semibold">{t("pay.changeFrom")}</p>
+            <Choices value={fromMonth} onChange={setFromMonth} options={fromChoices.map((m) => ({ value: m, label: monthText(m) }))} />
+            <p className="mt-1.5 text-sm text-ink-soft">{t("pay.changeFromHelp")}</p>
+          </div>
+        )}
         <Field label={t("pay.startDate")} help={t("pay.startHelp")}>
           <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required className={inputClass} />
         </Field>
         <Field label={t("pay.note")}>
           <TextInput value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} />
         </Field>
-        {existing && <Check checked={isActive} onChange={setIsActive} label={t("pay.active")} help={t("pay.activeHelp")} />}
+        {existing && <Check checked={left} onChange={setLeft} label={t("pay.hasLeft")} help={t("pay.hasLeftHelp")} />}
+        {existing && left && (
+          <Field label={t("pay.leftOn")}>
+            <input type="date" value={leftOn} min={startDate} onChange={(e) => setLeftOn(e.target.value)} required className={inputClass} />
+          </Field>
+        )}
         {error && <Notice>{error}</Notice>}
         <Button type="submit" variant="ok" disabled={busy}>
           {t("common.save")}
@@ -475,7 +549,11 @@ function PayGiveInner({ pay, payments, firstMonth }: { pay: StaffPay; payments: 
         <div>
           <p className="mb-1.5 font-semibold">{t("pay.forMonth")}</p>
           <Choices value={month} onChange={pickMonth} options={months.map((m) => ({ value: m, label: monthText(m) }))} />
-          <p className="mt-1.5 text-sm text-ink-soft">{t("pay.leftThisMonth", { amount: formatRupees(left(month)) })}</p>
+          <p className="mt-1.5 text-sm text-ink-soft">
+            {monthPay(pay, payments, month).aheadPaise > 0
+              ? t("pay.ahead", { amount: formatRupees(monthPay(pay, payments, month).aheadPaise) })
+              : t("pay.leftThisMonth", { amount: formatRupees(left(month)) })}
+          </p>
         </div>
         <div>
           <p className="mb-1.5 font-semibold">{t("pay.what")}</p>

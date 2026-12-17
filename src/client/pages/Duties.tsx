@@ -3,6 +3,7 @@ import { Phone, Plus } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { orgTree } from "../../shared/org";
 import type { Duty, Person } from "../../shared/types";
 import { Shell } from "../components/Shell";
 import {
@@ -33,9 +34,11 @@ export function Carer({ person, role }: { person: Person | undefined; role: stri
         <span className="min-w-0">
           <span className="block text-lg font-semibold leading-tight">{fullName(person.name, person.honorific)}</span>
           <span className="block text-sm text-ink-soft">{role}</span>
+          {/* Someone who has left is still shown, so it is clear who needs replacing. */}
+          {!person.isActive && <span className="block text-sm font-semibold text-bad">{t("duties.hasLeft")}</span>}
         </span>
       </Link>
-      {person.phone && (
+      {person.phone && person.isActive && (
         <a
           href={`tel:+91${person.phone}`}
           aria-label={`${t("people.call")}: ${person.name}`}
@@ -46,6 +49,16 @@ export function Carer({ person, role }: { person: Person | undefined; role: stri
       )}
     </div>
   );
+}
+
+/** Says plainly what is missing: nobody at all, no main person, or a main person who has left. */
+function DutyGap({ main, backup }: { main: Person | undefined; backup: Person | undefined }) {
+  const { t } = useTranslation();
+  const mainOk = main?.isActive;
+  const backupOk = backup?.isActive;
+  const gap = !mainOk && !backupOk ? "duties.nobody" : !mainOk ? "duties.noMain" : null;
+  if (!gap) return null;
+  return <p className="border-t border-line px-4 py-2.5 font-semibold text-bad">{t(gap)}</p>;
 }
 
 export function DutyList() {
@@ -100,9 +113,7 @@ export function DutyList() {
                   </div>
                   <Carer person={find(d.mainPersonId)} role={t("duties.main")} />
                   <Carer person={find(d.backupPersonId)} role={t("duties.backup")} />
-                  {!d.mainPersonId && !d.backupPersonId && (
-                    <p className="border-t border-line px-4 py-2.5 font-semibold text-bad">{t("duties.nobody")}</p>
-                  )}
+                  {d.isActive && <DutyGap main={find(d.mainPersonId)} backup={find(d.backupPersonId)} />}
                 </li>
               ))}
             </ul>
@@ -149,14 +160,17 @@ function DutyFormInner({ existing, eventId }: { existing?: Duty; eventId: string
   const candidates = (people.data ?? []).filter(
     (p) => p.isActive || p.id === mainPersonId || p.id === backupPersonId || helperIds.includes(p.id),
   );
-  const personSelect = (value: string | null, onChange: (id: string | null) => void) => (
+  const personSelect = (value: string | null, onChange: (id: string | null) => void, not: string | null = null) => (
     <select className={inputClass} value={value ?? ""} onChange={(e) => onChange(e.target.value || null)}>
       <option value="">{t("common.none")}</option>
-      {candidates.map((p) => (
-        <option key={p.id} value={p.id}>
-          {fullName(p.name, p.honorific)}
-        </option>
-      ))}
+      {candidates
+        .filter((p) => p.id !== not)
+        .map((p) => (
+          <option key={p.id} value={p.id}>
+            {fullName(p.name, p.honorific)}
+            {p.isActive ? "" : ` (${t("duties.hasLeft")})`}
+          </option>
+        ))}
     </select>
   );
 
@@ -169,6 +183,7 @@ function DutyFormInner({ existing, eventId }: { existing?: Duty; eventId: string
         className="space-y-5"
         onSubmit={async (e) => {
           e.preventDefault();
+          if (mainPersonId && mainPersonId === backupPersonId) return setError(t("errors.same_person"));
           setBusy(true);
           setError(null);
           try {
@@ -207,9 +222,15 @@ function DutyFormInner({ existing, eventId }: { existing?: Duty; eventId: string
             ]}
           />
         </div>
-        <Field label={t("duties.main")}>{personSelect(mainPersonId, setMain)}</Field>
+        <Field label={t("duties.main")}>
+          {personSelect(mainPersonId, (id) => {
+            setMain(id);
+            // The same person cannot also be their own backup.
+            if (id && id === backupPersonId) setBackup(null);
+          })}
+        </Field>
         <Field label={t("duties.backup")} help={t("duties.backupHelp")}>
-          {personSelect(backupPersonId, setBackup)}
+          {personSelect(backupPersonId, setBackup, mainPersonId)}
         </Field>
         {eventId && (
           <div>
@@ -292,17 +313,7 @@ function Branch({ person, children, seen }: { person: Person; children: Map<stri
 export function OrgChart() {
   const { t } = useTranslation();
   const people = usePeople();
-  const active = (people.data ?? []).filter((p) => p.isActive);
-  const ids = new Set(active.map((p) => p.id));
-  const children = new Map<string, Person[]>();
-  for (const p of active) {
-    if (p.reportsTo && ids.has(p.reportsTo)) {
-      children.set(p.reportsTo, [...(children.get(p.reportsTo) ?? []), p]);
-    }
-  }
-  const top = active.filter((p) => !p.reportsTo || !ids.has(p.reportsTo));
-  const heads = top.filter((p) => children.has(p.id));
-  const alone = top.filter((p) => !children.has(p.id));
+  const { under: children, heads, alone } = orgTree(people.data ?? []);
 
   return (
     <Shell wide title={t("chart.title")} back="/people">

@@ -2,7 +2,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { KeyRound, LogOut, Wallet } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
+import { todayIST } from "../../shared/dates";
+import { formatRupees } from "../../shared/money";
 import { formatPhone } from "../../shared/phone";
+import { monthPay } from "../../shared/salary";
 import { HONORIFICS } from "../../shared/schemas";
 import type { Honorific, Lang, Me } from "../../shared/types";
 import { Shell } from "../components/Shell";
@@ -17,7 +20,9 @@ export function MePage({ me }: { me: Me }) {
   const toast = useToast();
   const label = useLabel();
   const salary = useSalary();
-  const hasPay = salary.data?.staff.some((s) => s.personId === me.personId);
+  const myPay = salary.data?.staff.find((s) => s.personId === me.personId);
+  // This month at a glance, so a worker need not open the page to know whether the salary came.
+  const now = myPay ? monthPay(myPay, salary.data?.payments ?? [], todayIST().slice(0, 7)) : null;
 
   const saveProfile = async (patch: { honorific?: Honorific; hidePhone?: boolean }) => {
     await api.patch("/auth/profile", patch);
@@ -65,13 +70,22 @@ export function MePage({ me }: { me: Me }) {
           label={t("people.hidePhone")}
           help={t("people.hidePhoneHelp")}
         />
-        {hasPay && (
+        {now && (
           <Link
             to={`/pay/${me.personId}`}
-            className="pressable flex min-h-14 items-center justify-center gap-2 rounded-2xl border-x border-t border-line bg-card px-5 text-lg font-semibold"
+            className="pressable flex min-h-14 flex-col items-center justify-center rounded-2xl border-x border-t border-line bg-card px-5 py-2 text-lg font-semibold"
           >
-            <Wallet className="size-5" aria-hidden />
-            {t("me.myPay")}
+            <span className="flex items-center gap-2">
+              <Wallet className="size-5" aria-hidden />
+              {t("me.myPay")}
+            </span>
+            <span className="text-sm font-normal text-ink-soft">
+              {now.leftPaise > 0
+                ? t("me.payLeft", { amount: formatRupees(now.leftPaise) })
+                : now.duePaise > 0
+                  ? t("me.payDone")
+                  : null}
+            </span>
           </Link>
         )}
         <Link

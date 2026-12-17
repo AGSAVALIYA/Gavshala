@@ -380,6 +380,9 @@ export interface FixedDeposit {
   closedOn: string | null;
   closedPaise: number | null;
   attachmentIds: string[];
+  /** The FD this one was renewed from, and the one it was renewed into. */
+  renewedFrom: string | null;
+  renewedInto: string | null;
 }
 
 export interface Asset {
@@ -395,6 +398,8 @@ export interface Asset {
   condition: "good" | "repair" | "unusable";
   note: string | null;
   isActive: boolean;
+  /** Whether the person asking may change it: "assets.manage", or the lead of the mandal it belongs to. */
+  canManage: boolean;
 }
 
 /** One payment giving a member back what they spent from their own pocket. */
@@ -450,11 +455,23 @@ export interface ImportResult {
   duplicates: number;
 }
 
+/** A pay amount and the first month it counts for. */
+export interface PayRate {
+  from: string;
+  monthlyPaise: number;
+}
+
 export interface StaffPay {
   personId: string;
+  /** The latest pay (see `rates` for the pay of a given month). */
   monthlyPaise: number;
   startDate: string;
+  /** Every pay change, oldest first. */
+  rates: PayRate[];
+  /** The last day worked, once the person has left. */
+  leftOn: string | null;
   note: string | null;
+  /** False once the person has left. */
   isActive: boolean;
 }
 

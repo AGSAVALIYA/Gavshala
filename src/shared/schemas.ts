@@ -406,6 +406,9 @@ const depositFields = z.object({
 });
 const validTerm = (v: { startDate?: string; maturityDate?: string }) =>
   !v.startDate || !v.maturityDate || v.maturityDate > v.startDate;
+/** What comes back at maturity is never less than what was put in. */
+const validMaturity = (v: { principalPaise?: number; maturityPaise?: number | null }) =>
+  !v.principalPaise || !v.maturityPaise || v.maturityPaise >= v.principalPaise;
 export const depositSchema = depositFields
   .extend({
     fdNo: depositFields.shape.fdNo.default(null),
@@ -414,9 +417,23 @@ export const depositSchema = depositFields
     note: depositFields.shape.note.default(null),
     attachmentIds: depositFields.shape.attachmentIds.default([]),
   })
-  .refine(validTerm, "bad_dates");
-export const depositPatchSchema = depositFields.partial().refine(validTerm, "bad_dates");
-export const depositCloseSchema = z.object({ closedOn: day, closedPaise: amountPaise });
+  .refine(validTerm, "bad_dates")
+  .refine(validMaturity, "maturity_below_principal");
+export const depositPatchSchema = depositFields
+  .partial()
+  .refine(validTerm, "bad_dates")
+  .refine(validMaturity, "maturity_below_principal");
+/** When the bank renewed the FD, the new one starts on the day the old one closed, at the same bank. */
+const renewal = z
+  .object({
+    fdNo: depositFields.shape.fdNo.default(null),
+    principalPaise: amountPaise,
+    rateBp: depositFields.shape.rateBp.default(null),
+    maturityDate: day,
+    maturityPaise: amountPaise.nullable().default(null),
+  })
+  .refine(validMaturity, "maturity_below_principal");
+export const depositCloseSchema = z.object({ closedOn: day, closedPaise: amountPaise, renew: renewal.nullable().default(null) });
 
 const assetFields = z.object({
   name,
@@ -527,13 +544,19 @@ export const SALARY_MODES = ["cash", "bank", "upi"] as const;
 const staffPayFields = z.object({
   monthlyPaise: amountPaise,
   startDate: day,
+  /** For a change of pay: the first month the new amount counts for. Empty means this month. */
+  fromMonth: month.nullable(),
+  /** The last day worked, once the person has left. */
+  leftOn: day.nullable(),
   note: short(200),
-  isActive: z.boolean(),
 });
-export const staffPaySchema = staffPayFields.extend({
-  note: staffPayFields.shape.note.default(null),
-  isActive: z.boolean().default(true),
-});
+export const staffPaySchema = staffPayFields
+  .extend({
+    fromMonth: staffPayFields.shape.fromMonth.default(null),
+    leftOn: staffPayFields.shape.leftOn.default(null),
+    note: staffPayFields.shape.note.default(null),
+  })
+  .refine((v) => !v.leftOn || v.leftOn >= v.startDate, "bad_dates");
 export const salaryPaymentSchema = z.object({
   personId: z.string().min(1),
   month,

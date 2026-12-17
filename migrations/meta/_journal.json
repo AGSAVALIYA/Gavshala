@@ -85,6 +85,13 @@
       "when": 1797497831521,
       "tag": "0011_events_manage_all",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1797497884220,
+      "tag": "0012_money_pay_things",
+      "breakpoints": true
     }
   ]
 }

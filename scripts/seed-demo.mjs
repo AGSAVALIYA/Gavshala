@@ -528,6 +528,8 @@ async function seedMoney() {
     ["સ્ટેટ બેંક ઓફ ઇન્ડિયા", "40218800157", 500000, 7.1, 350, 15, 536470, "ગૌશાળાના કાયમી ફંડની"],
     ["બેંક ઓફ બરોડા", "27890300004419", 300000, 6.85, 90, 275, 321100, null],
     ["ભાવનગર ડિસ્ટ્રિક્ટ કો-ઓપ. બેંક", "FD/2026/0318", 250000, 7.5, 200, 530, 289400, "નંદીશાળાના શેડ માટે"],
+    // Matured a few days ago and not yet recorded as closed, so the money screen asks about it.
+    ["બેંક ઓફ બરોડા", "27890300003871", 100000, 6.5, 370, -4, 106660, null],
   ];
   for (const [bankName, fdNo, rupees, rate, started, left, atEnd, note] of DEPOSITS) {
     await api("POST", "/finance/deposits", {
@@ -553,6 +555,22 @@ async function seedMoney() {
   });
   await api("POST", `/finance/deposits/${old.id}/close`, { closedOn: day(133), closedPaise: 213340_00 });
   console.log("  + closed FD");
+  // An FD the bank renewed when it matured: the old one is closed and the new one starts that day.
+  const renewed = await api("POST", "/finance/deposits", {
+    bankName: "ભાવનગર ડિસ્ટ્રિક્ટ કો-ઓપ. બેંક",
+    fdNo: "FD/2025/0112",
+    principalPaise: 150000_00,
+    rateBp: 725,
+    startDate: day(430),
+    maturityDate: day(65),
+    maturityPaise: 160920_00,
+  });
+  await api("POST", `/finance/deposits/${renewed.id}/close`, {
+    closedOn: day(65),
+    closedPaise: 160920_00,
+    renew: { fdNo: "FD/2026/0207", principalPaise: 160920_00, rateBp: 700, maturityDate: day(-300), maturityPaise: 172180_00 },
+  });
+  console.log("  + renewed FD");
 }
 
 /** Monthly pay for the four paid workers, three months of payments, and this month partly given. */
@@ -580,7 +598,7 @@ async function seedSalaries() {
   ];
   for (const [name, rupees, mode, note] of STAFF) {
     const personId = who(name);
-    await api("PUT", `/salary/staff/${personId}`, { monthlyPaise: rupees * 100, startDate: `${monthOf(8)}-01`, note });
+    await api("PUT", `/salary/staff/${personId}`, { monthlyPaise: rupees * 100, startDate: `${monthOf(3)}-01`, note });
     // The three months before this one were paid in full, early in the following month.
     for (const back of [3, 2, 1]) {
       await api("POST", "/salary/payments", {
@@ -603,6 +621,13 @@ async function seedSalaries() {
   await give("લાલજી ભરવાડ", "salary", 6000, "cash", 6);
   const wrong = await give("લાલજી ભરવાડ", "salary", 600, "cash", 6);
   await api("POST", `/salary/payments/${wrong.id}/cancel`, { reason: "ભૂલથી 6000 ને બદલે 600 લખાયા હતા" });
+  // The cowherd got a raise from this month; the months before keep the old pay.
+  await api("PUT", `/salary/staff/${who("રાજુ ભરવાડ")}`, {
+    monthlyPaise: 12000_00,
+    startDate: `${monthOf(3)}-01`,
+    fromMonth: month,
+    note: "રહેવાનું ગૌશાળામાં",
+  });
   // Diwali bonus, given with last month's pay.
   for (const [name, rupees] of [["રાજુ ભરવાડ", 2100], ["લાલજી ભરવાડ", 2100]]) {
     await api("POST", "/salary/payments", {

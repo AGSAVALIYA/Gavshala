@@ -25,12 +25,16 @@ export const salaryRoutes = new Hono<AppEnv>()
         .where(all ? undefined : eq(salaryPayments.personId, auth.personId))
         .orderBy(desc(salaryPayments.paidOn), desc(salaryPayments.createdAt)),
     ]);
+    const today = todayIST();
     const staff: StaffPay[] = payRows.map((p) => ({
       personId: p.personId,
       monthlyPaise: p.monthlyPaise,
       startDate: p.startDate,
+      rates: p.rates.length ? p.rates : [{ from: p.startDate.slice(0, 7), monthlyPaise: p.monthlyPaise }],
+      leftOn: p.leftOn,
       note: p.note,
-      isActive: p.isActive,
+      // Someone whose last day is still ahead is still working.
+      isActive: !p.leftOn || p.leftOn >= today,
     }));
     const payments: SalaryPayment[] = paymentRows.map((p) => ({
       id: p.id,
@@ -47,26 +51,42 @@ export const salaryRoutes = new Hono<AppEnv>()
     return c.json({ staff, payments });
   })
 
-  // Sets or changes what one person is paid each month.
+  // Sets or changes what one person is paid each month. A new amount counts
+  // from the month given (this month when none is given); months before it keep the old pay.
   .put("/salary/staff/:personId", requirePermission("salary.manage"), body(staffPaySchema), async (c) => {
     const db = c.get("db");
     const personId = c.req.param("personId");
-    const input = c.req.valid("json");
-    const [person] = await db.select({ id: people.id }).from(people).where(eq(people.id, personId));
+    const { fromMonth, ...input } = c.req.valid("json");
+    const [person] = await db.select({ id: people.id, isActive: people.isActive }).from(people).where(eq(people.id, personId));
     if (!person) throw notFound();
     const [row] = await db.select().from(staffPay).where(eq(staffPay.personId, personId));
     const now = Date.now();
+    const startMonth = input.startDate.slice(0, 7);
     if (!row) {
+      // Pay is set for someone who works here now.
+      if (!person.isActive) throw new ApiError(400, "person_inactive");
+      const rates = [{ from: startMonth, monthlyPaise: input.monthlyPaise }];
+      const values = { ...input, rates, isActive: !input.leftOn };
       await db.batch([
-        db.insert(staffPay).values({ personId, ...input, createdAt: now, updatedAt: now, createdBy: c.get("auth").userId }),
+        db.insert(staffPay).values({ personId, ...values, createdAt: now, updatedAt: now, createdBy: c.get("auth").userId }),
         audit(c, { action: "create", entity: "staff_pay", entityId: personId, after: input }),
       ]);
       return c.json({ ok: true }, 201);
     }
-    const diff = changed(row, input);
+    const old = row.rates.length ? row.rates : [{ from: row.startDate.slice(0, 7), monthlyPaise: row.monthlyPaise }];
+    let rates = old;
+    if (input.monthlyPaise !== row.monthlyPaise) {
+      const from = fromMonth ?? todayIST().slice(0, 7);
+      if (from < startMonth) throw new ApiError(400, "pay_from_before_start");
+      rates = [...old.filter((r) => r.from < from), { from, monthlyPaise: input.monthlyPaise }];
+    }
+    const values = { ...input, rates, isActive: !input.leftOn };
+    // The history says plainly from which month a new pay counts, rather than listing every rate.
+    const diff = changed(row, { ...input, isActive: values.isActive });
+    if (diff && rates !== old) diff.after.fromMonth = rates[rates.length - 1]?.from;
     if (diff) {
       await db.batch([
-        db.update(staffPay).set({ ...input, updatedAt: now }).where(eq(staffPay.personId, personId)),
+        db.update(staffPay).set({ ...values, updatedAt: now }).where(eq(staffPay.personId, personId)),
         audit(c, { action: "update", entity: "staff_pay", entityId: personId, ...diff }),
       ]);
     }
