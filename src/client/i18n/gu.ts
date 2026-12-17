@@ -28,6 +28,13 @@ export const gu = {
     nextMonth: "પછીનો મહિનો",
     reason: "કારણ",
     whatsapp: "WhatsApp પર મોકલો",
+    ifAny: "હોય તો",
+    emptyAddHint: "પહેલું ઉમેરવા \"{{button}}\" દબાવો.",
+    keep: "રહેવા દો",
+    loadFailed: "આ પાનાની વિગત આવી નહીં. નેટ ચાલુ છે કે નહીં તે જુઓ, પછી ફરી પ્રયત્ન કરો.",
+    pageFailed: "આ પાનું ખૂલ્યું નહીં. નેટ ચાલુ છે કે નહીં તે જુઓ, પછી એપ ફરી ખોલો.",
+    reload: "એપ ફરી ખોલો",
+    skipToContent: "સીધા પાનાની વિગત પર જાઓ",
   },
   login: {
     phoneTitle: "તમારો મોબાઈલ નંબર લખો",

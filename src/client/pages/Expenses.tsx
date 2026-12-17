@@ -11,6 +11,7 @@ import type { Expense, ExpenseStatus, PaidFrom } from "../../shared/types";
 import { PhotoPicker, PhotoRow } from "../components/Photos";
 import { Shell } from "../components/Shell";
 import {
+  bigLink,
   Button,
   Check,
   Choices,
@@ -21,6 +22,8 @@ import {
   Loading,
   MonthNav,
   Notice,
+  plainLink,
+  sectionTitle,
   SectionTitle,
   TextInput,
   useToast,
@@ -47,8 +50,6 @@ import { KindIcon } from "../lib/pictures";
 import { EventChoice } from "./Events";
 
 const BACK = "/expenses";
-const plainLink =
-  "pressable flex min-h-14 items-center justify-center gap-2 rounded-2xl border-x border-t border-line bg-card px-4 text-center text-lg font-semibold leading-tight";
 
 const badge: Record<ExpenseStatus, string> = {
   open: "bg-saffron text-ink",
@@ -127,7 +128,7 @@ export function ExpensesHome() {
       {canAdd && (
         <Link
           to="/expenses/new"
-          className="pressable mb-4 flex min-h-16 items-center justify-center gap-2 rounded-2xl border-m-expense-deep bg-m-expense px-5 text-xl font-bold text-white"
+          className={`${bigLink("bg-m-expense border-m-expense-deep")} mb-4`}
         >
           <Plus className="size-7" aria-hidden />
           {t("expenses.add")}
@@ -141,9 +142,11 @@ export function ExpensesHome() {
           <HandCoins className="size-8 shrink-0 text-m-expense" aria-hidden />
           <span className="min-w-0 flex-1">
             <span className="block text-lg font-semibold leading-tight">{t("payback.toGive")}</span>
-            <span className="block text-sm text-ink-soft">{t("payback.people", { count: toGive.length })}</span>
+            <span className="flex flex-wrap items-baseline justify-between gap-x-3">
+              <span className="text-sm text-ink-soft">{t("payback.people", { count: toGive.length })}</span>
+              <span className="text-2xl font-bold tabular-nums">{formatRupees(toGive.reduce((s, r) => s + r.readyPaise, 0))}</span>
+            </span>
           </span>
-          <span className="text-2xl font-bold tabular-nums">{formatRupees(toGive.reduce((s, r) => s + r.readyPaise, 0))}</span>
           <ChevronRight className="size-5 shrink-0 text-ink-soft" aria-hidden />
         </Link>
       )}
@@ -154,10 +157,12 @@ export function ExpensesHome() {
         >
           <HandCoins className="size-8 shrink-0 text-m-expense" aria-hidden />
           <span className="min-w-0 flex-1">
-            <span className="block text-lg font-semibold leading-tight">{t("payback.mine")}</span>
+            <span className="flex flex-wrap items-baseline justify-between gap-x-3">
+              <span className="text-lg font-semibold leading-tight">{t("payback.mine")}</span>
+              <span className="text-2xl font-bold tabular-nums">{formatRupees(mineOwed)}</span>
+            </span>
             <span className="block text-sm text-ink-soft">{t("payback.mineHelp")}</span>
           </span>
-          <span className="text-2xl font-bold tabular-nums">{formatRupees(mineOwed)}</span>
           <ChevronRight className="size-5 shrink-0 text-ink-soft" aria-hidden />
         </Link>
       )}
@@ -221,7 +226,7 @@ export function ExpensesHome() {
       ) : (
         <>
           {shown.length === 0 ? (
-            <Empty>{t("expenses.empty")}</Empty>
+            <Empty hint={canAdd && !onlyOpen ? t("common.emptyAddHint", { button: t("expenses.add") }) : undefined}>{t("expenses.empty")}</Empty>
           ) : (
             <ul className="space-y-2">
               {shown.map((e) => (
@@ -440,7 +445,7 @@ function ExpenseFormInner({ existing }: { existing?: Expense }) {
           </div>
         )}
 
-        <Field label={t("expenses.vendor")}>
+        <Field label={t("expenses.vendor")} optional>
           <TextInput value={vendor} onChange={(e) => setVendor(e.target.value)} maxLength={80} />
         </Field>
         {seesAll && (
@@ -566,8 +571,8 @@ export function ExpenseView() {
       <dl className="mt-5 overflow-hidden rounded-2xl border border-line bg-card">
         {facts.map(([k, v], i) => (
           <div key={k} className={`flex items-baseline justify-between gap-4 px-4 py-3 ${i ? "border-t border-line" : ""}`}>
-            <dt className="shrink-0 text-ink-soft">{k}</dt>
-            <dd className="text-right font-semibold">{v}</dd>
+            <dt className="min-w-0 flex-1 text-ink-soft">{k}</dt>
+            <dd className="max-w-[65%] text-right font-semibold [overflow-wrap:anywhere]">{v}</dd>
           </div>
         ))}
       </dl>
@@ -669,7 +674,7 @@ export function ExpenseView() {
               {t("expenses.rejectConfirm")}
             </Button>
             <Button variant="plain" onClick={() => setAsking(false)}>
-              {t("common.back")}
+              {t("common.keep")}
             </Button>
           </div>
         )}
@@ -684,7 +689,7 @@ function Totals({ title, rows }: { title: string; rows: [string, number][] }) {
   const top = Math.max(1, ...rows.map(([, paise]) => paise));
   return (
     <section className="mt-5">
-      <h2 className="mb-2 text-xl font-bold">{title}</h2>
+      <h2 className={sectionTitle}>{title}</h2>
       <ul className="overflow-hidden rounded-2xl border border-line bg-card">
         {rows.map(([name, paise], i) => (
           <li key={name} className={`px-4 py-2.5 ${i ? "border-t border-line" : ""}`}>

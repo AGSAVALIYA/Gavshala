@@ -21,7 +21,9 @@ import type { Honorific, Person, PersonKind } from "../../shared/types";
 import { Shell } from "../components/Shell";
 import {
   Avatar,
+  bigLink,
   Button,
+  CallButton,
   Check,
   Choices,
   Empty,
@@ -76,7 +78,7 @@ export function PeopleList() {
       {canManage && (
         <Link
           to="/people/new"
-          className="pressable mb-4 flex min-h-14 items-center justify-center gap-2 rounded-2xl border-m-people-deep bg-m-people px-5 text-lg font-semibold text-white"
+          className={`${bigLink("bg-m-people border-m-people-deep")} mb-4`}
         >
           <UserRoundPlus className="size-6" aria-hidden />
           {t("people.add")}
@@ -120,25 +122,15 @@ export function PeopleList() {
               const place = places.data?.find((x) => x.id === p.placeId);
               const sub = [p.designation || t(`kinds.${p.kind}`), label(place)].filter(Boolean).join(", ");
               return (
-                <li key={p.id} className="flex items-stretch gap-2">
-                  <div className="min-w-0 flex-1">
-                    <RowLink
-                      to={`/people/${p.id}`}
-                      lead={<Avatar name={p.name} id={p.id} />}
-                      title={fullName(p.name, p.honorific)}
-                      sub={p.isActive ? sub : t("people.inactiveTag")}
-                      dim={!p.isActive}
-                    />
-                  </div>
-                  {p.phone && (
-                    <a
-                      href={`tel:+91${p.phone}`}
-                      aria-label={`${t("people.call")}: ${p.name}`}
-                      className="pressable flex w-16 shrink-0 items-center justify-center rounded-2xl border-ok-deep bg-ok text-white"
-                    >
-                      <Phone className="size-7" aria-hidden />
-                    </a>
-                  )}
+                <li key={p.id}>
+                  <RowLink
+                    to={`/people/${p.id}`}
+                    lead={<Avatar name={p.name} id={p.id} />}
+                    title={fullName(p.name, p.honorific)}
+                    sub={p.isActive ? sub : t("people.inactiveTag")}
+                    dim={!p.isActive}
+                    action={p.phone ? <CallButton phone={p.phone} name={p.name} /> : undefined}
+                  />
                 </li>
               );
             })}
@@ -221,13 +213,13 @@ export function PersonView() {
         <Detail label={t("people.teams")} value={myTeams.map((x) => label(x)).join(", ")} />
         <Detail
           label={t("people.reportsTo")}
-          value={boss && <Link className="font-semibold text-brand underline" to={`/people/${boss.id}`}>{fullName(boss.name, boss.honorific)}</Link>}
+          value={boss && <Link className="inline-flex min-h-11 items-center font-semibold text-brand underline" to={`/people/${boss.id}`}>{fullName(boss.name, boss.honorific)}</Link>}
         />
         <Detail
           label={t("duties.title")}
           value={
             myDuties.length > 0 && (
-              <Link className="font-semibold text-brand underline" to="/duties">
+              <Link className="inline-block py-2.5 font-semibold text-brand underline" to="/duties">
                 {myDuties.map((d) => (
                   <span key={d.id} className="block">
                     {d.name}
@@ -261,8 +253,8 @@ function Detail({ label, value }: { label: string; value: React.ReactNode }) {
   if (!value) return null;
   return (
     <div className="flex items-baseline justify-between gap-4 px-4 py-3">
-      <dt className="shrink-0 text-ink-soft">{label}</dt>
-      <dd className="text-right font-semibold">{value}</dd>
+      <dt className="min-w-0 flex-1 text-ink-soft">{label}</dt>
+      <dd className="max-w-[65%] text-right font-semibold [overflow-wrap:anywhere]">{value}</dd>
     </div>
   );
 }
@@ -564,7 +556,7 @@ function PersonFormInner({ existing }: { existing?: Person }) {
             ]}
           />
         </div>
-        <Field label={t("people.phone")} help={loginLocked ? t("errors.login_needs_admin") : undefined}>
+        <Field label={t("people.phone")} optional help={loginLocked ? t("errors.login_needs_admin") : undefined}>
           <TextInput
             inputMode="numeric"
             autoComplete="off"
@@ -583,7 +575,7 @@ function PersonFormInner({ existing }: { existing?: Person }) {
             options={PERSON_KINDS.map((k) => ({ value: k, label: t(`kinds.${k}`) }))}
           />
         </div>
-        <Field label={t("people.designation")}>
+        <Field label={t("people.designation")} optional>
           <TextInput value={form.designation} onChange={(e) => set("designation", e.target.value)} />
         </Field>
         <div>

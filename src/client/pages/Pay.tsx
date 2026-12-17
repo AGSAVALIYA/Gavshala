@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { CircleCheck, History, Pencil, Plus, Wallet } from "lucide-react";
+import { ChevronRight, CircleCheck, History, Pencil, Plus, Wallet } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
@@ -11,6 +11,7 @@ import type { SalaryPayment, StaffPay } from "../../shared/types";
 import { Shell } from "../components/Shell";
 import {
   Avatar,
+  bigLink,
   Button,
   Check,
   Choices,
@@ -21,6 +22,7 @@ import {
   Loading,
   MonthNav,
   Notice,
+  plainLink,
   SectionTitle,
   TextInput,
   useToast,
@@ -29,10 +31,7 @@ import { api } from "../lib/api";
 import { fullName, useCan, useDayText, useErrorText, usePeople, useSalary } from "../lib/data";
 
 const BACK = "/pay";
-const bigLink =
-  "pressable flex min-h-16 items-center justify-center gap-2 rounded-2xl border-m-pay-deep bg-m-pay px-5 text-center text-xl font-bold leading-tight text-white";
-const plainLink =
-  "pressable flex min-h-14 items-center justify-center gap-2 rounded-2xl border-x border-t border-line bg-card px-4 text-center text-lg font-semibold leading-tight";
+const bigLinkClass = bigLink("bg-m-pay border-m-pay-deep");
 
 /** "ડિસેમ્બર 2026" for "2026-12". */
 function useMonthText() {
@@ -142,14 +141,14 @@ export function PayHome() {
     <Shell title={t("pay.title")} back="/" side={side}>
       <SectionTitle>{t("pay.staff")}</SectionTitle>
       {rows.length === 0 ? (
-        <Empty>{t("pay.empty")}</Empty>
+        <Empty hint={canManage ? t("common.emptyAddHint", { button: t("pay.setNew") }) : undefined}>{t("pay.empty")}</Empty>
       ) : (
         <ul className="space-y-2">
           {rows.map((r) => (
             <li key={r.pay.personId}>
               <Link
                 to={`/pay/${r.pay.personId}?month=${month}`}
-                className={`flex items-center gap-3 rounded-2xl border border-line bg-card px-3 py-2.5 ${r.pay.isActive ? "" : "opacity-60"}`}
+                className={`flex min-h-16 items-center gap-3 rounded-2xl border border-line bg-card px-3 py-2.5 hover:border-ink-soft/40 ${r.pay.isActive ? "" : "opacity-60"}`}
               >
                 {r.person && <Avatar name={r.person.name} id={r.person.id} />}
                 <span className="min-w-0 flex-1">
@@ -165,10 +164,11 @@ export function PayHome() {
                       <Carried m={r.m} />
                     </span>
                   )}
+                  <span className="mt-1 flex">
+                    <PayTag m={r.m} />
+                  </span>
                 </span>
-                <span className="shrink-0">
-                  <PayTag m={r.m} />
-                </span>
+                <ChevronRight className="size-5 shrink-0 text-ink-soft" aria-hidden />
               </Link>
             </li>
           ))}
@@ -242,7 +242,7 @@ function PaymentRow({ p, canManage }: { p: SalaryPayment; canManage: boolean }) 
             {t("pay.cancelConfirm")}
           </Button>
           <Button variant="plain" onClick={() => setAsking(false)}>
-            {t("common.back")}
+            {t("common.keep")}
           </Button>
         </div>
       )}
@@ -309,7 +309,7 @@ export function PersonPay({ myPersonId }: { myPersonId: string }) {
         {now.duePaise > 0 && now.duePaise !== rateFor(pay, month) && <p className="mt-1 text-sm text-ink-soft">{t("pay.partMonth")}</p>}
       </div>
       {canManage && (
-        <Link to={`/pay/${personId}/give?month=${month}`} className={`${bigLink} mt-3`}>
+        <Link to={`/pay/${personId}/give?month=${month}`} className={`${bigLinkClass} mt-3`}>
           <Wallet className="size-7" aria-hidden />
           {t("pay.give")}
         </Link>

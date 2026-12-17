@@ -119,7 +119,7 @@ function GivenCard({ r, showPerson }: { r: Reimbursement; showPerson: boolean })
             {t("payback.cancelConfirm")}
           </Button>
           <Button variant="plain" onClick={() => setAsking(false)}>
-            {t("common.back")}
+            {t("common.keep")}
           </Button>
         </div>
       )}
@@ -170,7 +170,7 @@ export function PaybackHome() {
                     lead={<Avatar name={personName(r.personId)} id={r.personId} />}
                     title={
                       <span className="flex items-baseline justify-between gap-2">
-                        <span className="min-w-0 truncate">{personName(r.personId)}</span>
+                        <span className="min-w-0">{personName(r.personId)}</span>
                         <span className="shrink-0 text-xl font-bold tabular-nums">{formatRupees(r.readyPaise)}</span>
                       </span>
                     }

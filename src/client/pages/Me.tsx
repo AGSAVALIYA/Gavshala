@@ -53,7 +53,7 @@ export function MePage({ me }: { me: Me }) {
       <Choices<Lang>
         value={i18n.language === "en" ? "en" : "gu"}
         onChange={(lang) => {
-          setLang(lang);
+          void setLang(lang);
           void api.post("/auth/lang", { lang });
         }}
         options={[

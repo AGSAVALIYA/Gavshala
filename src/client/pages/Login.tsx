@@ -28,7 +28,7 @@ export function Welcome({ children }: { children: React.ReactNode }) {
       <p className="pb-8 text-center">
         <button
           type="button"
-          onClick={() => setLang(other)}
+          onClick={() => void setLang(other)}
           className="min-h-12 rounded-full border-2 border-line bg-card px-5 font-semibold"
         >
           {other === "en" ? "English" : "ગુજરાતી"}

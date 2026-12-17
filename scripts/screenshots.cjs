@@ -298,7 +298,9 @@ const PIN = "246810";
   await page.getByRole("radio", { name: "UPI" }).click();
   await attach("demo-upi.jpg");
   await shot("67-payback-give");
-  const paidBack = await page.evaluate(async () => (await (await fetch("/api/payback")).json()).reimbursements[0].expenseIds[0]);
+  const paidBack = await page.evaluate(
+    async () => (await (await fetch("/api/payback")).json()).reimbursements.find((r) => r.status !== "cancelled" && r.expenseIds.length).expenseIds[0],
+  );
   await go(`/expenses/${paidBack}`);
   await shot("68-expense-paid-back");
   await go("/expenses/new");

@@ -7,6 +7,7 @@ import type { Team } from "../../shared/types";
 import { Shell } from "../components/Shell";
 import {
   Avatar,
+  bigLink,
   Button,
   Check,
   Empty,
@@ -14,6 +15,7 @@ import {
   inputClass,
   Loading,
   Notice,
+  plainLink,
   RowLink,
   SectionTitle,
   TextInput,
@@ -23,8 +25,7 @@ import { api } from "../lib/api";
 import { fullName, useAssets, useCan, useErrorText, useLabel, useMe, usePeople, useTeams } from "../lib/data";
 import { ThingRow } from "./Things";
 
-const addButton =
-  "pressable mb-4 flex min-h-14 items-center justify-center gap-2 rounded-2xl border-m-teams-deep bg-m-teams px-5 text-lg font-semibold text-white";
+const addButton = `${bigLink("bg-m-teams border-m-teams-deep")} mb-4`;
 
 export function TeamList() {
   const { t } = useTranslation();
@@ -44,7 +45,7 @@ export function TeamList() {
       {teams.isLoading ? (
         <Loading />
       ) : !teams.data?.length ? (
-        <Empty>{t("teams.empty")}</Empty>
+        <Empty hint={canManage ? t("common.emptyAddHint", { button: t("teams.add") }) : undefined}>{t("teams.empty")}</Empty>
       ) : (
         <ul className="space-y-2">
           {teams.data.map((team) => {
@@ -99,7 +100,7 @@ export function TeamView() {
       {canManage && (
         <Link
           to={`/teams/${team.id}/edit`}
-          className="pressable mb-2 flex min-h-14 items-center justify-center gap-2 rounded-2xl border-x border-t border-line bg-card px-5 text-lg font-semibold"
+          className={`${plainLink} mb-2`}
         >
           <Pencil className="size-5" aria-hidden />
           {t("common.edit")}
@@ -141,7 +142,7 @@ export function TeamView() {
       {canThings && (
         <Link
           to={`/things/new?team=${team.id}`}
-          className="pressable mt-2 flex min-h-14 items-center justify-center gap-2 rounded-2xl border-x border-t border-line bg-card px-5 text-lg font-semibold"
+          className={`${plainLink} mt-2`}
         >
           <Plus className="size-5" aria-hidden />
           {t("things.add")}

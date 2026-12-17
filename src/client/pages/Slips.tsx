@@ -1,10 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
+  Banknote,
   BookOpen,
   ChevronRight,
   Download,
-  HandCoins,
   History,
   Paperclip,
   Pencil,
@@ -12,7 +12,6 @@ import {
   TableProperties,
   Undo2,
   UserRoundCheck,
-  Wallet,
 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -29,6 +28,7 @@ import { EventChoice } from "./Events";
 import { WhatsAppButton } from "../components/Share";
 import { Shell } from "../components/Shell";
 import {
+  bigLink,
   Button,
   Choices,
   DayChoice,
@@ -38,6 +38,8 @@ import {
   Loading,
   MonthNav,
   Notice,
+  plainLink,
+  sectionTitle,
   SectionTitle,
   TextInput,
   useToast,
@@ -61,10 +63,7 @@ import {
 } from "../lib/data";
 
 const BACK = "/slips";
-const plainLink =
-  "pressable flex min-h-14 items-center justify-center gap-2 rounded-2xl border-x border-t border-line bg-card px-4 text-center text-lg font-semibold leading-tight";
-const bigLink =
-  "pressable flex min-h-16 items-center justify-center gap-2 rounded-2xl border-m-slips-deep bg-m-slips px-5 text-center text-xl font-bold leading-tight text-white";
+const bigLinkClass = bigLink("bg-m-slips border-m-slips-deep");
 
 const bookBadge: Record<BookStatus, string> = {
   stock: "bg-line text-ink",
@@ -154,7 +153,7 @@ export function SlipsHome() {
               <span className="block text-lg opacity-90">{t("slips.myCash")}</span>
               <span className="block text-5xl font-bold leading-tight tabular-nums">{formatRupees(holding)}</span>
             </span>
-            <Wallet className="size-12 shrink-0 opacity-80" aria-hidden />
+            <Banknote className="size-12 shrink-0 opacity-80" aria-hidden />
           </span>
           {!!myCash?.waitingPaise && (
             <span className="block opacity-90">{t("slips.waiting", { amount: formatRupees(myCash.waitingPaise) })}</span>
@@ -170,7 +169,7 @@ export function SlipsHome() {
     <Shell title={t("slips.title")} back="/" side={side}>
       {canFill && (
         <>
-          <h2 className="mb-2 text-xl font-bold">{t("slips.myBooks")}</h2>
+          <h2 className={sectionTitle}>{t("slips.myBooks")}</h2>
           {books.isLoading ? (
             <Loading />
           ) : mine.length === 0 ? (
@@ -205,12 +204,12 @@ export function SlipsHome() {
           </Link>
         )}
         {(seesAll || confirms) && (
-          <Link to="/slips/cash" className={plainLink}>
-            <HandCoins className="size-6 shrink-0" aria-hidden />
-            <span>
+          <Link to="/slips/cash" className={`${plainLink} py-2`}>
+            <Banknote className="size-6 shrink-0" aria-hidden />
+            <span className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
               {t("slips.cashAll")}
               {toConfirm > 0 && (
-                <span className="ml-2 rounded-full bg-saffron px-2.5 py-0.5 text-sm text-ink">
+                <span className="whitespace-nowrap rounded-full bg-saffron px-2.5 py-0.5 text-sm text-ink">
                   {t("slips.toConfirm", { count: toConfirm })}
                 </span>
               )}
@@ -239,7 +238,7 @@ export function BookList() {
   const side = (
     <>
       {manages && (
-        <Link to={`/slips/books/new?cycle=${cycle}`} className={`${bigLink} mb-4`}>
+        <Link to={`/slips/books/new?cycle=${cycle}`} className={`${bigLinkClass} mb-4`}>
           <Plus className="size-7" aria-hidden />
           {t("slips.addBook")}
         </Link>
@@ -270,7 +269,7 @@ export function BookList() {
       {books.isLoading ? (
         <Loading />
       ) : list.length === 0 ? (
-        <Empty>{t("slips.noBooksYet")}</Empty>
+        <Empty hint={manages ? t("common.emptyAddHint", { button: t("slips.addBook") }) : undefined}>{t("slips.noBooksYet")}</Empty>
       ) : (
         <ul className="space-y-3">
           {sorted.map((b) => (
@@ -458,7 +457,7 @@ export function BookView() {
       )}
       {book.canFill &&
         (next !== undefined ? (
-          <Link to={`/slips/new?book=${book.id}&no=${next}`} className={`${bigLink} mt-4`}>
+          <Link to={`/slips/new?book=${book.id}&no=${next}`} className={`${bigLinkClass} mt-4`}>
             <Plus className="size-7" aria-hidden />
             {t("slips.fillNext", { no: next })}
           </Link>
@@ -516,8 +515,8 @@ export function BookView() {
       <dl className="mt-5 overflow-hidden rounded-2xl border border-line bg-card">
         {facts.map(([k, v], i) => (
           <div key={k} className={`flex items-baseline justify-between gap-4 px-4 py-3 ${i ? "border-t border-line" : ""}`}>
-            <dt className="shrink-0 text-ink-soft">{k}</dt>
-            <dd className="text-right font-semibold">{v}</dd>
+            <dt className="min-w-0 flex-1 text-ink-soft">{k}</dt>
+            <dd className="max-w-[65%] text-right font-semibold [overflow-wrap:anywhere]">{v}</dd>
           </div>
         ))}
       </dl>
@@ -565,7 +564,7 @@ export function BookView() {
               {t("slips.give")}
             </Button>
             <Button variant="plain" onClick={() => setPanel(null)}>
-              {t("common.back")}
+              {t("common.keep")}
             </Button>
           </div>
         )}
@@ -612,7 +611,7 @@ export function BookView() {
               {t("slips.archiveConfirm")}
             </Button>
             <Button variant="plain" onClick={() => setPanel(null)}>
-              {t("common.back")}
+              {t("common.keep")}
             </Button>
           </div>
         )}
@@ -783,7 +782,7 @@ function DonationFormInner({ existing, book, slipNo }: { existing?: Donation; bo
             {mode === "cash" && (rupeesToPaise(amount) ?? 0) >= CASH_LIMIT_PAISE && <Notice>{t("errors.cash_limit")}</Notice>}
             {mode && mode !== "cash" && (
               <>
-                <Field label={t(mode === "cheque" ? "slips.chequeNo" : "slips.reference")} help={mode === "cheque" ? undefined : t("slips.referenceHelp")}>
+                <Field label={t(mode === "cheque" ? "slips.chequeNo" : "slips.reference")} optional help={mode === "cheque" ? undefined : t("slips.referenceHelp")}>
                   <TextInput value={reference} onChange={(e) => setReference(e.target.value)} maxLength={60} />
                 </Field>
                 <div>
@@ -798,10 +797,10 @@ function DonationFormInner({ existing, book, slipNo }: { existing?: Donation; bo
                 </div>
               </>
             )}
-            <Field label={t("slips.donor")}>
+            <Field label={t("slips.donor")} optional>
               <TextInput value={donorName} onChange={(e) => setDonorName(e.target.value)} maxLength={80} />
             </Field>
-            <Field label={t("slips.village")}>
+            <Field label={t("slips.village")} optional>
               <TextInput value={village} onChange={(e) => setVillage(e.target.value)} maxLength={60} />
             </Field>
             <div>
@@ -868,7 +867,7 @@ function DonationFormInner({ existing, book, slipNo }: { existing?: Donation; bo
               {t("slips.spoiledConfirm")}
             </Button>
             <Button variant="plain" onClick={() => setSpoiling(false)}>
-              {t("common.back")}
+              {t("common.keep")}
             </Button>
           </div>
         )}
@@ -961,8 +960,8 @@ export function DonationView() {
       <dl className="mt-5 overflow-hidden rounded-2xl border border-line bg-card">
         {facts.map(([k, v], i) => (
           <div key={k} className={`flex items-baseline justify-between gap-4 px-4 py-3 ${i ? "border-t border-line" : ""}`}>
-            <dt className="shrink-0 text-ink-soft">{k}</dt>
-            <dd className="text-right font-semibold">{v}</dd>
+            <dt className="min-w-0 flex-1 text-ink-soft">{k}</dt>
+            <dd className="max-w-[65%] text-right font-semibold [overflow-wrap:anywhere]">{v}</dd>
           </div>
         ))}
       </dl>
@@ -1028,7 +1027,7 @@ export function DonationView() {
               {t("slips.cancelConfirm")}
             </Button>
             <Button variant="plain" onClick={() => setAsking(false)}>
-              {t("common.back")}
+              {t("common.keep")}
             </Button>
           </div>
         )}
@@ -1043,7 +1042,7 @@ function Totals({ title, rows }: { title: string; rows: [string, number][] }) {
   const top = Math.max(1, ...rows.map(([, paise]) => paise));
   return (
     <section className="mt-5">
-      <h2 className="mb-2 text-xl font-bold">{title}</h2>
+      <h2 className={sectionTitle}>{title}</h2>
       <ul className="overflow-hidden rounded-2xl border border-line bg-card">
         {rows.map(([name, paise], i) => (
           <li key={name} className={`px-4 py-2.5 ${i ? "border-t border-line" : ""}`}>
@@ -1280,7 +1279,7 @@ function HandoverCard({ h, showPerson }: { h: Handover; showPerson: boolean }) {
                 {t(own ? "slips.takeBack" : "slips.notReceived")}
               </Button>
               <Button variant="plain" onClick={() => setAsking(false)}>
-                {t("common.back")}
+                {t("common.keep")}
               </Button>
             </>
           )}
@@ -1326,8 +1325,8 @@ export function CashPage() {
                 )}
               </div>
               {canGive > 0 && (
-                <Link to="/slips/cash/give" className={`${bigLink} mt-3`}>
-                  <HandCoins className="size-7" aria-hidden />
+                <Link to="/slips/cash/give" className={`${bigLinkClass} mt-3`}>
+                  <Banknote className="size-7" aria-hidden />
                   {t("slips.giveCash")}
                 </Link>
               )}

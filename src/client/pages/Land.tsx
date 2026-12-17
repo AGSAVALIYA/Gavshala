@@ -9,6 +9,7 @@ import type { AreaUnit, LandParcel, Place } from "../../shared/types";
 import { PhotoPicker, PhotoRow } from "../components/Photos";
 import { Shell } from "../components/Shell";
 import {
+  bigLink,
   Button,
   Check,
   Choices,
@@ -17,7 +18,9 @@ import {
   inputClass,
   Loading,
   Notice,
+  plainLink,
   RowLink,
+  sectionTitle,
   SectionTitle,
   TextInput,
   useToast,
@@ -51,10 +54,7 @@ function SafeMap(props: Parameters<typeof PlaceMap>[0]) {
 }
 
 const BACK = "/land";
-const bigLink =
-  "pressable flex min-h-16 items-center justify-center gap-2 rounded-2xl border-m-land-deep bg-m-land px-5 text-xl font-bold text-white";
-const plainLink =
-  "pressable flex min-h-14 items-center justify-center gap-2 rounded-2xl border-x border-t border-line bg-card px-4 text-center text-lg font-semibold leading-tight";
+const bigLinkClass = bigLink("bg-m-land border-m-land-deep");
 
 type Ownership = (typeof OWNERSHIPS)[number];
 
@@ -105,7 +105,7 @@ export function LandHome() {
 
   const useList = byUse.length > 0 && (
     <section className="mt-5">
-      <h2 className="mb-2 text-xl font-bold">{t("land.byUse")}</h2>
+      <h2 className={sectionTitle}>{t("land.byUse")}</h2>
       <ul className="overflow-hidden rounded-2xl border border-line bg-card">
         {byUse.map(([useId, sqm], i) => (
           <li key={useId} className={`px-4 py-2.5 ${i ? "border-t border-line" : ""}`}>
@@ -133,7 +133,7 @@ export function LandHome() {
         </p>
       </div>
       {canManage && (
-        <Link to="/land/new" className={`${bigLink} mt-3`}>
+        <Link to="/land/new" className={`${bigLinkClass} mt-3`}>
           <Plus className="size-7" aria-hidden />
           {t("land.add")}
         </Link>
@@ -148,7 +148,7 @@ export function LandHome() {
         <Loading />
       ) : (
         <>
-          <h2 className="mb-2 text-xl font-bold">{t("land.map")}</h2>
+          <h2 className={sectionTitle}>{t("land.map")}</h2>
           {points.length === 0 ? (
             <div className="space-y-3">
               <Notice tone="info">{t(canPlace ? "land.noPositionAdmin" : "land.noPosition")}</Notice>
@@ -201,7 +201,7 @@ export function LandHome() {
                   {area.vigha(sqmOf(here.filter((p) => p.isActive)))})
                 </SectionTitle>
                 {here.length === 0 ? (
-                  <Empty>{t("land.none")}</Empty>
+                  <Empty hint={canManage ? t("common.emptyAddHint", { button: t("land.add") }) : undefined}>{t("land.none")}</Empty>
                 ) : (
                   <ul className="space-y-2">
                     {here.map((p) => (
@@ -330,8 +330,8 @@ export function ParcelView() {
       <dl className="mt-5 overflow-hidden rounded-2xl border border-line bg-card">
         {facts.map(([k, v], i) => (
           <div key={k} className={`flex items-baseline justify-between gap-4 px-4 py-3 ${i ? "border-t border-line" : ""}`}>
-            <dt className="shrink-0 text-ink-soft">{k}</dt>
-            <dd className="text-right font-semibold">{v}</dd>
+            <dt className="min-w-0 flex-1 text-ink-soft">{k}</dt>
+            <dd className="max-w-[65%] text-right font-semibold [overflow-wrap:anywhere]">{v}</dd>
           </div>
         ))}
       </dl>
@@ -517,7 +517,7 @@ function ParcelFormInner({ existing }: { existing?: LandParcel }) {
         <Field label={t("land.surveyNoLong")}>
           <TextInput value={surveyNo} onChange={(e) => setSurveyNo(e.target.value)} maxLength={40} />
         </Field>
-        <Field label={t("land.village")}>
+        <Field label={t("land.village")} optional>
           <TextInput value={village} onChange={(e) => setVillage(e.target.value)} maxLength={60} />
         </Field>
         <div>
@@ -525,7 +525,7 @@ function ParcelFormInner({ existing }: { existing?: LandParcel }) {
           <Choices value={ownership} onChange={setOwnership} options={OWNERSHIPS.map((o) => ({ value: o, label: t(`land.ownership.${o}`) }))} />
         </div>
         {ownership !== "owned" && (
-          <Field label={t(ownership === "donated" ? "land.donor" : "land.lessor")}>
+          <Field label={t(ownership === "donated" ? "land.donor" : "land.lessor")} optional>
             <TextInput value={fromWhom} onChange={(e) => setFromWhom(e.target.value)} maxLength={80} />
           </Field>
         )}

@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, HandCoins, History, Lock, Megaphone, Pencil, Plus, Printer, ReceiptIndianRupee, ScrollText } from "lucide-react";
+import { ChevronRight, History, Lock, Megaphone, NotebookTabs, Pencil, Plus, Printer, ReceiptIndianRupee, ScrollText } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
@@ -11,14 +11,19 @@ import type { GsEvent, Pledge } from "../../shared/types";
 import { WhatsAppButton } from "../components/Share";
 import { Shell } from "../components/Shell";
 import {
+  bigLink,
   Button,
   Choices,
+  EditLink,
   Empty,
   Field,
   inputClass,
   Loading,
   Notice,
+  plainLink,
   SectionTitle,
+  sectionTitle,
+  Stats,
   TextInput,
   useToast,
 } from "../components/ui";
@@ -40,10 +45,7 @@ import {
 } from "../lib/data";
 import { Carer } from "./Duties";
 
-const plainLink =
-  "pressable flex min-h-14 items-center justify-center gap-2 rounded-2xl border-x border-t border-line bg-card px-4 text-center text-lg font-semibold leading-tight";
-const bigLink =
-  "pressable flex min-h-16 items-center justify-center gap-2 rounded-2xl border-m-events-deep bg-m-events px-5 text-center text-xl font-bold leading-tight text-white";
+const bigLinkClass = bigLink("bg-m-events border-m-events-deep");
 
 /** "5 ડિસે, 2026" for one day, "5 – 7 ડિસે, 2026" style for several. */
 function useDates() {
@@ -132,7 +134,7 @@ export function EventList() {
   const past = all.filter((e) => e.toDate < today);
 
   const side = canManage && (
-    <Link to="/events/new" className={bigLink}>
+    <Link to="/events/new" className={bigLinkClass}>
       <Plus className="size-7" aria-hidden />
       {t("events.add")}
     </Link>
@@ -143,7 +145,7 @@ export function EventList() {
       {events.isLoading ? (
         <Loading />
       ) : all.length === 0 ? (
-        <Empty>{t("events.empty")}</Empty>
+        <Empty hint={canManage ? t("common.emptyAddHint", { button: t("events.add") }) : undefined}>{t("events.empty")}</Empty>
       ) : (
         [
           { title: t("events.upcoming"), items: upcoming },
@@ -152,7 +154,7 @@ export function EventList() {
           .filter((g) => g.items.length)
           .map((g) => (
             <section key={g.title} className="mb-6">
-              <h2 className="mb-2 text-xl font-bold">{g.title}</h2>
+              <h2 className={sectionTitle}>{g.title}</h2>
               <ul className="space-y-3">
                 {g.items.map((e) => (
                   <li key={e.id}>
@@ -252,7 +254,7 @@ function EventFormInner({ existing }: { existing?: GsEvent }) {
             ]}
           />
         </div>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid gap-5 sm:grid-cols-2 sm:gap-3">
           <Field label={t("events.fromDate")}>
             <input
               type="date"
@@ -269,7 +271,7 @@ function EventFormInner({ existing }: { existing?: GsEvent }) {
             <input type="date" className={inputClass} value={toDate} min={fromDate} onChange={(e) => setToDate(e.target.value)} required />
           </Field>
         </div>
-        <Field label={t("events.venue")}>
+        <Field label={t("events.venue")} optional>
           <TextInput value={venue} onChange={(e) => setVenue(e.target.value)} maxLength={80} />
         </Field>
         <Field label={t("events.host")}>
@@ -304,20 +306,14 @@ function EventFormInner({ existing }: { existing?: GsEvent }) {
 function Money({ e }: { e: GsEvent }) {
   const { t } = useTranslation();
   const left = e.inPaise - e.outPaise;
-  const cells: [string, number, string][] = [
-    [t("events.moneyIn"), e.inPaise, "text-ok"],
-    [t("events.moneyOut"), e.outPaise, "text-bad"],
-    [t(left >= 0 ? "events.left" : "events.short"), Math.abs(left), "text-ink"],
-  ];
   return (
-    <dl className="grid grid-cols-3 overflow-hidden rounded-2xl border border-line bg-card text-center">
-      {cells.map(([k, v, tone], i) => (
-        <div key={k} className={`px-1 py-3 ${i ? "border-l border-line" : ""}`}>
-          <dt className="text-sm text-ink-soft">{k}</dt>
-          <dd className={`text-xl font-bold tabular-nums ${tone}`}>{formatRupees(v)}</dd>
-        </div>
-      ))}
-    </dl>
+    <Stats
+      items={[
+        { label: t("events.moneyIn"), value: formatRupees(e.inPaise), tone: "text-ok" },
+        { label: t("events.moneyOut"), value: formatRupees(e.outPaise), tone: "text-bad" },
+        { label: t(left >= 0 ? "events.left" : "events.short"), value: formatRupees(Math.abs(left)) },
+      ]}
+    />
   );
 }
 
@@ -405,7 +401,7 @@ export function EventView() {
             )}
             {addsDonation && (
               <Link to={`/slips/new?event=${e.id}`} className={plainLink}>
-                <HandCoins className="size-6 shrink-0" aria-hidden />
+                <NotebookTabs className="size-6 shrink-0" aria-hidden />
                 {t("events.addDonation")}
               </Link>
             )}
@@ -435,9 +431,7 @@ export function EventView() {
                   {d.note && <p className="text-sm text-ink-soft">{d.note}</p>}
                 </div>
                 {e.canManage && open && (
-                  <Link to={`/duties/${d.id}`} className="shrink-0 font-semibold text-brand underline">
-                    {t("common.edit")}
-                  </Link>
+                  <EditLink to={`/duties/${d.id}`} />
                 )}
               </div>
               <Carer person={find(d.mainPersonId)} role={t("duties.main")} />
@@ -518,7 +512,7 @@ export function EventView() {
               {t("events.closeConfirm")}
             </Button>
             <Button variant="plain" onClick={() => setAsking(false)}>
-              {t("common.back")}
+              {t("common.keep")}
             </Button>
           </div>
         )}
@@ -633,7 +627,7 @@ export function EventAccountPage() {
           />
           {pending.length > 0 && (
             <section className="mt-5">
-              <h2 className="mb-2 text-xl font-bold">{t("events.pendingList")}</h2>
+              <h2 className={sectionTitle}>{t("events.pendingList")}</h2>
               <ul className="overflow-hidden rounded-2xl border border-line bg-card">
                 {pending.map((p, i) => (
                   <li key={p.id} className={`flex items-baseline justify-between gap-3 px-4 py-2.5 text-lg ${i ? "border-t border-line" : ""}`}>
@@ -651,7 +645,7 @@ export function EventAccountPage() {
       )}
       {totals.items.length > 0 && (
         <section className="mt-5">
-          <h2 className="mb-2 text-xl font-bold">{t("events.items")}</h2>
+          <h2 className={sectionTitle}>{t("events.items")}</h2>
           <ul className="overflow-hidden rounded-2xl border border-line bg-card">
             {totals.items.map((p, i) => (
               <li key={p.id} className={`px-4 py-2.5 ${i ? "border-t border-line" : ""}`}>
@@ -694,7 +688,7 @@ export function PledgeList() {
   return (
     <Shell title={t("events.pledges")} back={`/events/${id}`}>
       {canEdit && (
-        <Link to={`/events/${id}/pledges/new`} className={`${bigLink} mb-4`}>
+        <Link to={`/events/${id}/pledges/new`} className={`${bigLinkClass} mb-4`}>
           <Plus className="size-7" aria-hidden />
           {t("events.addPledge")}
         </Link>
@@ -702,23 +696,16 @@ export function PledgeList() {
       {pledges.isLoading ? (
         <Loading />
       ) : list.length === 0 ? (
-        <Empty>{t("events.noPledges")}</Empty>
+        <Empty hint={canEdit ? t("common.emptyAddHint", { button: t("events.addPledge") }) : undefined}>{t("events.noPledges")}</Empty>
       ) : (
         <>
-          <dl className="grid grid-cols-3 overflow-hidden rounded-2xl border border-line bg-card text-center">
-            {(
-              [
-                [t("events.announced"), totals.announced, "text-ink"],
-                [t("events.received"), totals.received, "text-ok"],
-                [t("events.pending"), totals.pending, "text-bad"],
-              ] as [string, number, string][]
-            ).map(([k, v, tone], i) => (
-              <div key={k} className={`px-1 py-3 ${i ? "border-l border-line" : ""}`}>
-                <dt className="text-sm text-ink-soft">{k}</dt>
-                <dd className={`text-xl font-bold tabular-nums ${tone}`}>{formatRupees(v)}</dd>
-              </div>
-            ))}
-          </dl>
+          <Stats
+            items={[
+              { label: t("events.announced"), value: formatRupees(totals.announced) },
+              { label: t("events.received"), value: formatRupees(totals.received), tone: "text-ok" },
+              { label: t("events.pending"), value: formatRupees(totals.pending), tone: "text-bad" },
+            ]}
+          />
           <ul className="mt-4 space-y-2">
             {list.map((p) => {
               const cancelled = p.status === "cancelled";
@@ -862,7 +849,7 @@ function PledgeFormInner({ eventId, existing }: { eventId: string; existing?: Pl
         <Field label={t("events.donor")}>
           <TextInput value={donorName} onChange={(e) => setDonorName(e.target.value)} required maxLength={80} />
         </Field>
-        <Field label={t("events.village")}>
+        <Field label={t("events.village")} optional>
           <TextInput value={village} onChange={(e) => setVillage(e.target.value)} maxLength={60} />
         </Field>
         {kind === "money" ? (
@@ -884,10 +871,10 @@ function PledgeFormInner({ eventId, existing }: { eventId: string; existing?: Pl
             <Field label={t("events.item")} help={t("events.itemHelp")}>
               <TextInput value={item} onChange={(e) => setItem(e.target.value)} maxLength={80} />
             </Field>
-            <Field label={t("events.quantity")} help={t("events.quantityHelp")}>
+            <Field label={t("events.quantity")} optional help={t("events.quantityHelp")}>
               <TextInput value={quantity} onChange={(e) => setQuantity(e.target.value)} maxLength={40} />
             </Field>
-            <Field label={`${t("events.value")} (₹)`}>
+            <Field label={`${t("events.value")} (₹)`} optional>
               <TextInput inputMode="decimal" value={amount} onChange={money(setAmount)} />
             </Field>
           </>
@@ -914,7 +901,7 @@ function PledgeFormInner({ eventId, existing }: { eventId: string; existing?: Pl
             })}`}
             className={plainLink}
           >
-            <HandCoins className="size-6 shrink-0" aria-hidden />
+            <NotebookTabs className="size-6 shrink-0" aria-hidden />
             {t("events.writeSlip")}
           </Link>
         )}
@@ -941,7 +928,7 @@ function PledgeFormInner({ eventId, existing }: { eventId: string; existing?: Pl
               {t("events.cancelPledge")}
             </Button>
             <Button variant="plain" onClick={() => setAsking(false)}>
-              {t("common.back")}
+              {t("common.keep")}
             </Button>
           </div>
         )}

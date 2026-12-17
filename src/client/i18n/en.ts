@@ -30,6 +30,13 @@ export const en: Strings = {
     nextMonth: "Next month",
     reason: "Reason",
     whatsapp: "Send on WhatsApp",
+    ifAny: "if any",
+    emptyAddHint: "To add the first one, press \"{{button}}\".",
+    keep: "Never mind",
+    loadFailed: "This page could not be loaded. Check that the internet is on, then try again.",
+    pageFailed: "This page did not open. Check that the internet is on, then open the app again.",
+    reload: "Open the app again",
+    skipToContent: "Skip to the page",
   },
   login: {
     phoneTitle: "Enter your mobile number",
