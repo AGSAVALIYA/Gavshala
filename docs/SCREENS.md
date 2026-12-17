@@ -3,6 +3,16 @@
 Pictures of the app as it is today, taken on a phone-sized screen with demo data.
 Retake them with `node scripts/screenshots.cjs` whenever a screen changes.
 
+Retaken on 17 Dec 2026 after a pass over every screen at 360 and 390 px on a phone and 1366 px on a computer,
+in Gujarati and English:
+- Every screen has the same big "add" button and the same plain buttons.
+- Buttons are at least 44 px tall.
+- Long names and titles wrap instead of being cut off.
+- Each empty list says what to press, and a list that could not load says so, with "try again".
+- Each icon means one thing everywhere.
+- Fields that may be left empty say "(હોય તો)".
+- The app now opens with about half the download it needed before. Each screen loads when it is first opened.
+
 ## On a computer screen
 
 The same app, the same buttons and the same words. On a wide screen a menu of all parts stays at the left,
