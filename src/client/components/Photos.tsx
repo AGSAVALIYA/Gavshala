@@ -5,8 +5,11 @@ import { useErrorText } from "../lib/data";
 import { uploadFile } from "../lib/image";
 import { Button, Notice } from "./ui";
 
-/** A small picture of a stored photo; a PDF shows as a page icon. Opens full size in a new tab. */
-export function PhotoThumb({ id }: { id: string }) {
+/**
+ * A small picture of a stored photo; a PDF shows as a page icon. Opens full size in a new tab.
+ * `name` says what it is (a bill, a payment screenshot); the slip-photo wording when left out.
+ */
+export function PhotoThumb({ id, name }: { id: string; name?: string }) {
   const { t } = useTranslation();
   const [isImage, setIsImage] = useState(true);
   return (
@@ -14,7 +17,7 @@ export function PhotoThumb({ id }: { id: string }) {
       href={`/api/files/${id}`}
       target="_blank"
       rel="noreferrer"
-      aria-label={t("slips.photo")}
+      aria-label={name ?? t("slips.photo")}
       className="flex size-24 items-center justify-center overflow-hidden rounded-xl border-2 border-line bg-card"
     >
       {isImage ? (
@@ -33,6 +36,7 @@ export function PhotoPicker({
   onBusy,
   max = 6,
   label,
+  name,
 }: {
   ids: string[];
   onChange: (ids: string[]) => void;
@@ -41,6 +45,8 @@ export function PhotoPicker({
   max?: number;
   /** What the add button says; the slip-photo wording when left out. */
   label?: string;
+  /** What each photo is, for its thumbnail. */
+  name?: string;
 }) {
   const { t } = useTranslation();
   const errorText = useErrorText();
@@ -74,7 +80,7 @@ export function PhotoPicker({
         <ul className="mb-2 flex flex-wrap gap-2">
           {ids.map((id) => (
             <li key={id} className="relative">
-              <PhotoThumb id={id} />
+              <PhotoThumb id={id} name={name} />
               <button
                 type="button"
                 aria-label={t("slips.removePhoto")}
@@ -115,12 +121,12 @@ export function PhotoPicker({
 }
 
 /** A row of stored photos, for a screen that only shows them. */
-export function PhotoRow({ ids }: { ids: string[] }) {
+export function PhotoRow({ ids, name }: { ids: string[]; name?: string }) {
   return (
     <ul className="flex flex-wrap gap-2">
       {ids.map((id) => (
         <li key={id}>
-          <PhotoThumb id={id} />
+          <PhotoThumb id={id} name={name} />
         </li>
       ))}
     </ul>

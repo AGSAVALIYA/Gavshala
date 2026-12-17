@@ -46,6 +46,7 @@ function GivenCard({ r, showPerson }: { r: Reimbursement; showPerson: boolean })
   const dayText = useDayText();
   const personName = usePersonName();
   const canRefund = useCan("expenses.refund");
+  const me = useMe();
   const [asking, setAsking] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -80,7 +81,9 @@ function GivenCard({ r, showPerson }: { r: Reimbursement; showPerson: boolean })
       </div>
       {showPerson && <p className="text-lg font-semibold leading-tight">{personName(r.personId)}</p>}
       <p className="text-sm leading-snug text-ink-soft">
-        {dayText(r.date, true)}, {t(`payback.modes.${r.mode}`)}, {t("payback.expenseCount", { count: r.expenseIds.length })}
+        {dayText(r.date, true)}, {t(`payback.modes.${r.mode}`)}
+        {/* A cancelled pay-back's expenses are owed again, so it no longer covers any. */}
+        {!cancelled && `, ${t("payback.expenseCount", { count: r.expenseIds.length })}`}
         {r.attachmentIds.length > 0 && <Paperclip className="ml-1.5 inline size-4" aria-label={t("payback.proof")} />}
       </p>
       <p className="text-sm text-ink-soft">
@@ -94,10 +97,11 @@ function GivenCard({ r, showPerson }: { r: Reimbursement; showPerson: boolean })
       )}
       {r.attachmentIds.length > 0 && (
         <div className="mt-3">
-          <PhotoRow ids={r.attachmentIds} />
+          <PhotoRow ids={r.attachmentIds} name={t("payback.proof")} />
         </div>
       )}
-      {canRefund && !cancelled && !asking && (
+      {/* Nobody undoes money given to themselves: it would be owed to them again. */}
+      {canRefund && !cancelled && !asking && r.personId !== me.data?.personId && (
         <div className="mt-3">
           <Button variant="danger" onClick={() => setAsking(true)}>
             {t("payback.cancel")}
@@ -265,6 +269,8 @@ export function PaybackPerson() {
     <Shell title={isMe ? t("payback.mine") : personName(personId)} back={canRefund ? "/expenses/payback" : "/expenses"}>
       {owed.isLoading || payback.isLoading ? (
         <Loading />
+      ) : owed.isError ? (
+        <Empty>{errorText(owed.error)}</Empty>
       ) : (
         <>
           <div className="rounded-3xl bg-m-expense px-5 py-4 text-white">
@@ -333,7 +339,14 @@ export function PaybackPerson() {
               </div>
               <div>
                 <p className="mb-1.5 font-semibold">{t("payback.photo")}</p>
-                <PhotoPicker ids={photos} onChange={setPhotos} onBusy={setUploading} max={4} label={t("payback.addPhoto")} />
+                <PhotoPicker
+                  ids={photos}
+                  onChange={setPhotos}
+                  onBusy={setUploading}
+                  max={4}
+                  label={t("payback.addPhoto")}
+                  name={t("payback.proof")}
+                />
               </div>
               <Field label={t("expenses.note")}>
                 <TextInput value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} />
