@@ -1,6 +1,8 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
+import { normalizePhone } from "../../shared/phone";
 import { Button, Field, Notice, TextInput } from "../components/ui";
 import { api } from "../lib/api";
 import { useErrorText } from "../lib/data";
@@ -16,6 +18,27 @@ export function Setup() {
   const [error, setError] = useState<string | null>(null);
   const set = (key: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setForm({ ...form, [key]: e.target.value });
+  const status = useQuery({
+    queryKey: ["setup"],
+    queryFn: () => api.get<{ needsSetup: boolean }>("/setup/status"),
+  });
+
+  // Setup is done once only; after that this screen just points to the login.
+  if (status.data && !status.data.needsSetup) {
+    return (
+      <Welcome>
+        <div className="space-y-4">
+          <Notice tone="info">{t("setup.done")}</Notice>
+          <Link
+            to="/login"
+            className="pressable flex min-h-14 items-center justify-center rounded-2xl border-brand-deep bg-brand px-5 text-lg font-semibold text-white"
+          >
+            {t("setup.goLogin")}
+          </Link>
+        </div>
+      </Welcome>
+    );
+  }
 
   return (
     <Welcome>
@@ -23,11 +46,12 @@ export function Setup() {
         className="space-y-4"
         onSubmit={async (e) => {
           e.preventDefault();
+          if (busy) return;
           setBusy(true);
           setError(null);
           try {
             await api.post("/setup", form);
-            localStorage.setItem("gs_phone", form.phone.replace(/\D/g, "").slice(-10));
+            localStorage.setItem("gs_phone", normalizePhone(form.phone) ?? "");
             await qc.invalidateQueries();
           } catch (err) {
             setError(errorText(err));

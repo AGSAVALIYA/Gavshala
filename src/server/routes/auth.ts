@@ -1,5 +1,5 @@
 import { and, count, eq, ne } from "drizzle-orm";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { ALL, DEFAULT_ROLES } from "../../shared/permissions";
 import { chunks } from "../db/chunks";
 import {
@@ -34,6 +34,35 @@ const LOCK_MINUTES = 15;
 async function needsSetup(db: DB): Promise<boolean> {
   const [row] = await db.select({ n: count() }).from(users);
   return (row?.n ?? 0) === 0;
+}
+
+type UserRow = typeof users.$inferSelect;
+
+/**
+ * Counts a wrong PIN. The fifth one in a row locks the login for a while and
+ * signs it out everywhere (throws login_locked); otherwise it returns.
+ */
+async function wrongPin(c: Context<AppEnv>, user: UserRow, now: number) {
+  const db = c.get("db");
+  const tries = user.failedAttempts + 1;
+  const lock = tries >= MAX_TRIES;
+  await db.batch([
+    db
+      .update(users)
+      .set({
+        failedAttempts: lock ? 0 : tries,
+        lockedUntil: lock ? now + LOCK_MINUTES * 60_000 : null,
+      })
+      .where(eq(users.id, user.id)),
+    ...(lock ? [db.delete(sessions).where(eq(sessions.userId, user.id))] : []),
+    audit(c, {
+      action: lock ? "login_locked" : "login_failed",
+      entity: "user",
+      entityId: user.id,
+      userId: user.id,
+    }),
+  ]);
+  if (lock) throw new ApiError(429, "login_locked", { retryAfter: LOCK_MINUTES * 60 });
 }
 
 export const publicAuth = new Hono<AppEnv>()
@@ -109,13 +138,17 @@ export const publicAuth = new Hono<AppEnv>()
   .post("/auth/login", body(loginSchema), async (c) => {
     const db = c.get("db");
     const { phone, pin } = c.req.valid("json");
-    const [user] = await db.select().from(users).where(eq(users.phone, phone));
-
-    if (!user || !user.isActive) {
+    const [found] = await db
+      .select({ user: users, personActive: people.isActive })
+      .from(users)
+      .innerJoin(people, eq(people.id, users.personId))
+      .where(eq(users.phone, phone));
+    if (!found) {
       // Spend the same time as a real check, so a guess learns nothing.
       await hashPin(pin, newSalt(), c.env.PIN_PEPPER);
       throw new ApiError(401, "wrong_login");
     }
+    const { user } = found;
     const now = Date.now();
     if (user.lockedUntil && user.lockedUntil > now) {
       throw new ApiError(429, "login_locked", {
@@ -124,26 +157,11 @@ export const publicAuth = new Hono<AppEnv>()
     }
 
     if (!(await verifyPin(pin, user.pinSalt, c.env.PIN_PEPPER, user.pinHash))) {
-      const tries = user.failedAttempts + 1;
-      const lock = tries >= MAX_TRIES;
-      await db.batch([
-        db
-          .update(users)
-          .set({
-            failedAttempts: lock ? 0 : tries,
-            lockedUntil: lock ? now + LOCK_MINUTES * 60_000 : null,
-          })
-          .where(eq(users.id, user.id)),
-        audit(c, {
-          action: lock ? "login_locked" : "login_failed",
-          entity: "user",
-          entityId: user.id,
-          userId: user.id,
-        }),
-      ]);
-      if (lock) throw new ApiError(429, "login_locked", { retryAfter: LOCK_MINUTES * 60 });
-      throw new ApiError(401, "wrong_login", { triesLeft: MAX_TRIES - tries });
+      await wrongPin(c, user, now);
+      throw new ApiError(401, "wrong_login", { triesLeft: MAX_TRIES - user.failedAttempts - 1 });
     }
+    // Said only after the right PIN, so a stranger cannot learn whose login was switched off.
+    if (!user.isActive || !found.personActive) throw new ApiError(403, "login_off");
 
     await db.batch([
       db
@@ -189,9 +207,13 @@ export const privateAuth = new Hono<AppEnv>()
   })
 
   .post("/auth/logout", async (c) => {
+    const db = c.get("db");
     const auth = c.get("auth");
-    await audit(c, { action: "logout", entity: "user", entityId: auth.userId });
-    await endSession(c, c.get("db"), auth.sessionId);
+    await db.batch([
+      db.delete(sessions).where(eq(sessions.id, auth.sessionId)),
+      audit(c, { action: "logout", entity: "user", entityId: auth.userId }),
+    ]);
+    endSession(c);
     return c.json({ ok: true });
   })
 
@@ -201,8 +223,14 @@ export const privateAuth = new Hono<AppEnv>()
     const { currentPin, newPin } = c.req.valid("json");
     const [user] = await db.select().from(users).where(eq(users.id, auth.userId));
     if (!user) throw new ApiError(401, "not_logged_in");
+    // Someone who picks up an unlocked phone must not be able to guess the PIN here either.
+    const now = Date.now();
+    if (user.lockedUntil && user.lockedUntil > now) {
+      throw new ApiError(429, "login_locked", { retryAfter: Math.ceil((user.lockedUntil - now) / 1000) });
+    }
     if (!(await verifyPin(currentPin, user.pinSalt, c.env.PIN_PEPPER, user.pinHash))) {
-      throw new ApiError(400, "wrong_current_pin");
+      await wrongPin(c, user, now);
+      throw new ApiError(400, "wrong_current_pin", { triesLeft: MAX_TRIES - user.failedAttempts - 1 });
     }
     if (currentPin === newPin) throw new ApiError(400, "same_pin");
     const salt = newSalt();
@@ -213,7 +241,8 @@ export const privateAuth = new Hono<AppEnv>()
           pinHash: await hashPin(newPin, salt, c.env.PIN_PEPPER),
           pinSalt: salt,
           mustChangePin: false,
-          updatedAt: Date.now(),
+          failedAttempts: 0,
+          updatedAt: now,
         })
         .where(eq(users.id, user.id)),
       // Other phones holding the old PIN's session are signed out.
@@ -226,11 +255,16 @@ export const privateAuth = new Hono<AppEnv>()
   })
 
   .post("/auth/lang", body(langSchema), async (c) => {
-    await c
-      .get("db")
-      .update(users)
-      .set({ lang: c.req.valid("json").lang })
-      .where(eq(users.id, c.get("auth").userId));
+    const db = c.get("db");
+    const auth = c.get("auth");
+    const { lang } = c.req.valid("json");
+    const [user] = await db.select({ lang: users.lang }).from(users).where(eq(users.id, auth.userId));
+    if (user && user.lang !== lang) {
+      await db.batch([
+        db.update(users).set({ lang }).where(eq(users.id, auth.userId)),
+        audit(c, { action: "update", entity: "user", entityId: auth.userId, before: { lang: user.lang }, after: { lang } }),
+      ]);
+    }
     return c.json({ ok: true });
   })
 

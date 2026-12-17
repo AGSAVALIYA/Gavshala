@@ -20,6 +20,15 @@ export async function readSettings(db: DB): Promise<Settings> {
   return { ...DEFAULT_SETTINGS, ...stored };
 }
 
+/** Two items of one list with the same name could not be told apart in a form. */
+async function assertNameFree(db: DB, list: string, names: { nameGu?: string; nameEn?: string }, id: string | null) {
+  const same = (a: string, b?: string) => b !== undefined && a.trim().toLowerCase() === b.trim().toLowerCase();
+  const rows = await db.select().from(masterItems).where(eq(masterItems.list, list));
+  if (rows.some((r) => r.id !== id && (same(r.nameGu, names.nameGu) || same(r.nameEn, names.nameEn)))) {
+    throw new ApiError(409, "name_taken");
+  }
+}
+
 export const listRoutes = new Hono<AppEnv>()
   .get("/lists", async (c) => {
     const rows = await c
@@ -42,6 +51,7 @@ export const listRoutes = new Hono<AppEnv>()
   .post("/lists", requirePermission("lists.manage"), body(listItemSchema), async (c) => {
     const db = c.get("db");
     const { aid, ...input } = c.req.valid("json");
+    await assertNameFree(db, input.list, input, null);
     const [last] = await db
       .select({ n: max(masterItems.sortOrder) })
       .from(masterItems)
@@ -71,6 +81,9 @@ export const listRoutes = new Hono<AppEnv>()
     if (!row) throw notFound();
     // The app itself uses built-in items (opening count, moves between places).
     if (row.key && patch.isActive === false) throw new ApiError(400, "built_in_item");
+    // Only cattle types count for government aid.
+    if (row.list !== "cattle_type") delete patch.aid;
+    await assertNameFree(db, row.list, patch, row.id);
 
     const before = { nameGu: row.nameGu, nameEn: row.nameEn, isActive: row.isActive, aid: row.flags.aid ?? false };
     const diff = changed(before, patch);

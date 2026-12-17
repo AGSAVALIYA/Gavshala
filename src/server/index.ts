@@ -1,6 +1,7 @@
 import { drizzle } from "drizzle-orm/d1";
 import { Hono } from "hono";
 import { csrf } from "hono/csrf";
+import { HTTPException } from "hono/http-exception";
 import type { ApiErrorBody } from "../shared/types";
 import { requireLogin } from "./auth/middleware";
 import * as schema from "./db/schema";
@@ -46,6 +47,10 @@ app.notFound((c) => c.json<ApiErrorBody>({ error: "not_found" }, 404));
 app.onError((err, c) => {
   if (err instanceof ApiError) {
     return c.json<ApiErrorBody>({ error: err.code, ...err.extra }, err.status);
+  }
+  // Hono's own refusals: a body that is not JSON (400), or a write from another site (403, CSRF).
+  if (err instanceof HTTPException && err.status < 500) {
+    return c.json<ApiErrorBody>({ error: err.status === 403 ? "forbidden" : "invalid_input" }, err.status);
   }
   console.error(err);
   return c.json<ApiErrorBody>({ error: "server_error" }, 500);

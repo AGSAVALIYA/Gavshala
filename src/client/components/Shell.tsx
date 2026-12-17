@@ -98,7 +98,12 @@ export function Shell({
               <button
                 type="button"
                 aria-label={t("common.back")}
-                onClick={() => (back === true ? navigate(-1) : navigate(back))}
+                onClick={() => {
+                  // "Back" to where the person came from; a screen opened straight from a link goes home instead of leaving the app.
+                  if (back !== true) navigate(back);
+                  else if (((window.history.state as { idx?: number } | null)?.idx ?? 0) > 0) navigate(-1);
+                  else navigate("/");
+                }}
                 className="flex size-12 shrink-0 items-center justify-center rounded-full hover:bg-white/10 active:bg-white/15"
               >
                 <ArrowLeft className="size-7" aria-hidden />

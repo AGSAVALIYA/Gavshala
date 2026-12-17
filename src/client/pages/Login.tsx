@@ -47,7 +47,13 @@ export function Login() {
   const [step, setStep] = useState<"phone" | "pin">(saved ? "pin" : "phone");
   const [pin, setPin] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Set when the session ended while the app was open; said once, then forgotten.
+  const [expired] = useState(() => {
+    const was = sessionStorage.getItem("gs_expired") === "1";
+    sessionStorage.removeItem("gs_expired");
+    return was;
+  });
+  const [error, setError] = useState<string | null>(expired ? t("login.expired") : null);
   const [shake, setShake] = useState(false);
 
   const setup = useQuery({
@@ -112,7 +118,7 @@ export function Login() {
               aria-label={t("login.phoneTitle")}
             />
           </div>
-          {error && <Notice>{error}</Notice>}
+          {error && <Notice tone={expired && error === t("login.expired") ? "info" : "bad"}>{error}</Notice>}
           <Button type="submit">{t("common.next")}</Button>
         </form>
       </Welcome>
@@ -141,7 +147,7 @@ export function Login() {
         {busy ? (
           <p className="text-center text-ink-soft">{t("login.checking")}</p>
         ) : error ? (
-          <Notice>{error}</Notice>
+          <Notice tone={expired && error === t("login.expired") ? "info" : "bad"}>{error}</Notice>
         ) : (
           <p className="text-center text-sm text-ink-soft">{t("login.forgot")}</p>
         )}

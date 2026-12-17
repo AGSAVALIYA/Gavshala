@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router";
 import { Button, Loading, Notice, ToastProvider } from "./components/ui";
 import { setLang } from "./i18n";
+import { ApiError, onLoggedOut } from "./lib/api";
 import { useErrorText, useMe } from "./lib/data";
 import {
   CattleAdd,
@@ -56,7 +57,17 @@ import { TeamForm, TeamList, TeamView } from "./pages/Teams";
 import "./styles.css";
 
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { staleTime: 15_000, retry: 1 } },
+  // A refusal will not change by asking again, so only other failures (no network) are tried twice.
+  defaultOptions: { queries: { staleTime: 15_000, retry: (count, e) => count < 1 && !(e instanceof ApiError && e.status < 500 && e.status > 0) } },
+});
+
+// When the session ends while the app is open, forget everything shown and go back to the login screen.
+onLoggedOut(() => {
+  if (!queryClient.getQueryData(["me"])) return;
+  sessionStorage.setItem("gs_expired", "1");
+  // "me" is set rather than cleared, so the screen that watches it switches to the login at once.
+  queryClient.setQueryData(["me"], null);
+  queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== "me" });
 });
 
 /** Every screen opens at its top, like turning to a new page. */
