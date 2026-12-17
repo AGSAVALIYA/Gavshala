@@ -843,9 +843,15 @@ async function seedPayback() {
   console.log("  + pay-backs: the doctor's own-pocket money given back by UPI with a screenshot, two volunteers still owed");
 }
 
-/** About six weeks of a cattle register: an opening count, then daily life. */
+/**
+ * A cattle register: an opening count, then six weeks of daily life. The opening count is on the 1st of the
+ * month before last, so the demo aid claim for that month has a whole month of animals behind it.
+ */
 async function seedCattle() {
   const day = (ago) => new Date(Date.now() + 5.5 * 3600_000 - ago * 86400_000).toISOString().slice(0, 10);
+  const [year, month] = day(0).split("-").map(Number);
+  const openingDay = new Date(Date.UTC(year, month - 3, 1)).toISOString().slice(0, 10);
+  const openingAgo = Math.round((Date.parse(day(0)) - Date.parse(openingDay)) / 86400_000);
   const login = async (phone) => {
     const as = client();
     await as("POST", "/auth/login", { phone, pin: DEMO_PIN });
@@ -887,7 +893,7 @@ async function seedCattle() {
     [nandi, "bullock", 22],
     [nandi, "calf", 6],
   ];
-  for (const [place, type, count] of opening) await entry(manager, 45, place, type, "in", count, "opening");
+  for (const [place, type, count] of opening) await entry(manager, openingAgo, place, type, "in", count, "opening");
 
   await entry(doctor, 40, virdi, "calf", "in", 1, "birth");
   await entry(manager, 36, virdi, "cow", "in", 3, "brought", "હાઈવે પરથી બચાવેલી");

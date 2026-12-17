@@ -1,36 +1,48 @@
-import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, lte, ne } from "drizzle-orm";
 import { Hono } from "hono";
-import { aidEstimate, dailyCounts } from "../../shared/cattle";
-import { dayDiff, todayIST } from "../../shared/dates";
+import { dayDiff, monthRange, todayIST } from "../../shared/dates";
+import { overUsed } from "../../shared/land";
+import { can } from "../../shared/permissions";
 import { aidClaimSchema, aidReceiveSchema, cancelSchema, landPatchSchema, landSchema } from "../../shared/schemas";
 import type { AidClaim, LandParcel } from "../../shared/types";
 import { requirePermission } from "../auth/middleware";
 import { audit, changed } from "../db/audit";
 import { fileChange, filesOf, linkFiles } from "../db/files";
-import { aidClaims, attachments, cattleMovements, landParcels, masterItems, places } from "../db/schema";
-import type { AppEnv, DB } from "../env";
+import { aidClaims, attachments, landParcels, places } from "../db/schema";
+import type { AppEnv, Auth, DB } from "../env";
 import { ApiError, notFound } from "../errors";
 import { body } from "../validate";
-import { readSettings } from "./lists";
+import { cattleRegister } from "./cattle";
 
 type Parcel = typeof landParcels.$inferSelect;
 type Claim = typeof aidClaims.$inferSelect;
 
-const toParcel = (r: Parcel, files: { id: string; entity: string | null; entityId: string | null }[]): LandParcel => ({
-  id: r.id,
-  placeId: r.placeId,
-  name: r.name,
-  surveyNo: r.surveyNo,
-  village: r.village,
-  areaValue: r.areaValue,
-  areaUnit: r.areaUnit,
-  ownership: r.ownership,
-  fromWhom: r.fromWhom,
-  note: r.note,
-  uses: r.uses,
-  isActive: r.isActive,
-  attachmentIds: filesOf(files, "land", r.id),
-});
+/**
+ * Land papers (7/12, deeds, lease and gift papers) can carry owners' and donors' private details,
+ * so only those who keep the land and the trustees and treasurer (who see the history) may open them.
+ * Everyone else sees that papers are kept, not the papers.
+ */
+export const maySeeLandPapers = (auth: Auth): boolean => can(auth.permissions, "land.manage") || can(auth.permissions, "audit.view");
+
+const toParcel = (r: Parcel, files: { id: string; entity: string | null; entityId: string | null }[], seesPapers: boolean): LandParcel => {
+  const papers = filesOf(files, "land", r.id);
+  return {
+    id: r.id,
+    placeId: r.placeId,
+    name: r.name,
+    surveyNo: r.surveyNo,
+    village: r.village,
+    areaValue: r.areaValue,
+    areaUnit: r.areaUnit,
+    ownership: r.ownership,
+    fromWhom: r.fromWhom,
+    note: r.note,
+    uses: r.uses,
+    isActive: r.isActive,
+    attachmentIds: seesPapers ? papers : [],
+    paperCount: papers.length,
+  };
+};
 
 const toClaim = (r: Claim): AidClaim => ({
   id: r.id,
@@ -49,35 +61,43 @@ const toClaim = (r: Claim): AidClaim => ({
   note: r.note,
 });
 
-async function assertPlace(db: DB, id: string) {
-  const [row] = await db.select({ id: places.id }).from(places).where(eq(places.id, id));
+/** New land, or land moved to another place, must be at a place that is in use. */
+async function assertPlace(db: DB, id: string, mustBeActive = false) {
+  const [row] = await db.select({ isActive: places.isActive }).from(places).where(eq(places.id, id));
   if (!row) throw new ApiError(400, "invalid_input");
+  if (mustBeActive && !row.isActive) throw new ApiError(400, "place_inactive");
 }
 
 /** What the register says a period should bring: aided animals, day by day, at today's rate. */
 async function expectedAid(db: DB, placeId: string | null, from: string, to: string) {
-  const live = isNull(cattleMovements.cancelledAt);
-  const delta = sql<number>`sum(${cattleMovements.count} * ${cattleMovements.sign})`;
-  const place = placeId ? eq(cattleMovements.placeId, placeId) : undefined;
-  const [before, during, types, stored] = await Promise.all([
-    db
-      .select({ typeId: cattleMovements.typeId, delta })
-      .from(cattleMovements)
-      .where(and(live, place, lt(cattleMovements.date, from)))
-      .groupBy(cattleMovements.typeId),
-    db
-      .select({ date: cattleMovements.date, typeId: cattleMovements.typeId, delta })
-      .from(cattleMovements)
-      .where(and(live, place, gte(cattleMovements.date, from), lte(cattleMovements.date, to)))
-      .groupBy(cattleMovements.date, cattleMovements.typeId),
-    db.select().from(masterItems).where(eq(masterItems.list, "cattle_type")),
-    readSettings(db),
-  ]);
-  const ratePaise = stored.aidRatePaise;
-  const days = dailyCounts(Object.fromEntries(before.map((r) => [r.typeId, r.delta])), during, from, to);
-  const aided = new Set(types.filter((t) => t.flags.aid).map((t) => t.id));
-  const { animalDays, amountPaise } = aidEstimate(days, aided, ratePaise, stored.aidMaxAnimals);
-  return { animalDays, ratePaise, expectedPaise: amountPaise };
+  const { aid } = await cattleRegister(db, placeId, from, to);
+  return { animalDays: aid.animalDays, ratePaise: aid.ratePaise, expectedPaise: aid.expectedPaise };
+}
+
+/** Claims that hold these days for this place (or for all places). Refused claims hold nothing. */
+async function overlapping(db: DB, placeId: string | null, from: string, to: string, except?: string) {
+  const open = await db
+    .select({ id: aidClaims.id, placeId: aidClaims.placeId })
+    .from(aidClaims)
+    .where(and(ne(aidClaims.status, "rejected"), lte(aidClaims.fromDate, to), gte(aidClaims.toDate, from)));
+  // A claim for all places covers each place too.
+  return open.some((o) => o.id !== except && (!o.placeId || !placeId || o.placeId === placeId));
+}
+
+/**
+ * A claim is made for whole months that are over: from the 1st of a month to the last day of the same
+ * or a later month (at most a year), and it is made after the period ended.
+ */
+function assertClaimPeriod(input: { fromDate: string; toDate: string; appliedOn: string }) {
+  const today = todayIST();
+  const { fromDate, toDate } = input;
+  if (input.appliedOn > today) throw new ApiError(400, "date_in_future");
+  if (monthRange(fromDate.slice(0, 7)).from !== fromDate || monthRange(toDate.slice(0, 7)).to !== toDate) {
+    throw new ApiError(400, "aid_whole_months");
+  }
+  if (dayDiff(fromDate, toDate) > 366) throw new ApiError(400, "invalid_date");
+  if (toDate >= today) throw new ApiError(400, "aid_not_finished");
+  if (input.appliedOn <= toDate) throw new ApiError(400, "aid_applied_early");
 }
 
 export const landRoutes = new Hono<AppEnv>()
@@ -85,6 +105,7 @@ export const landRoutes = new Hono<AppEnv>()
 
   .get("/land", async (c) => {
     const db = c.get("db");
+    const seesPapers = maySeeLandPapers(c.get("auth"));
     const [rows, files] = await Promise.all([
       db.select().from(landParcels).orderBy(asc(landParcels.createdAt)),
       db
@@ -92,14 +113,15 @@ export const landRoutes = new Hono<AppEnv>()
         .from(attachments)
         .where(eq(attachments.entity, "land")),
     ]);
-    return c.json(rows.map((r) => toParcel(r, files)));
+    return c.json(rows.map((r) => toParcel(r, files, seesPapers)));
   })
 
   .post("/land", requirePermission("land.manage"), body(landSchema), async (c) => {
     const db = c.get("db");
     const auth = c.get("auth");
     const { attachmentIds, ...input } = c.req.valid("json");
-    await assertPlace(db, input.placeId);
+    await assertPlace(db, input.placeId, true);
+    if (overUsed(input, input.uses)) throw new ApiError(400, "land_overused");
     const id = crypto.randomUUID();
     const now = Date.now();
     await db.batch([
@@ -116,7 +138,9 @@ export const landRoutes = new Hono<AppEnv>()
     const [row] = await db.select().from(landParcels).where(eq(landParcels.id, c.req.param("id")));
     if (!row) throw notFound();
     const { attachmentIds, ...patch } = c.req.valid("json");
-    if (patch.placeId) await assertPlace(db, patch.placeId);
+    if (patch.placeId && patch.placeId !== row.placeId) await assertPlace(db, patch.placeId, true);
+    const after = { ...row, ...patch };
+    if (overUsed(after, after.uses)) throw new ApiError(400, "land_overused");
     const papers = await fileChange(db, auth, "land", row.id, attachmentIds);
     const diff = changed({ ...row, photos: papers.before }, { ...patch, photos: papers.after });
     if (!diff && !papers.touched) return c.json({ ok: true });
@@ -144,22 +168,19 @@ export const landRoutes = new Hono<AppEnv>()
       appliedOn: todayIST(),
     });
     if (!parsed.success || dayDiff(parsed.data.fromDate, parsed.data.toDate) > 366) throw new ApiError(400, "invalid_date");
+    if (parsed.data.placeId) await assertPlace(c.get("db"), parsed.data.placeId);
     return c.json(await expectedAid(c.get("db"), parsed.data.placeId, parsed.data.fromDate, parsed.data.toDate));
   })
 
   .post("/aid", requirePermission("aid.manage"), body(aidClaimSchema), async (c) => {
     const db = c.get("db");
     const input = c.req.valid("json");
-    const today = todayIST();
-    if (input.toDate > today || input.appliedOn > today) throw new ApiError(400, "date_in_future");
-    if (dayDiff(input.fromDate, input.toDate) > 366) throw new ApiError(400, "invalid_date");
+    assertClaimPeriod(input);
+    // A place switched off since can still be claimed for the months it had animals.
     if (input.placeId) await assertPlace(db, input.placeId);
-    // The same days must not be claimed twice. A claim for all places covers each place too.
-    const open = await db
-      .select({ placeId: aidClaims.placeId })
-      .from(aidClaims)
-      .where(and(ne(aidClaims.status, "rejected"), lte(aidClaims.fromDate, input.toDate), gte(aidClaims.toDate, input.fromDate)));
-    if (open.some((o) => !o.placeId || !input.placeId || o.placeId === input.placeId)) throw new ApiError(400, "aid_overlap");
+    // The same days must not be claimed twice.
+    if (await overlapping(db, input.placeId, input.fromDate, input.toDate)) throw new ApiError(400, "aid_overlap");
+    // The claim keeps the numbers it was made with, even if the register is corrected later.
     const worked = await expectedAid(db, input.placeId, input.fromDate, input.toDate);
     const id = crypto.randomUUID();
     const now = Date.now();
@@ -178,6 +199,7 @@ export const landRoutes = new Hono<AppEnv>()
     if (row.status !== "applied") throw new ApiError(400, "aid_closed");
     const input = c.req.valid("json");
     if (input.receivedOn > todayIST()) throw new ApiError(400, "date_in_future");
+    if (input.receivedOn < row.appliedOn) throw new ApiError(400, "aid_received_early");
     await db.batch([
       db.update(aidClaims).set({ ...input, status: "received", updatedAt: Date.now() }).where(eq(aidClaims.id, row.id)),
       audit(c, {
@@ -197,6 +219,8 @@ export const landRoutes = new Hono<AppEnv>()
     const [row] = await db.select().from(aidClaims).where(eq(aidClaims.id, c.req.param("id")));
     if (!row) throw notFound();
     if (row.status === "rejected") throw new ApiError(400, "already_cancelled");
+    // Money that came is first taken back (undo), so a refusal never hides a payment that was entered.
+    if (row.status !== "applied") throw new ApiError(400, "aid_closed");
     const { reason } = c.req.valid("json");
     await db.batch([
       db
@@ -209,6 +233,33 @@ export const landRoutes = new Hono<AppEnv>()
         entityId: row.id,
         before: { status: row.status, receivedPaise: row.receivedPaise },
         after: { status: "rejected", rejectReason: reason },
+      }),
+    ]);
+    return c.json({ ok: true });
+  })
+
+  // Back to "money still to come": the money was entered by mistake, or the refusal was.
+  .post("/aid/:id/undo", requirePermission("aid.manage"), body(cancelSchema), async (c) => {
+    const db = c.get("db");
+    const [row] = await db.select().from(aidClaims).where(eq(aidClaims.id, c.req.param("id")));
+    if (!row) throw notFound();
+    if (row.status === "applied") throw new ApiError(400, "aid_closed");
+    // A refused claim gave its days back; if another claim has taken them since, it cannot come back.
+    if (row.status === "rejected" && (await overlapping(db, row.placeId, row.fromDate, row.toDate, row.id))) {
+      throw new ApiError(400, "aid_overlap");
+    }
+    const { reason } = c.req.valid("json");
+    await db.batch([
+      db
+        .update(aidClaims)
+        .set({ status: "applied", receivedPaise: null, receivedOn: null, rejectReason: null, updatedAt: Date.now() })
+        .where(eq(aidClaims.id, row.id)),
+      audit(c, {
+        action: "update",
+        entity: "aid_claim",
+        entityId: row.id,
+        before: { status: row.status, receivedPaise: row.receivedPaise, receivedOn: row.receivedOn, rejectReason: row.rejectReason },
+        after: { status: "applied", receivedPaise: null, receivedOn: null, rejectReason: null, cancelReason: reason },
       }),
     ]);
     return c.json({ ok: true });

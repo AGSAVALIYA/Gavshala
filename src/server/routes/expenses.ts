@@ -15,6 +15,7 @@ import { ApiError, notFound } from "../errors";
 import { body } from "../validate";
 import { assertOpenEvent } from "./events";
 import { assertSeesDeposits } from "./finance";
+import { maySeeLandPapers } from "./land";
 import { readSettings } from "./lists";
 import { loadDonation, loadHandover } from "./slips";
 
@@ -179,8 +180,11 @@ export const expenseRoutes = new Hono<AppEnv>()
     else if ((file.entity === "donation" || file.entity === "donation_pay") && file.entityId) await loadDonation(db, auth, file.entityId);
     else if (file.entity === "handover" && file.entityId) await loadHandover(db, auth, file.entityId);
     else if (file.entity === "deposit") assertSeesDeposits(auth);
-    // Photos of animals and land papers are open to every member, like the records they belong to.
-    else if (file.entity === "cattle" || file.entity === "land") void 0;
+    // Photos of animals are open to every member, like the cattle register.
+    else if (file.entity === "cattle") void 0;
+    // Land papers only to those who may see them (see maySeeLandPapers).
+    else if (file.entity === "land" && !maySeeLandPapers(auth)) throw new ApiError(403, "forbidden");
+    else if (file.entity === "land") void 0;
     else if (file.createdBy !== auth.userId) throw new ApiError(403, "forbidden");
     const object = await c.env.FILES.get(file.key);
     if (!object) throw notFound();

@@ -12,6 +12,7 @@ import {
 import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
 import { addDays, addMonths, todayIST } from "../../shared/dates";
+import { latinDigits } from "../../shared/land";
 
 type Variant = "primary" | "ok" | "bad" | "plain" | "danger";
 
@@ -161,7 +162,8 @@ export function Stepper({
         inputMode="numeric"
         aria-label={label}
         value={value || ""}
-        onChange={(e) => onChange(Math.min(max, Number(e.target.value.replace(/\D/g, "").slice(0, 4))))}
+        // A Gujarati keyboard types ૧૨; it means 12.
+        onChange={(e) => onChange(Math.min(max, Number(latinDigits(e.target.value).replace(/\D/g, "").slice(0, 4))))}
         onFocus={(e) => e.target.select()}
         className="block min-h-16 w-full min-w-0 rounded-2xl border-2 border-line bg-card px-2 text-center text-4xl font-bold tabular-nums text-ink focus:border-brand focus:outline-none"
       />

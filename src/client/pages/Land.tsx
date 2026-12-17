@@ -1,9 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { History, MapPin, Navigation, Pencil, Plus, X } from "lucide-react";
-import { lazy, Suspense, useState } from "react";
+import { Component, lazy, type ReactNode, Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import { areaNumber, fromSqm, parseArea, toSqm } from "../../shared/land";
+import { areaNumber, fromSqm, numberTyping, overUsed, parseArea, toSqm, usedSqm } from "../../shared/land";
 import { AREA_UNITS, OWNERSHIPS } from "../../shared/schemas";
 import type { AreaUnit, LandParcel, Place } from "../../shared/types";
 import { PhotoPicker, PhotoRow } from "../components/Photos";
@@ -28,6 +28,28 @@ import { useCan, useCattleSummary, useErrorText, useItems, useLabel, useLand, us
 // The map library is big and only this part of the app needs it, so it is fetched when first shown.
 const PlaceMap = lazy(() => import("../components/PlaceMap"));
 
+/** If the map cannot be fetched (no internet on first use), the rest of the page must still work. */
+class MapGuard extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
+}
+
+function SafeMap(props: Parameters<typeof PlaceMap>[0]) {
+  const { t } = useTranslation();
+  return (
+    <MapGuard fallback={<Notice tone="info">{t("land.mapFailed")}</Notice>}>
+      <Suspense fallback={<Loading />}>
+        <PlaceMap {...props} />
+      </Suspense>
+    </MapGuard>
+  );
+}
+
 const BACK = "/land";
 const bigLink =
   "pressable flex min-h-16 items-center justify-center gap-2 rounded-2xl border-m-land-deep bg-m-land px-5 text-xl font-bold text-white";
@@ -36,7 +58,7 @@ const plainLink =
 
 type Ownership = (typeof OWNERSHIPS)[number];
 
-const sqmOf = (list: { areaValue: number; areaUnit: AreaUnit }[]) => list.reduce((s, p) => s + toSqm(p.areaValue, p.areaUnit), 0);
+const sqmOf = usedSqm;
 
 /** Words for an area: "12.5 વીઘા". */
 function useAreaText() {
@@ -67,7 +89,10 @@ export function LandHome() {
   const all = land.data ?? [];
   const active = all.filter((p) => p.isActive);
   const open = (places.data ?? []).filter((p) => p.isActive);
+  // A place no longer in use still shows land the Gavshala has there, so the places add up to the total.
+  const shownPlaces = (places.data ?? []).filter((p) => p.isActive || active.some((x) => x.placeId === p.id));
   const points = open.flatMap((p) => (p.lat !== null && p.lng !== null ? [{ id: p.id, name: label(p), lat: p.lat, lng: p.lng }] : []));
+  const offMap = open.filter((p) => p.lat === null || p.lng === null);
   const chosen = open.find((p) => p.id === (picked ?? points[0]?.id));
 
   // Area by use, over every parcel, biggest first.
@@ -136,9 +161,20 @@ export function LandHome() {
             </div>
           ) : (
             <>
-              <Suspense fallback={<Loading />}>
-                <PlaceMap points={points} selected={chosen?.id} onSelect={setPicked} />
-              </Suspense>
+              <SafeMap points={points} selected={chosen?.id} onSelect={setPicked} />
+              {offMap.length > 0 && (
+                <p className="mt-2 text-ink-soft">
+                  {t("land.notOnMap", { names: offMap.map((p) => label(p)).join(", ") })}
+                  {canPlace && (
+                    <>
+                      {" "}
+                      <Link to="/settings/places" className="font-semibold text-brand underline">
+                        {t("land.setPosition")}
+                      </Link>
+                    </>
+                  )}
+                </p>
+              )}
               {points.length > 1 && (
                 <div className="mt-3">
                   <Choices value={chosen?.id ?? null} onChange={setPicked} options={points.map((p) => ({ value: p.id as string | null, label: p.name }))} />
@@ -155,12 +191,14 @@ export function LandHome() {
             </>
           )}
 
-          {open.map((place) => {
-            const here = all.filter((p) => p.placeId === place.id);
+          {shownPlaces.map((place) => {
+            // Land the Gavshala still has comes first; land given back or sold stays below, greyed.
+            const here = [...all.filter((p) => p.placeId === place.id)].sort((a, b) => Number(b.isActive) - Number(a.isActive));
             return (
               <section key={place.id}>
                 <SectionTitle>
-                  {label(place)} ({area.vigha(sqmOf(here.filter((p) => p.isActive)))})
+                  {place.isActive ? label(place) : t("land.inactivePlace", { name: label(place) })} (
+                  {area.vigha(sqmOf(here.filter((p) => p.isActive)))})
                 </SectionTitle>
                 {here.length === 0 ? (
                   <Empty>{t("land.none")}</Empty>
@@ -268,8 +306,7 @@ export function ParcelView() {
   if (!p) return <Shell title={t("land.viewTitle")} back={BACK}><Empty>{t("errors.not_found")}</Empty></Shell>;
 
   const sqm = toSqm(p.areaValue, p.areaUnit);
-  const usedSqm = sqmOf(p.uses);
-  const left = sqm - usedSqm;
+  const left = sqm - sqmOf(p.uses);
   const facts = (
     [
       [t("land.place"), label(places.data?.find((x) => x.id === p.placeId))],
@@ -331,7 +368,11 @@ export function ParcelView() {
       )}
 
       <SectionTitle>{t("land.papers")}</SectionTitle>
-      {p.attachmentIds.length ? <PhotoRow ids={p.attachmentIds} /> : <p className="text-ink-soft">{t("land.noPapers")}</p>}
+      {p.attachmentIds.length ? (
+        <PhotoRow ids={p.attachmentIds} />
+      ) : (
+        <p className="text-ink-soft">{p.paperCount ? t("land.paperHidden", { count: p.paperCount }) : t("land.noPapers")}</p>
+      )}
 
       <div className="mt-6 space-y-3">
         {canManage && (
@@ -406,6 +447,20 @@ function ParcelFormInner({ existing }: { existing?: LandParcel }) {
   const kindOptions = (current: string) => (lists.data ?? []).filter((i) => i.list === "land_use" && (i.isActive || i.id === current));
   const setUse = (i: number, change: Partial<UseRow>) => setUses(uses.map((u, n) => (n === i ? { ...u, ...change } : u)));
   const unitOptions = AREA_UNITS.map((u) => ({ value: u, label: t(`land.units.${u}`) }));
+  // While typing: how much of the land the uses written so far take.
+  const sizeNow = parseArea(area);
+  const usesNow = uses.flatMap((u) => {
+    const v = parseArea(u.area);
+    return v ? [{ areaValue: v, areaUnit: u.unit }] : [];
+  });
+  const tooMuch = !!sizeNow && overUsed({ areaValue: sizeNow, areaUnit: unit }, usesNow);
+  const usedLine =
+    sizeNow && usesNow.length
+      ? t("land.usedOf", {
+          used: `${fromSqm(sqmOf(usesNow), unit)} ${t(`land.units.${unit}`)}`,
+          total: `${areaNumber(sizeNow)} ${t(`land.units.${unit}`)}`,
+        })
+      : null;
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -414,6 +469,7 @@ function ParcelFormInner({ existing }: { existing?: LandParcel }) {
     if (!areaValue) return setError(t("errors.area_required"));
     const rows = uses.map((u) => ({ useId: u.useId, areaValue: parseArea(u.area), areaUnit: u.unit, note: u.note.trim() || null }));
     if (rows.some((u) => !u.useId || !u.areaValue)) return setError(t("errors.use_area_required"));
+    if (tooMuch) return setError(t("errors.land_overused"));
     setBusy(true);
     setError(null);
     const data = {
@@ -455,7 +511,7 @@ function ParcelFormInner({ existing }: { existing?: LandParcel }) {
           <TextInput value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required />
         </Field>
         <Field label={t("land.area")}>
-          <TextInput inputMode="decimal" value={area} onChange={(e) => setArea(e.target.value.replace(/[^\d.]/g, ""))} />
+          <TextInput inputMode="decimal" value={area} onChange={(e) => setArea(numberTyping(e.target.value))} />
         </Field>
         <Choices value={unit} onChange={setUnit} options={unitOptions} />
         <Field label={t("land.surveyNoLong")}>
@@ -509,7 +565,7 @@ function ParcelFormInner({ existing }: { existing?: LandParcel }) {
                       placeholder={t("land.area")}
                       inputMode="decimal"
                       value={u.area}
-                      onChange={(e) => setUse(i, { area: e.target.value.replace(/[^\d.]/g, "") })}
+                      onChange={(e) => setUse(i, { area: numberTyping(e.target.value) })}
                     />
                   </div>
                   <div className="w-32 shrink-0">
@@ -537,6 +593,12 @@ function ParcelFormInner({ existing }: { existing?: LandParcel }) {
               </li>
             ))}
           </ul>
+          {usedLine && <p className={`mt-2 ${tooMuch ? "font-semibold text-bad" : "text-ink-soft"}`}>{usedLine}</p>}
+          {tooMuch && (
+            <div className="mt-2">
+              <Notice>{t("land.overUsed")}</Notice>
+            </div>
+          )}
           {uses.length < 12 && kinds.length > 0 && (
             <Button
               variant="plain"
@@ -611,13 +673,11 @@ export function PositionPicker({
         </div>
       )}
       <div className="mt-3">
-        <Suspense fallback={<Loading />}>
-          <PlaceMap
-            points={value ? [{ id: "this", name: name || "?", ...value }] : []}
-            selected="this"
-            onPick={(lat, lng) => onChange({ lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) })}
-          />
-        </Suspense>
+        <SafeMap
+          points={value ? [{ id: "this", name: name || "?", ...value }] : []}
+          selected="this"
+          onPick={(lat, lng) => onChange({ lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) })}
+        />
       </div>
       {value ? (
         <div className="mt-2 flex items-center justify-between gap-3">

@@ -1,9 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BadgeCheck, CircleX, History, Hourglass, Plus } from "lucide-react";
+import { BadgeCheck, CircleX, History, Hourglass, Plus, Undo2 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
 import { addMonths, monthRange, todayIST } from "../../shared/dates";
+import { numberTyping } from "../../shared/land";
 import { formatRupees, rupeesToPaise } from "../../shared/money";
 import type { AidClaim } from "../../shared/types";
 import { Shell } from "../components/Shell";
@@ -22,13 +23,25 @@ import {
   useToast,
 } from "../components/ui";
 import { api } from "../lib/api";
-import { useAid, useCan, useDayText, useErrorText, useLabel, usePlaces } from "../lib/data";
+import { useAid, useCan, useDayText, useErrorText, useLabel, usePlaces, useSettings } from "../lib/data";
 
 const BACK = "/cattle/aid";
 const bigLink =
   "pressable flex min-h-16 items-center justify-center gap-2 rounded-2xl border-m-cattle-deep bg-m-cattle px-5 text-xl font-bold text-white";
 const plainLink =
   "pressable flex min-h-14 items-center justify-center gap-2 rounded-2xl border-x border-t border-line bg-card px-4 text-center text-lg font-semibold leading-tight";
+
+/** What a period brings as per the register today, for one place or all together. */
+function useExpected(placeId: string | null, from: string, to: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["aid", "expected", placeId, from, to],
+    queryFn: () =>
+      api.get<{ animalDays: number; ratePaise: number; expectedPaise: number }>(
+        `/aid/expected?from=${from}&to=${to}${placeId ? `&placeId=${placeId}` : ""}`,
+      ),
+    enabled,
+  });
+}
 
 const sum = (list: AidClaim[], pick: (c: AidClaim) => number | null) => list.reduce((s, c) => s + (pick(c) ?? 0), 0);
 
@@ -173,19 +186,19 @@ export function AidNew() {
   const toDate = monthRange(last).to;
   const finished = last < thisMonth;
 
-  const expected = useQuery({
-    queryKey: ["aid", "expected", placeId, fromDate, toDate],
-    queryFn: () =>
-      api.get<{ animalDays: number; ratePaise: number; expectedPaise: number }>(
-        `/aid/expected?from=${fromDate}&to=${toDate}${placeId ? `&placeId=${placeId}` : ""}`,
-      ),
-    enabled: finished,
-  });
+  const expected = useExpected(placeId, fromDate, toDate, finished);
+  const settings = useSettings();
+  const claims = useAid();
+  // The same days cannot be claimed twice; say so before the form is filled in. Refused claims do not count.
+  const taken = (claims.data ?? []).some(
+    (c) => c.status !== "rejected" && c.fromDate <= toDate && c.toDate >= fromDate && (!c.placeId || !placeId || c.placeId === placeId),
+  );
 
   const open = (places.data ?? []).filter((p) => p.isActive);
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!finished) return setError(t("aid.notFinished"));
+    if (taken) return setError(t("errors.aid_overlap"));
     setBusy(true);
     setError(null);
     try {
@@ -248,6 +261,9 @@ export function AidNew() {
                     rate: number.format(expected.data.ratePaise / 100),
                   })}
                 </p>
+                {!!settings.data?.aidMaxAnimals && (
+                  <p className="text-sm text-ink-soft">{t("aid.capLine", { count: settings.data.aidMaxAnimals })}</p>
+                )}
                 <p className="mt-1 text-sm text-ink-soft">{t("aid.expectedHelp")}</p>
               </>
             ) : (
@@ -266,8 +282,9 @@ export function AidNew() {
         <Field label={t("expenses.note")}>
           <TextInput value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} />
         </Field>
+        {taken && finished && <Notice>{t("errors.aid_overlap")}</Notice>}
         {error && <Notice>{error}</Notice>}
-        <Button type="submit" variant="ok" disabled={busy || !finished}>
+        <Button type="submit" variant="ok" disabled={busy || !finished || taken}>
           {t("common.save")}
         </Button>
       </form>
@@ -292,7 +309,7 @@ export function AidView() {
   const canSeeHistory = useCan("audit.view");
   const number = new Intl.NumberFormat("en-IN");
 
-  const [asking, setAsking] = useState<"receive" | "reject" | null>(null);
+  const [asking, setAsking] = useState<"receive" | "reject" | "undo" | null>(null);
   const [amount, setAmount] = useState("");
   const [receivedOn, setReceivedOn] = useState(todayIST());
   const [reason, setReason] = useState("");
@@ -300,10 +317,15 @@ export function AidView() {
   const [error, setError] = useState<string | null>(null);
 
   const c = aid.data?.find((x) => x.id === id);
+  // The register as it is now, for the same days and place, to see whether it changed since the claim.
+  const now = useExpected(c?.placeId ?? null, c?.fromDate ?? "", c?.toDate ?? "", !!c);
   if (aid.isLoading) return <Shell title={t("aid.viewTitle")} back={BACK}><Loading /></Shell>;
   if (!c) return <Shell title={t("aid.viewTitle")} back={BACK}><Empty>{t("errors.not_found")}</Empty></Shell>;
 
   const short = c.status === "received" ? c.expectedPaise - (c.receivedPaise ?? 0) : 0;
+  // Rupees as typed: Gujarati digits are fine, and so are commas between thousands.
+  const typed = rupeesToPaise(numberTyping(amount));
+  const changed = c.status !== "rejected" && now.data && now.data.animalDays !== c.animalDays;
   const facts = (
     [
       [t("aid.place"), c.placeId ? label(places.data?.find((p) => p.id === c.placeId)) : t("aid.allPlaces")],
@@ -314,6 +336,7 @@ export function AidView() {
       [t("aid.received"), c.status === "received" ? formatRupees(c.receivedPaise ?? 0) : null],
       [t("aid.receivedOn"), c.receivedOn ? dayText(c.receivedOn, true) : null],
       [t("aid.short"), short > 0 ? formatRupees(short) : null],
+      [t("aid.more"), short < 0 ? formatRupees(-short) : null],
       [t("aid.rejectReason"), c.rejectReason],
       [t("history.fields.note"), c.note],
     ] as [string, string | null][]
@@ -334,16 +357,20 @@ export function AidView() {
     }
   };
   const receive = () => {
-    const paise = rupeesToPaise(amount);
-    if (!paise) return setError(t("errors.amount_required"));
-    void send("receive", { receivedPaise: paise, receivedOn }, t("aid.receiveDone"));
+    if (!typed) return setError(t("errors.amount_required"));
+    void send("receive", { receivedPaise: typed, receivedOn }, t("aid.receiveDone"));
+  };
+  const undo = () => {
+    if (!reason.trim()) return setError(t("errors.reason_required"));
+    void send("undo", { reason }, t("aid.undoDone"));
   };
   const reject = () => {
     if (!reason.trim()) return setError(t("errors.reason_required"));
     void send("reject", { reason }, t("aid.rejectDone"));
   };
-  const ask = (what: "receive" | "reject") => {
+  const ask = (what: "receive" | "reject" | "undo") => {
     setError(null);
+    setReason("");
     setAmount(String(c.expectedPaise / 100));
     setAsking(what);
   };
@@ -373,24 +400,40 @@ export function AidView() {
         ))}
       </dl>
 
-      {canManage && !asking && c.status !== "rejected" && (
+      {changed && (
+        <div className="mt-4">
+          <Notice tone="info">
+            {t("aid.changed", { days: number.format(now.data.animalDays), amount: formatRupees(now.data.expectedPaise) })}
+          </Notice>
+        </div>
+      )}
+      {c.status === "rejected" && <p className="mt-4 text-ink-soft">{t("aid.refusedHelp")}</p>}
+
+      {canManage && !asking && (
         <div className="mt-5 space-y-3">
-          {c.status === "applied" && (
-            <Button variant="ok" icon={<BadgeCheck className="size-6" aria-hidden />} onClick={() => ask("receive")}>
-              {t("aid.receive")}
+          {c.status === "applied" ? (
+            <>
+              <Button variant="ok" icon={<BadgeCheck className="size-6" aria-hidden />} onClick={() => ask("receive")}>
+                {t("aid.receive")}
+              </Button>
+              <Button variant="danger" onClick={() => ask("reject")}>
+                {t("aid.reject")}
+              </Button>
+            </>
+          ) : (
+            <Button variant="plain" icon={<Undo2 className="size-5" aria-hidden />} onClick={() => ask("undo")}>
+              {t(c.status === "received" ? "aid.undoReceived" : "aid.undoRejected")}
             </Button>
           )}
-          <Button variant="danger" onClick={() => ask("reject")}>
-            {t(c.status === "applied" ? "aid.reject" : "aid.undo")}
-          </Button>
         </div>
       )}
 
       {asking === "receive" && (
         <div className="mt-5 space-y-3 rounded-2xl border-2 border-ok bg-card p-4">
           <Field label={t("aid.receivedAmount")} help={t("aid.receivedHelp")}>
-            <TextInput autoFocus inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))} />
+            <TextInput autoFocus inputMode="decimal" value={amount} onChange={(e) => setAmount(numberTyping(e.target.value))} />
           </Field>
+          {!!typed && typed > c.expectedPaise && <Notice tone="info">{t("aid.moreHelp", { amount: formatRupees(c.expectedPaise) })}</Notice>}
           <div>
             <p className="mb-1.5 font-semibold">{t("aid.receivedOn")}</p>
             <DayChoice value={receivedOn} onChange={setReceivedOn} />
@@ -413,6 +456,22 @@ export function AidView() {
           {error && <Notice>{error}</Notice>}
           <Button variant="bad" disabled={busy} onClick={reject}>
             {t("aid.rejectConfirm")}
+          </Button>
+          <Button variant="plain" onClick={() => setAsking(null)}>
+            {t("common.back")}
+          </Button>
+        </div>
+      )}
+
+      {asking === "undo" && (
+        <div className="mt-5 space-y-3 rounded-2xl border-2 border-line bg-card p-4">
+          <p>{t("aid.undoHelp")}</p>
+          <Field label={t("aid.rejectWhy")}>
+            <TextInput autoFocus value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} />
+          </Field>
+          {error && <Notice>{error}</Notice>}
+          <Button variant="primary" disabled={busy} onClick={undo}>
+            {t("aid.undoConfirm")}
           </Button>
           <Button variant="plain" onClick={() => setAsking(null)}>
             {t("common.back")}

@@ -1,9 +1,10 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeftRight,
   ChevronRight,
   Download,
   HandCoins,
+  History,
   ListChecks,
   Minus,
   Plus,
@@ -13,9 +14,10 @@ import {
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
-import { aidEstimate } from "../../shared/cattle";
+import { countMessage } from "../../shared/cattle";
 import { monthRange, todayIST } from "../../shared/dates";
-import type { CattleDaily, CattleEntry, ListItem, Place } from "../../shared/types";
+import { formatRupees } from "../../shared/money";
+import type { CattleDaily, CattleEntry, CattleSummary, ListItem, Place } from "../../shared/types";
 import { PhotoPicker, PhotoRow } from "../components/Photos";
 import { WhatsAppButton } from "../components/Share";
 import { Shell } from "../components/Shell";
@@ -47,7 +49,6 @@ import {
   useMe,
   usePeople,
   usePlaces,
-  useSettings,
 } from "../lib/data";
 
 const BACK = "/cattle";
@@ -55,12 +56,28 @@ const linkButton =
   "pressable flex min-h-14 items-center justify-center gap-2 rounded-2xl px-4 text-center text-lg font-semibold leading-tight";
 const plainLink = `${linkButton} border-x border-t border-line bg-card`;
 
+type Rows = CattleSummary["rows"];
+
 /** The count of one type at one place today, from the summary rows. */
-function countOf(rows: { placeId: string; typeId: string; count: number }[] | undefined, placeId: string, typeId: string) {
+function countOf(rows: Rows | undefined, placeId: string, typeId: string) {
   return rows?.find((r) => r.placeId === placeId && r.typeId === typeId)?.count ?? 0;
 }
 
 const activePlaces = (places: Place[] | undefined) => (places ?? []).filter((p) => p.isActive);
+
+/**
+ * Places to show with today's count: those in use, and any place switched off that still has animals,
+ * so the places always add up to the total.
+ */
+const placesWithCount = (places: Place[] | undefined, rows: Rows) =>
+  (places ?? []).filter((p) => p.isActive || rows.some((r) => r.placeId === p.id && r.count !== 0));
+
+/** A place's name, marked when it is no longer in use. */
+function usePlaceName() {
+  const { t } = useTranslation();
+  const label = useLabel();
+  return (place: Place | undefined) => (place && !place.isActive ? t("cattle.inactivePlace", { name: label(place) }) : label(place));
+}
 
 // ---- Home of the module: today's count and the three things people do
 
@@ -71,84 +88,81 @@ export function CattleHome() {
   const lists = useLists();
   const recent = useCattleEntries(5);
   const label = useLabel();
+  const placeName = usePlaceName();
   const dayText = useDayText();
   const canRecord = useCan("cattle.record");
 
   const rows = summary.data?.rows ?? [];
   const total = rows.reduce((sum, r) => sum + r.count, 0);
   const types = (lists.data ?? []).filter((i) => i.list === "cattle_type");
+  const shown = placesWithCount(places.data, rows);
 
   const loading = summary.isLoading || places.isLoading || lists.isLoading;
-  // Today's count as a short message: one line per place, then the total.
-  const shareText = [
-    `${t("app.org")}: ${t("cattle.shareTitle", { day: dayText(todayIST(), true) })}`,
-    ...activePlaces(places.data).flatMap((place) => {
-      const here = rows.filter((r) => r.placeId === place.id && r.count !== 0);
-      if (!here.length) return [];
-      const kinds = types.flatMap((type) => {
-        const n = countOf(here, place.id, type.id);
-        return n ? [`${label(type)} ${n}`] : [];
-      });
-      return [`${label(place)}: ${here.reduce((s, r) => s + r.count, 0)} (${kinds.join(", ")})`];
-    }),
-    `${t("cattle.total")}: ${total}`,
-  ].join("\n");
+  // Today's count as a short message: one line per place, then the total. The day is the day the count is for.
+  const shareText = countMessage({
+    title: `${t("app.org")}: ${t("cattle.shareTitle", { day: dayText(summary.data?.date ?? todayIST(), true) })}`,
+    places: shown.map((p) => ({ id: p.id, name: label(p) })),
+    types: types.map((ty) => ({ id: ty.id, name: label(ty) })),
+    rows,
+    totalLabel: t("cattle.total"),
+  });
   const side = !loading && (
-        <>
-          <div className="rounded-3xl bg-m-cattle px-5 py-4 text-white">
-            <p className="text-lg opacity-90">{t("cattle.total")}</p>
-            <p className="text-6xl font-bold leading-none tabular-nums">{total}</p>
-            <p className="mt-1 opacity-90">{t("cattle.asOf")}</p>
-          </div>
+    <>
+      <div className="rounded-3xl bg-m-cattle px-5 py-4 text-white">
+        <p className="text-lg opacity-90">{t("cattle.total")}</p>
+        <p className="text-6xl font-bold leading-none tabular-nums" data-testid="cattle-total">
+          {total}
+        </p>
+        <p className="mt-1 opacity-90">{t("cattle.asOf")}</p>
+      </div>
 
-          {total === 0 && (
-            <div className="mt-3">
-              <Notice tone="info">
-                {t("cattle.none")} {canRecord && t("cattle.startHelp")}
-              </Notice>
-            </div>
-          )}
+      {total === 0 && (
+        <div className="mt-3">
+          <Notice tone="info">
+            {t("cattle.none")} {canRecord && t("cattle.startHelp")}
+          </Notice>
+        </div>
+      )}
 
-          {canRecord && (
-            <div className="mt-5 grid grid-cols-2 gap-3">
-              <Link to="/cattle/in" className={`${linkButton} min-h-20 border-ok-deep bg-ok text-white`}>
-                <Plus className="size-7 shrink-0" aria-hidden />
-                {t("cattle.in")}
-              </Link>
-              <Link to="/cattle/out" className={`${linkButton} min-h-20 border-bad-deep bg-bad text-white`}>
-                <Minus className="size-7 shrink-0" aria-hidden />
-                {t("cattle.out")}
-              </Link>
-              {activePlaces(places.data).length > 1 && (
-                <Link to="/cattle/move" className={`${plainLink} col-span-2`}>
-                  <ArrowLeftRight className="size-6 shrink-0" aria-hidden />
-                  {t("cattle.move")}
-                </Link>
-              )}
-            </div>
-          )}
-
-          <div className="mt-3 grid grid-cols-2 gap-3">
-            <Link to="/cattle/report" className={plainLink}>
-              <TableProperties className="size-6 shrink-0" aria-hidden />
-              {t("cattle.report")}
+      {canRecord && (
+        <div className="mt-5 grid grid-cols-2 gap-3">
+          <Link to="/cattle/in" className={`${linkButton} min-h-20 border-ok-deep bg-ok text-white`}>
+            <Plus className="size-7 shrink-0" aria-hidden />
+            {t("cattle.in")}
+          </Link>
+          <Link to="/cattle/out" className={`${linkButton} min-h-20 border-bad-deep bg-bad text-white`}>
+            <Minus className="size-7 shrink-0" aria-hidden />
+            {t("cattle.out")}
+          </Link>
+          {activePlaces(places.data).length > 1 && (
+            <Link to="/cattle/move" className={`${plainLink} col-span-2`}>
+              <ArrowLeftRight className="size-6 shrink-0" aria-hidden />
+              {t("cattle.move")}
             </Link>
-            <Link to="/cattle/entries" className={plainLink}>
-              <ListChecks className="size-6 shrink-0" aria-hidden />
-              {t("cattle.entries")}
-            </Link>
-            <Link to="/cattle/aid" className={`${plainLink} col-span-2`}>
-              <HandCoins className="size-6 shrink-0" aria-hidden />
-              {t("aid.title")}
-            </Link>
-          </div>
-          {total > 0 && (
-            <div className="mt-3">
-              <WhatsAppButton text={shareText} label={t("cattle.share")} />
-            </div>
           )}
+        </div>
+      )}
 
-        </>
+      <div className="mt-3 grid grid-cols-2 gap-3">
+        <Link to="/cattle/report" className={plainLink}>
+          <TableProperties className="size-6 shrink-0" aria-hidden />
+          {t("cattle.report")}
+        </Link>
+        <Link to="/cattle/entries" className={plainLink}>
+          <ListChecks className="size-6 shrink-0" aria-hidden />
+          {t("cattle.entries")}
+        </Link>
+        <Link to="/cattle/aid" className={`${plainLink} col-span-2`}>
+          <HandCoins className="size-6 shrink-0" aria-hidden />
+          {t("aid.title")}
+        </Link>
+      </div>
+      {total > 0 && (
+        <div className="mt-3">
+          <WhatsAppButton text={shareText} label={t("cattle.share")} />
+        </div>
+      )}
+    </>
   );
 
   return (
@@ -158,13 +172,13 @@ export function CattleHome() {
       ) : (
         <>
           <div className="space-y-3">
-            {activePlaces(places.data).map((place) => {
-              const here = rows.filter((r) => r.placeId === place.id);
+            {shown.map((place) => {
+              const here = rows.filter((r) => r.placeId === place.id && r.count !== 0);
               if (!here.length) return null;
               return (
-                <section key={place.id} className="overflow-hidden rounded-2xl border border-line bg-card">
+                <section key={place.id} className="overflow-hidden rounded-2xl border border-line bg-card" data-testid={`place-${place.id}`}>
                   <h2 className="flex items-baseline justify-between gap-3 bg-m-cattle/10 px-4 py-2.5 text-xl font-bold">
-                    <span>{label(place)}</span>
+                    <span>{placeName(place)}</span>
                     <span className="tabular-nums">{here.reduce((s, r) => s + r.count, 0)}</span>
                   </h2>
                   <ul>
@@ -196,12 +210,25 @@ export function CattleHome() {
 
 // ---- One line per entry, used on the home screen and in the full list
 
+/** "Virdi → Nandishala" for a move, else the place. */
+function useWhere() {
+  const places = usePlaces();
+  const placeName = usePlaceName();
+  const name = (id: string | null) => placeName(places.data?.find((p) => p.id === id));
+  return (e: CattleEntry) =>
+    e.transferId && e.otherPlaceId
+      ? e.sign === -1
+        ? `${name(e.placeId)} → ${name(e.otherPlaceId)}`
+        : `${name(e.otherPlaceId)} → ${name(e.placeId)}`
+      : name(e.placeId);
+}
+
 function EntryRows({ entries }: { entries: CattleEntry[] }) {
   const { t } = useTranslation();
   const lists = useLists();
-  const places = usePlaces();
   const label = useLabel();
   const dayText = useDayText();
+  const where = useWhere();
   const item = (id: string) => label(lists.data?.find((i) => i.id === id));
   return (
     <ul className="space-y-2">
@@ -225,7 +252,7 @@ function EntryRows({ entries }: { entries: CattleEntry[] }) {
               </span>
               <span className="block text-sm leading-snug text-ink-soft">
                 {e.cancelledAt ? `${t("cattle.cancelled")}, ` : ""}
-                {label(places.data?.find((p) => p.id === e.placeId))}, {dayText(e.date)}
+                {where(e)}, {dayText(e.date)}
               </span>
             </span>
             <ChevronRight className="size-5 shrink-0 text-ink-soft" aria-hidden />
@@ -240,20 +267,26 @@ const PAGE = 30;
 
 export function CattleEntries() {
   const { t } = useTranslation();
-  const [limit, setLimit] = useState(PAGE);
-  const entries = useCattleEntries(limit);
+  // A page at a time, each starting where the last one ended, so even a long register can be read to the end.
+  const entries = useInfiniteQuery({
+    queryKey: ["cattle", "entries", "pages"],
+    queryFn: ({ pageParam }) => api.get<CattleEntry[]>(`/cattle/entries?limit=${PAGE}&offset=${pageParam}`),
+    initialPageParam: 0,
+    getNextPageParam: (last, all) => (last.length < PAGE ? undefined : all.length * PAGE),
+  });
+  const list = entries.data?.pages.flat() ?? [];
   return (
     <Shell title={t("cattle.entries")} back={BACK}>
       {entries.isLoading ? (
         <Loading />
-      ) : !entries.data?.length ? (
+      ) : !list.length ? (
         <Empty>{t("cattle.noEntries")}</Empty>
       ) : (
         <>
-          <EntryRows entries={entries.data} />
-          {entries.data.length >= limit && (
+          <EntryRows entries={list} />
+          {entries.hasNextPage && (
             <div className="mt-4">
-              <Button variant="plain" onClick={() => setLimit(limit + PAGE)}>
+              <Button variant="plain" disabled={entries.isFetchingNextPage} onClick={() => void entries.fetchNextPage()}>
                 {t("common.showMore")}
               </Button>
             </div>
@@ -283,6 +316,8 @@ function useSaved() {
   const navigate = useNavigate();
   return async () => {
     await qc.invalidateQueries({ queryKey: ["cattle"] });
+    // Claims compare their numbers with the register, so they are read again too.
+    await qc.invalidateQueries({ queryKey: ["aid"] });
     toast(t("common.saved"));
     navigate(BACK, { replace: true });
   };
@@ -292,17 +327,39 @@ function named(items: (ListItem | Place)[], label: (i: ListItem | Place) => stri
   return items.map((i) => ({ value: i.id, label: label(i) }));
 }
 
+/**
+ * Kinds of animals to choose from: the ones in use, and for animals leaving also a kind
+ * hidden from the list that still has animals at the place.
+ */
+function useTypesFor(placeId: string | null, leaving: boolean, rows: Rows) {
+  const lists = useLists();
+  return (lists.data ?? []).filter(
+    (i) => i.list === "cattle_type" && (i.isActive || (leaving && !!placeId && countOf(rows, placeId, i.id) > 0)),
+  );
+}
+
+/** How many can leave a place on a day without any later day going below zero. */
+function useAvailable(placeId: string | null, typeId: string | null, date: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["cattle", "available", placeId, typeId, date],
+    queryFn: () => api.get<{ have: number }>(`/cattle/available?placeId=${placeId}&typeId=${typeId}&date=${date}`),
+    enabled: enabled && !!placeId && !!typeId,
+  });
+}
+
 export function CattleAdd({ direction }: { direction: "in" | "out" }) {
   const { t } = useTranslation();
   const errorText = useErrorText();
   const saved = useSaved();
+  const placeName = usePlaceName();
   const label = useLabel();
   const places = usePlaces();
   const summary = useCattleSummary();
-  const types = useItems("cattle_type");
   // Moves between places have their own screen.
   const reasons = useItems(direction === "in" ? "cattle_in" : "cattle_out").filter((r) => r.key !== "transfer");
   const myPlace = useMyPlace();
+  const rows = summary.data?.rows ?? [];
+  const leaving = direction === "out";
 
   const [placeId, setPlaceId] = useState<string | null>(null);
   const [typeId, setTypeId] = useState<string | null>(null);
@@ -315,9 +372,14 @@ export function CattleAdd({ direction }: { direction: "in" | "out" }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Animals can still leave a place that was switched off.
+  const placeList = leaving ? placesWithCount(places.data, rows) : activePlaces(places.data);
   const place = placeId ?? myPlace ?? null;
-  const type = typeId ?? types[0]?.id ?? null;
-  const have = place && type ? countOf(summary.data?.rows, place, type) : 0;
+  const types = useTypesFor(place, leaving, rows);
+  const type = typeId && types.some((ty) => ty.id === typeId) ? typeId : (types[0]?.id ?? null);
+  const available = useAvailable(place, type, date, leaving);
+  const most = available.data?.have;
+  const tooMany = leaving && most !== undefined && count > most;
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -349,24 +411,32 @@ export function CattleAdd({ direction }: { direction: "in" | "out" }) {
       <form className="space-y-5" onSubmit={save}>
         <div>
           <p className="mb-1.5 font-semibold">{t("cattle.place")}</p>
-          <Choices value={place} onChange={setPlaceId} options={named(activePlaces(places.data), label)} />
+          <Choices value={place} onChange={setPlaceId} options={placeList.map((p) => ({ value: p.id as string | null, label: placeName(p) }))} />
         </div>
         <div>
           <p className="mb-1.5 font-semibold">{t("cattle.type")}</p>
           <Choices value={type} onChange={setTypeId} options={named(types, label)} />
         </div>
         <div>
+          <p className="mb-1.5 font-semibold">{t("cattle.date")}</p>
+          <DayChoice value={date} onChange={setDate} />
+        </div>
+        <div>
           <p className="mb-1.5 font-semibold">{t("cattle.count")}</p>
           <Stepper value={count} onChange={setCount} label={t("cattle.count")} />
-          {direction === "out" && <p className="mt-1.5 text-ink-soft">{t("cattle.have", { count: have })}</p>}
+          {leaving ? (
+            most !== undefined && (
+              <p className={`mt-1.5 ${tooMany ? "font-semibold text-bad" : "text-ink-soft"}`} data-testid="can-leave">
+                {most > 0 ? t("cattle.canLeave", { count: most }) : t("cattle.noneToLeave")}
+              </p>
+            )
+          ) : (
+            <p className="mt-1.5 text-ink-soft">{t("cattle.have", { count: place && type ? countOf(rows, place, type) : 0 })}</p>
+          )}
         </div>
         <div>
           <p className="mb-1.5 font-semibold">{t("cattle.reason")}</p>
           <Choices value={reasonId} onChange={setReasonId} options={named(reasons, label)} />
-        </div>
-        <div>
-          <p className="mb-1.5 font-semibold">{t("cattle.date")}</p>
-          <DayChoice value={date} onChange={setDate} />
         </div>
         <Field label={t("cattle.note")}>
           <TextInput value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} />
@@ -376,7 +446,7 @@ export function CattleAdd({ direction }: { direction: "in" | "out" }) {
           <PhotoPicker ids={photos} onChange={setPhotos} onBusy={setUploading} max={4} label={t("cattle.addPhoto")} />
         </div>
         {error && <Notice>{error}</Notice>}
-        <Button type="submit" variant="ok" disabled={busy || uploading}>
+        <Button type="submit" variant="ok" disabled={busy || uploading || tooMany}>
           {t("common.save")}
         </Button>
       </form>
@@ -389,11 +459,14 @@ export function CattleMove() {
   const errorText = useErrorText();
   const saved = useSaved();
   const label = useLabel();
+  const placeName = usePlaceName();
   const places = usePlaces();
   const summary = useCattleSummary();
-  const types = useItems("cattle_type");
   const myPlace = useMyPlace();
+  const rows = summary.data?.rows ?? [];
   const open = activePlaces(places.data);
+  // Animals can be moved away from a place that was switched off, never to one.
+  const fromList = placesWithCount(places.data, rows);
 
   const [fromId, setFromId] = useState<string | null>(null);
   const [toId, setToId] = useState<string | null>(null);
@@ -405,13 +478,18 @@ export function CattleMove() {
   const [error, setError] = useState<string | null>(null);
 
   const from = fromId ?? myPlace ?? null;
-  const to = toId ?? open.find((p) => p.id !== from)?.id ?? null;
-  const type = typeId ?? types[0]?.id ?? null;
-  const have = from && type ? countOf(summary.data?.rows, from, type) : 0;
+  const toList = open.filter((p) => p.id !== from);
+  const to = toId && toId !== from ? toId : (toList[0]?.id ?? null);
+  const types = useTypesFor(from, true, rows);
+  const type = typeId && types.some((ty) => ty.id === typeId) ? typeId : (types[0]?.id ?? null);
+  const available = useAvailable(from, type, date, true);
+  const most = available.data?.have;
+  const tooMany = most !== undefined && count > most;
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!count) return setError(t("errors.count_required"));
+    if (!to) return setError(t("cattle.noOtherPlace"));
     setBusy(true);
     setError(null);
     try {
@@ -436,38 +514,38 @@ export function CattleMove() {
       <form className="space-y-5" onSubmit={save}>
         <div>
           <p className="mb-1.5 font-semibold">{t("cattle.from")}</p>
-          <Choices
-            value={from}
-            onChange={(id) => {
-              setFromId(id);
-              // With two places the other one is the only sensible destination.
-              if (id === to) setToId(open.find((p) => p.id !== id)?.id ?? null);
-            }}
-            options={named(open, label)}
-          />
+          <Choices value={from} onChange={setFromId} options={fromList.map((p) => ({ value: p.id as string | null, label: placeName(p) }))} />
         </div>
         <div>
           <p className="mb-1.5 font-semibold">{t("cattle.to")}</p>
-          <Choices value={to} onChange={setToId} options={named(open.filter((p) => p.id !== from), label)} />
+          {toList.length ? (
+            <Choices value={to} onChange={setToId} options={named(toList, label)} />
+          ) : (
+            <Notice tone="info">{t("cattle.noOtherPlace")}</Notice>
+          )}
         </div>
         <div>
           <p className="mb-1.5 font-semibold">{t("cattle.type")}</p>
           <Choices value={type} onChange={setTypeId} options={named(types, label)} />
         </div>
         <div>
-          <p className="mb-1.5 font-semibold">{t("cattle.count")}</p>
-          <Stepper value={count} onChange={setCount} label={t("cattle.count")} />
-          <p className="mt-1.5 text-ink-soft">{t("cattle.have", { count: have })}</p>
-        </div>
-        <div>
           <p className="mb-1.5 font-semibold">{t("cattle.date")}</p>
           <DayChoice value={date} onChange={setDate} />
+        </div>
+        <div>
+          <p className="mb-1.5 font-semibold">{t("cattle.count")}</p>
+          <Stepper value={count} onChange={setCount} label={t("cattle.count")} />
+          {most !== undefined && (
+            <p className={`mt-1.5 ${tooMany ? "font-semibold text-bad" : "text-ink-soft"}`} data-testid="can-leave">
+              {most > 0 ? t("cattle.canLeave", { count: most }) : t("cattle.noneToLeave")}
+            </p>
+          )}
         </div>
         <Field label={t("cattle.note")}>
           <TextInput value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} />
         </Field>
         {error && <Notice>{error}</Notice>}
-        <Button type="submit" variant="ok" disabled={busy}>
+        <Button type="submit" variant="ok" disabled={busy || tooMany || !to}>
           {t("common.save")}
         </Button>
       </form>
@@ -484,10 +562,13 @@ export function CattleEntryView() {
   const toast = useToast();
   const errorText = useErrorText();
   const label = useLabel();
+  const placeName = usePlaceName();
   const dayText = useDayText();
   const lists = useLists();
   const places = usePlaces();
   const people = usePeople();
+  const canRecord = useCan("cattle.record");
+  const canSeeHistory = useCan("audit.view");
   const entry = useQuery({
     queryKey: ["cattle", "entry", id],
     queryFn: () => api.get<CattleEntry>(`/cattle/entries/${id}`),
@@ -502,6 +583,7 @@ export function CattleEntryView() {
   if (!e) return <Shell title={t("cattle.entryTitle")} back={true}><Empty>{t("errors.not_found")}</Empty></Shell>;
 
   const item = (itemId: string) => label(lists.data?.find((i) => i.id === itemId));
+  const place = (placeId: string | null) => placeName(places.data?.find((p) => p.id === placeId));
   const person = (personId: string | null) => {
     const p = people.data?.find((x) => x.id === personId);
     return p ? fullName(p.name, p.honorific) : "—";
@@ -511,9 +593,18 @@ export function CattleEntryView() {
     timeStyle: "short",
     timeZone: "Asia/Kolkata",
   });
+  const isMove = !!e.transferId;
+  const [fromPlace, toPlace] = e.sign === -1 ? [e.placeId, e.otherPlaceId] : [e.otherPlaceId, e.placeId];
   const facts: [string, string][] = [
-    [t("cattle.place"), label(places.data?.find((p) => p.id === e.placeId))],
-    [t("cattle.reason"), item(e.reasonId)],
+    ...(isMove
+      ? ([
+          [t("cattle.from"), place(fromPlace)],
+          [t("cattle.to"), place(toPlace)],
+        ] as [string, string][])
+      : ([
+          [t("cattle.place"), place(e.placeId)],
+          [t("cattle.reason"), item(e.reasonId)],
+        ] as [string, string][])),
     [t("cattle.date"), dayText(e.date, true)],
     ...(e.note ? ([[t("cattle.note"), e.note]] as [string, string][]) : []),
     [t("cattle.enteredBy"), person(e.byPersonId)],
@@ -525,6 +616,8 @@ export function CattleEntryView() {
         ] as [string, string][])
       : []),
   ];
+  // A move's history is kept on its "left" half.
+  const historyId = isMove && e.sign === 1 ? (e.otherEntryId ?? e.id) : e.id;
 
   const cancel = async () => {
     if (!reason.trim()) return setError(t("errors.reason_required"));
@@ -533,6 +626,7 @@ export function CattleEntryView() {
     try {
       await api.post(`/cattle/entries/${e.id}/cancel`, { reason });
       await qc.invalidateQueries({ queryKey: ["cattle"] });
+      await qc.invalidateQueries({ queryKey: ["aid"] });
       toast(t("cattle.cancelDone"));
       setAsking(false);
     } catch (err) {
@@ -554,6 +648,7 @@ export function CattleEntryView() {
           {e.count}
         </p>
         <p className="mt-1 text-2xl font-bold">{item(e.typeId)}</p>
+        {isMove && <p className="text-lg">{t("cattle.move")}</p>}
         {e.cancelledAt && (
           <p className="mx-auto mt-2 w-fit rounded-full bg-bad px-4 py-1 font-semibold text-white">
             {t("cattle.cancelled")}
@@ -584,10 +679,15 @@ export function CattleEntryView() {
           </Button>
         </div>
       )}
+      {!e.canCancel && !e.cancelledAt && canRecord && (
+        <div className="mt-5">
+          <Notice tone="info">{t("cattle.cancelWho")}</Notice>
+        </div>
+      )}
       {asking && (
         <div className="mt-5 space-y-3 rounded-2xl border-2 border-bad bg-card p-4">
           <p>{t("cattle.cancelHelp")}</p>
-          {e.transferId && <p className="font-semibold">{t("cattle.cancelBoth")}</p>}
+          {isMove && <p className="font-semibold">{t("cattle.cancelBoth")}</p>}
           <Field label={t("cattle.cancelWhy")}>
             <TextInput autoFocus value={reason} onChange={(ev) => setReason(ev.target.value)} maxLength={200} />
           </Field>
@@ -600,23 +700,36 @@ export function CattleEntryView() {
           </Button>
         </div>
       )}
+
+      {canSeeHistory && (
+        <Link to={`/history?entity=cattle_entry&entityId=${historyId}`} className={`${plainLink} mt-5`}>
+          <History className="size-5" aria-hidden />
+          {t("common.history")}
+        </Link>
+      )}
     </Shell>
   );
 }
 
 // ---- The day-wise register, the paper that goes with the aid claim
 
+type Day = CattleDaily["days"][number];
+const total = (counts: Record<string, number>, typeId: string | null) =>
+  typeId ? (counts[typeId] ?? 0) : Object.values(counts).reduce((s, n) => s + n, 0);
+
 export function CattleReport() {
   const { t, i18n } = useTranslation();
   const label = useLabel();
+  const placeName = usePlaceName();
   const places = usePlaces();
   const lists = useLists();
-  const settings = useSettings();
   const today = todayIST();
   const [month, setMonth] = useState(today.slice(0, 7));
   const [placeId, setPlaceId] = useState<string | null>(null);
+  const [kind, setKind] = useState<string | null>(null);
 
   const range = monthRange(month);
+  // The register stops at today: later days have not happened yet.
   const to = range.to > today ? today : range.to;
   const daily = useQuery({
     queryKey: ["cattle", "daily", month, placeId, to],
@@ -625,65 +738,159 @@ export function CattleReport() {
   });
 
   const days = daily.data?.days ?? [];
-  // Show every type in use, plus any old type that still has animals in this month.
-  const types = (lists.data ?? []).filter(
-    (i) => i.list === "cattle_type" && (i.isActive || days.some((d) => d.counts[i.id])),
-  );
-  const rowTotal = (counts: Record<string, number>) => types.reduce((s, ty) => s + (counts[ty.id] ?? 0), 0);
-  const columnDays = (typeId: string) => days.reduce((s, d) => s + (d.counts[typeId] ?? 0), 0);
-  const allDays = days.reduce((s, d) => s + rowTotal(d.counts), 0);
-  const aid = aidEstimate(
-    days,
-    new Set(types.filter((ty) => ty.aid).map((ty) => ty.id)),
-    settings.data?.aidRatePaise ?? 0,
-    settings.data?.aidMaxAnimals ?? 0,
-  );
+  const aid = daily.data?.aid;
+  const touched = (d: Day, id: string) => !!(d.counts[id] || d.opening[id] || d.in[id] || d.out[id]);
+  // Every kind in use, plus any old kind that still had animals in this month.
+  const types = (lists.data ?? []).filter((i) => i.list === "cattle_type" && (i.isActive || days.some((d) => touched(d, i.id))));
+  const shownKind = kind && types.some((ty) => ty.id === kind) ? kind : null;
+  const empty = days.every((d) => !Object.keys(d.counts).some((id) => touched(d, id)));
+  const sumOf = (pick: (d: Day) => Record<string, number>, typeId: string | null) => days.reduce((s, d) => s + total(pick(d), typeId), 0);
+  const first = days[0];
+  const last = days[days.length - 1];
 
   const locale = i18n.language === "en" ? "en-IN" : "gu-IN";
   const monthName = new Intl.DateTimeFormat(locale, { month: "long", year: "numeric", timeZone: "UTC" }).format(
     new Date(`${month}-01T00:00:00Z`),
   );
   const number = new Intl.NumberFormat("en-IN");
-  const placeName = placeId ? label(places.data?.find((p) => p.id === placeId)) : t("cattle.allPlaces");
+  const allPlaces = places.data ?? [];
+  const thePlace = allPlaces.find((p) => p.id === placeId);
+  const where = placeId ? placeName(thePlace) : t("cattle.allPlaces");
+  const aidedNames = (aid?.aidedTypeIds ?? []).flatMap((id) => {
+    const ty = lists.data?.find((i) => i.id === id);
+    return ty && (ty.isActive || days.some((d) => touched(d, id))) ? [label(ty)] : [];
+  });
 
   const download = () => {
     const cell = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
-    const lines = [
-      [t("cattle.day"), t("cattle.sum"), ...types.map((ty) => label(ty))],
-      ...days.map((d) => [d.date, rowTotal(d.counts), ...types.map((ty) => d.counts[ty.id] ?? 0)]),
-      [t("cattle.animalDays"), allDays, ...types.map((ty) => columnDays(ty.id))],
+    const four = (name: string) => [
+      `${name}: ${t("cattle.opening")}`,
+      `${name}: ${t("cattle.came")}`,
+      `${name}: ${t("cattle.left")}`,
+      `${name}: ${t("cattle.closing")}`,
+    ];
+    const cols: (string | null)[] = [null, ...types.map((ty) => ty.id)];
+    const lines: (string | number)[][] = [
+      [`${t("app.org")}, ${t("cattle.title")}: ${monthName}, ${where}`],
+      [t("cattle.day"), ...cols.flatMap((id) => four(id ? label(types.find((ty) => ty.id === id)) : t("cattle.sum")))],
+      ...days.map((d) => [d.date, ...cols.flatMap((id) => [total(d.opening, id), total(d.in, id), total(d.out, id), total(d.counts, id)])]),
+      [
+        t("cattle.monthTotal"),
+        ...cols.flatMap((id) => [first ? total(first.opening, id) : 0, sumOf((d) => d.in, id), sumOf((d) => d.out, id), last ? total(last.counts, id) : 0]),
+      ],
+      [t("cattle.animalDays"), ...cols.flatMap((id) => ["", "", "", sumOf((d) => d.counts, id)])],
+      ...(aid
+        ? [
+            [
+              t("cattle.aidTitle"),
+              t("cattle.aidLine", { days: aid.animalDays, rate: aid.ratePaise / 100 }),
+              formatRupees(aid.expectedPaise),
+            ],
+          ]
+        : []),
     ];
     // The mark at the start tells Excel the file is Unicode, so Gujarati shows correctly.
-    const csv = "﻿" + lines.map((l) => l.map(cell).join(",")).join("\r\n");
+    const csv = "\uFEFF" + lines.map((l) => l.map(cell).join(",")).join("\r\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    a.download = `cattle-count-${month}.csv`;
+    a.download = `cattle-register-${month}${thePlace ? `-${thePlace.nameEn.replace(/[^\w]+/g, "-")}` : ""}.csv`;
+    document.body.append(a);
     a.click();
-    URL.revokeObjectURL(a.href);
+    a.remove();
+    // Some browsers read the file only after the click has been handled.
+    setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
   };
 
+  const cellNum = "px-3 py-1.5";
   return (
     <Shell wide title={t("cattle.report")} back={BACK}>
-      <div className="print:hidden">
+      <div className="space-y-3 print:hidden">
         <MonthNav month={month} onChange={setMonth} />
-        <div className="mt-3">
-          <Choices
-            value={placeId}
-            onChange={setPlaceId}
-            options={[{ value: null, label: t("cattle.allPlaces") }, ...named(activePlaces(places.data), label)]}
-          />
-        </div>
+        <Choices
+          value={placeId}
+          onChange={setPlaceId}
+          options={[{ value: null, label: t("cattle.allPlaces") }, ...allPlaces.map((p) => ({ value: p.id as string | null, label: placeName(p) }))]}
+        />
+        <Choices
+          value={shownKind}
+          onChange={setKind}
+          options={[{ value: null, label: t("cattle.allTypes") }, ...types.map((ty) => ({ value: ty.id as string | null, label: label(ty) }))]}
+        />
       </div>
 
       <p className="hidden text-xl font-bold print:block">
-        {t("app.org")}, {t("cattle.title")}: {monthName}, {placeName}
+        {t("app.org")}, {t("cattle.title")}: {monthName}, {where}
       </p>
 
-      {daily.isLoading ? (
+      {daily.isLoading || !daily.data ? (
         <Loading />
+      ) : empty ? (
+        <div className="mt-4">
+          <Notice tone="info">{t("cattle.noAnimalsMonth")}</Notice>
+        </div>
       ) : (
         <>
-          <div className="mt-4 overflow-x-auto rounded-2xl border border-line bg-card print:overflow-visible print:rounded-none">
+          {to < range.to && <p className="mt-3 text-ink-soft">{t("cattle.tillToday")}</p>}
+          <h2 className="mt-4 text-xl font-bold">{shownKind ? label(types.find((ty) => ty.id === shownKind)) : t("cattle.allTypes")}</h2>
+          <div className="mt-2 overflow-x-auto rounded-2xl border border-line bg-card print:overflow-visible print:rounded-none">
+            <table className="w-full border-collapse text-right tabular-nums" data-testid="register">
+              <thead>
+                <tr className="bg-m-cattle text-white print:bg-transparent print:text-ink">
+                  <th className="px-3 py-2 text-left font-semibold">{t("cattle.day")}</th>
+                  <th className="px-3 py-2 font-semibold">{t("cattle.opening")}</th>
+                  <th className="px-3 py-2 font-semibold">{t("cattle.came")}</th>
+                  <th className="px-3 py-2 font-semibold">{t("cattle.left")}</th>
+                  <th className="px-3 py-2 font-bold">{t("cattle.closing")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {days.map((d) => {
+                  const came = total(d.in, shownKind);
+                  const left = total(d.out, shownKind);
+                  return (
+                    <tr key={d.date} className={`border-t border-line ${came || left ? "bg-m-cattle/5" : ""}`} data-day={d.date}>
+                      <th className="px-3 py-1.5 text-left font-semibold">{Number(d.date.slice(8))}</th>
+                      <td className={cellNum}>{total(d.opening, shownKind)}</td>
+                      <td className={`${cellNum} ${came ? "font-semibold text-ok" : "text-ink-soft"}`}>{came ? `+${came}` : "–"}</td>
+                      <td className={`${cellNum} ${left ? "font-semibold text-bad" : "text-ink-soft"}`}>{left ? `−${left}` : "–"}</td>
+                      <td className={`${cellNum} font-bold`}>{total(d.counts, shownKind)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+              <tfoot>
+                <tr className="border-t-2 border-ink font-bold" data-testid="register-total">
+                  <th className="px-3 py-2 text-left">{t("cattle.monthTotal")}</th>
+                  <td className="px-3 py-2">{first ? total(first.opening, shownKind) : 0}</td>
+                  <td className="px-3 py-2 text-ok">+{sumOf((d) => d.in, shownKind)}</td>
+                  <td className="px-3 py-2 text-bad">−{sumOf((d) => d.out, shownKind)}</td>
+                  <td className="px-3 py-2">{last ? total(last.counts, shownKind) : 0}</td>
+                </tr>
+                <tr className="font-bold" data-testid="register-animal-days">
+                  <th className="px-3 py-2 text-left" colSpan={4}>
+                    {t("cattle.animalDays")}
+                  </th>
+                  <td className="px-3 py-2">{number.format(sumOf((d) => d.counts, shownKind))}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+
+          {aid && (
+            <div className="mt-4 rounded-2xl border-2 border-m-cattle bg-card p-4" data-testid="register-aid">
+              <p className="font-semibold">{t("cattle.aidTitle")}</p>
+              <p className="text-3xl font-bold tabular-nums">{formatRupees(aid.expectedPaise)}</p>
+              <p className="text-ink-soft">
+                {t("cattle.aidLine", { days: number.format(aid.animalDays), rate: number.format(aid.ratePaise / 100) })}
+              </p>
+              {aidedNames.length > 0 && <p className="text-sm text-ink-soft">{t("cattle.aidKinds", { kinds: aidedNames.join(", ") })}</p>}
+              {aid.maxAnimals > 0 && <p className="text-sm text-ink-soft">{t("cattle.aidCap", { count: aid.maxAnimals })}</p>}
+              <p className="mt-1 text-sm text-ink-soft print:hidden">{t("cattle.aidNote")}</p>
+            </div>
+          )}
+
+          <h2 className="mt-6 text-xl font-bold">{t("cattle.byType")}</h2>
+          <div className="mt-2 overflow-x-auto rounded-2xl border border-line bg-card print:overflow-visible print:rounded-none">
             <table className="w-full border-collapse text-right tabular-nums">
               <thead>
                 <tr className="bg-m-cattle text-white print:bg-transparent print:text-ink">
@@ -701,10 +908,8 @@ export function CattleReport() {
               <tbody>
                 {days.map((d) => (
                   <tr key={d.date} className="border-t border-line">
-                    <th className="sticky left-0 bg-card px-3 py-1.5 text-left font-semibold print:static">
-                      {Number(d.date.slice(8))}
-                    </th>
-                    <td className="px-3 py-1.5 font-bold">{rowTotal(d.counts)}</td>
+                    <th className="sticky left-0 bg-card px-3 py-1.5 text-left font-semibold print:static">{Number(d.date.slice(8))}</th>
+                    <td className="px-3 py-1.5 font-bold">{total(d.counts, null)}</td>
                     {types.map((ty) => (
                       <td key={ty.id} className="px-3 py-1.5">
                         {d.counts[ty.id] ?? 0}
@@ -716,27 +921,15 @@ export function CattleReport() {
               <tfoot>
                 <tr className="border-t-2 border-ink font-bold">
                   <th className="sticky left-0 bg-card px-3 py-2 text-left print:static">{t("cattle.animalDays")}</th>
-                  <td className="px-3 py-2">{number.format(allDays)}</td>
+                  <td className="px-3 py-2">{number.format(sumOf((d) => d.counts, null))}</td>
                   {types.map((ty) => (
                     <td key={ty.id} className="px-3 py-2">
-                      {number.format(columnDays(ty.id))}
+                      {number.format(sumOf((d) => d.counts, ty.id))}
                     </td>
                   ))}
                 </tr>
               </tfoot>
             </table>
-          </div>
-
-          <div className="mt-4 rounded-2xl border-2 border-m-cattle bg-card p-4">
-            <p className="font-semibold">{t("cattle.aidTitle")}</p>
-            <p className="text-3xl font-bold tabular-nums">₹{number.format(aid.amountPaise / 100)}</p>
-            <p className="text-ink-soft">
-              {t("cattle.aidLine", {
-                days: number.format(aid.animalDays),
-                rate: number.format((settings.data?.aidRatePaise ?? 0) / 100),
-              })}
-            </p>
-            <p className="mt-1 text-sm text-ink-soft print:hidden">{t("cattle.aidNote")}</p>
           </div>
 
           <div className="mt-4 grid grid-cols-2 gap-3 print:hidden">

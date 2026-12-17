@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { ALL, PERMISSIONS } from "../../shared/permissions";
-import { areaNumber } from "../../shared/land";
+import { areaNumber, parseDecimal } from "../../shared/land";
 import { formatRupees } from "../../shared/money";
 import { formatPhone } from "../../shared/phone";
 import { LISTS } from "../../shared/schemas";
@@ -439,8 +439,9 @@ function AidForm({ rupees, max, trusteeAbove }: { rupees: number; max: number; t
           setError(null);
           try {
             await api.put("/settings", {
-              aidRatePaise: Math.round(Number(rate) * 100),
-              aidMaxAnimals: Math.round(Number(most)),
+              // Read like any number box: Gujarati digits and a decimal comma are fine; a bad number is refused.
+              aidRatePaise: Math.round((parseDecimal(rate) ?? Number.NaN) * 100),
+              aidMaxAnimals: Math.round(parseDecimal(most) ?? Number.NaN),
               expenseTrusteeAbovePaise: Math.round(Number(limit) * 100),
             });
             await qc.invalidateQueries({ queryKey: ["settings"] });
