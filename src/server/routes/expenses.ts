@@ -1,6 +1,7 @@
-import { and, desc, eq, gte, inArray, isNull, lte, ne, or } from "drizzle-orm";
+import { type SQL, and, desc, eq, gte, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { isDay, monthRange, todayIST } from "../../shared/dates";
+import { expenseRights, oldestExpenseDay } from "../../shared/expenses";
 import { type Permission, can } from "../../shared/permissions";
 import { cancelSchema, expensePatchSchema, expenseSchema, reimbursementSchema } from "../../shared/schemas";
 import type { Expense, PaybackRow, Reimbursement } from "../../shared/types";
@@ -8,7 +9,7 @@ import { requirePermission } from "../auth/middleware";
 import { audit, changed } from "../db/audit";
 import { fileChange, filesOf, linkFiles } from "../db/files";
 import { personOfLogin } from "../db/lookup";
-import { attachments, expenses, masterItems, people, places, reimbursements, teams } from "../db/schema";
+import { attachments, auditLog, expenses, masterItems, people, places, reimbursements, teams } from "../db/schema";
 import type { AppEnv, Auth, DB } from "../env";
 import { ApiError, notFound } from "../errors";
 import { body } from "../validate";
@@ -29,8 +30,6 @@ const MAX_FILE_BYTES = 5 * 1024 * 1024;
 
 const isOwn = (auth: Auth, row: Row) => row.spentBy === auth.personId || row.createdBy === auth.userId;
 const seesAll = (auth: Auth) => can(auth.permissions, "expenses.view_all");
-const checks = (auth: Auth) =>
-  can(auth.permissions, "expenses.check") || can(auth.permissions, "expenses.check_large");
 /** Those who look after pay-backs see everyone's own-pocket money. */
 const seesPayback = (auth: Auth) => seesAll(auth) || can(auth.permissions, "expenses.refund");
 /** Whoever enters records that can carry a photo may upload one. */
@@ -38,21 +37,30 @@ const UPLOADERS: Permission[] = ["expenses.add", "expenses.refund", "slips.fill"
 /** The two groups of photos an expense has: the bill, and the payment screenshot. */
 const EXPENSE_FILES = ["expense", "expense_pay"];
 type FileRow = { id: string; entity: string | null; entityId: string | null };
+type EditRow = { entityId: string | null; userId: string | null };
 
-/** What the person asking may do with an expense. Nobody checks their own. */
-function rights(auth: Auth, row: Row, trusteeAbovePaise: number) {
-  const own = isOwn(auth, row);
-  const open = row.status === "open";
-  const needed = row.amountPaise > trusteeAbovePaise ? "expenses.check_large" : "expenses.check";
-  return {
-    canEdit: open && (own || checks(auth)),
-    canCheck: open && !own && (can(auth.permissions, needed) || can(auth.permissions, "expenses.check_large")),
-    // Money already given back cannot be undone by rejecting the expense; cancel the pay-back first.
-    canReject: row.status !== "rejected" && !row.reimbursementId && (checks(auth) || (own && open)),
-  };
+/** The mandals a person leads: a mandal lead sees what was spent for their mandal. */
+async function ledTeams(db: DB, auth: Auth): Promise<string[]> {
+  if (!auth.personId) return [];
+  const rows = await db.select({ id: teams.id }).from(teams).where(eq(teams.leadPersonId, auth.personId));
+  return rows.map((r) => r.id);
 }
 
-async function toExpenses(db: DB, auth: Auth, rows: Row[], files: FileRow[]) {
+/** Who changed which of the expenses matching `where` after it was entered. */
+const editsOf = (db: DB, where: SQL | undefined) =>
+  db
+    .selectDistinct({ entityId: auditLog.entityId, userId: auditLog.userId })
+    .from(auditLog)
+    .innerJoin(expenses, eq(expenses.id, auditLog.entityId))
+    .where(and(eq(auditLog.entity, "expense"), eq(auditLog.action, "update"), where));
+
+/** What the person asking may do with an expense. Nobody checks what they spent, entered or changed. */
+function rights(auth: Auth, row: Row, trusteeAbovePaise: number, edits: EditRow[]) {
+  const edited = edits.some((x) => x.entityId === row.id && x.userId === auth.userId);
+  return expenseRights(row, { permissions: auth.permissions, own: isOwn(auth, row), edited }, trusteeAbovePaise);
+}
+
+async function toExpenses(db: DB, auth: Auth, rows: Row[], files: FileRow[], edits: EditRow[]) {
   const [{ expenseTrusteeAbovePaise }, personOf] = await Promise.all([readSettings(db), personOfLogin(db)]);
   return rows.map(
     (r): Expense => ({
@@ -76,16 +84,31 @@ async function toExpenses(db: DB, auth: Auth, rows: Row[], files: FileRow[]) {
       attachmentIds: filesOf(files, "expense", r.id),
       payPhotoIds: filesOf(files, "expense_pay", r.id),
       reimbursementId: r.reimbursementId,
-      ...rights(auth, r, expenseTrusteeAbovePaise),
+      ...rights(auth, r, expenseTrusteeAbovePaise, edits),
     }),
   );
 }
 
+/** One expense, for someone who may see it: its spender, whoever entered it, a mandal's lead, or those who see all. */
 async function loadOne(db: DB, auth: Auth, id: string): Promise<Row> {
   const [row] = await db.select().from(expenses).where(eq(expenses.id, id));
   if (!row) throw notFound();
-  if (!seesAll(auth) && !isOwn(auth, row)) throw new ApiError(403, "forbidden");
-  return row;
+  if (seesAll(auth) || isOwn(auth, row)) return row;
+  if (row.teamId && (await ledTeams(db, auth)).includes(row.teamId)) return row;
+  throw new ApiError(403, "forbidden");
+}
+
+/** Everything about one expense the screens need, as the person asking sees it. */
+async function describe(db: DB, auth: Auth, row: Row) {
+  const [files, edits] = await Promise.all([
+    db
+      .select({ id: attachments.id, entity: attachments.entity, entityId: attachments.entityId })
+      .from(attachments)
+      .where(and(inArray(attachments.entity, EXPENSE_FILES), eq(attachments.entityId, row.id))),
+    editsOf(db, eq(expenses.id, row.id)),
+  ]);
+  const [expense] = await toExpenses(db, auth, [row], files, edits);
+  return expense!;
 }
 
 /** Checks the things an expense points at really exist and are in use. */
@@ -93,7 +116,12 @@ async function assertRefs(
   db: DB,
   input: { categoryId?: string; placeId?: string | null; teamId?: string | null; spentBy?: string; date?: string },
 ) {
-  if (input.date && input.date > todayIST()) throw new ApiError(400, "date_in_future");
+  if (input.date) {
+    const today = todayIST();
+    if (input.date > today) throw new ApiError(400, "date_in_future");
+    // A mistyped year would hide the money in a book year nobody looks at any more.
+    if (input.date < oldestExpenseDay(today)) throw new ApiError(400, "date_too_old");
+  }
   if (input.placeId && input.teamId) throw new ApiError(400, "invalid_input");
   const found = await Promise.all([
     input.categoryId
@@ -108,6 +136,9 @@ async function assertRefs(
   ]);
   if (found.some((rows) => rows.length === 0)) throw new ApiError(400, "invalid_input");
 }
+
+/** A batch stopped on purpose by a guard statement (see the pay-back) shows up as this database error. */
+const isGuardStop = (err: unknown) => /NOT NULL constraint failed/i.test(`${err} ${(err as { cause?: unknown })?.cause ?? ""}`);
 
 export const expenseRoutes = new Hono<AppEnv>()
   // ---- Files
@@ -173,40 +204,46 @@ export const expenseRoutes = new Hono<AppEnv>()
     if (!isDay(`${month}-01`)) throw new ApiError(400, "invalid_date");
     const { from, to } = monthRange(month);
     const all = c.req.query("scope") === "all" && seesAll(auth);
+    const led = all ? [] : await ledTeams(db, auth);
     const where = and(
       gte(expenses.date, from),
       lte(expenses.date, to),
-      all ? undefined : or(eq(expenses.spentBy, auth.personId), eq(expenses.createdBy, auth.userId)),
+      all
+        ? undefined
+        : or(
+            eq(expenses.spentBy, auth.personId),
+            eq(expenses.createdBy, auth.userId),
+            led.length ? inArray(expenses.teamId, led) : undefined,
+          ),
     );
-    const [rows, files] = await Promise.all([
+    const [rows, files, edits] = await Promise.all([
       db.select().from(expenses).where(where).orderBy(desc(expenses.date), desc(expenses.createdAt)).limit(1000),
       db
         .select({ id: attachments.id, entity: attachments.entity, entityId: attachments.entityId })
         .from(attachments)
         .innerJoin(expenses, eq(expenses.id, attachments.entityId))
         .where(and(inArray(attachments.entity, EXPENSE_FILES), where)),
+      editsOf(db, where),
     ]);
-    return c.json(await toExpenses(db, auth, rows, files));
+    return c.json(await toExpenses(db, auth, rows, files, edits));
   })
 
   .get("/expenses/:id", async (c) => {
     const db = c.get("db");
     const auth = c.get("auth");
     const row = await loadOne(db, auth, c.req.param("id"));
-    const files = await db
-      .select({ id: attachments.id, entity: attachments.entity, entityId: attachments.entityId })
-      .from(attachments)
-      .where(and(inArray(attachments.entity, EXPENSE_FILES), eq(attachments.entityId, row.id)));
-    const [expense] = await toExpenses(db, auth, [row], files);
-    return c.json(expense);
+    return c.json(await describe(db, auth, row));
   })
 
   .post("/expenses", requirePermission("expenses.add"), body(expenseSchema), async (c) => {
     const db = c.get("db");
     const auth = c.get("auth");
-    const { attachmentIds, payPhotoIds, spentBy, ...input } = c.req.valid("json");
+    const { attachmentIds, payPhotoIds: sentPayPhotos, spentBy, ...input } = c.req.valid("json");
     // Entering an expense in someone else's name is for those who see all expenses.
-    const spender = spentBy && seesAll(auth) ? spentBy : auth.personId;
+    if (spentBy && spentBy !== auth.personId && !seesAll(auth)) throw new ApiError(403, "forbidden");
+    const spender = spentBy ?? auth.personId;
+    // Cash from the Gavshala's box has no payment screenshot.
+    const payPhotoIds = input.paidFrom === "cash" ? [] : sentPayPhotos;
     await assertRefs(db, { ...input, spentBy: spender });
     await assertOpenEvent(db, input.eventId);
 
@@ -231,17 +268,18 @@ export const expenseRoutes = new Hono<AppEnv>()
     const auth = c.get("auth");
     const row = await loadOne(db, auth, c.req.param("id"));
     const { expenseTrusteeAbovePaise } = await readSettings(db);
-    if (!rights(auth, row, expenseTrusteeAbovePaise).canEdit) throw new ApiError(403, "forbidden");
-    const { attachmentIds, payPhotoIds, ...patch } = c.req.valid("json");
+    if (!rights(auth, row, expenseTrusteeAbovePaise, []).canEdit) {
+      throw new ApiError(row.reimbursementId ? 400 : 403, row.reimbursementId ? "already_paid_back" : "forbidden");
+    }
+    const { attachmentIds, payPhotoIds: sentPayPhotos, ...patch } = c.req.valid("json");
     if (patch.spentBy && patch.spentBy !== row.spentBy && !seesAll(auth)) throw new ApiError(403, "forbidden");
+    // Cash from the Gavshala's box has no payment screenshot: switching to cash lets go of any.
+    const payPhotoIds = (patch.paidFrom ?? row.paidFrom) === "cash" ? [] : sentPayPhotos;
     await assertRefs(db, {
       ...patch,
       placeId: patch.placeId === undefined ? row.placeId : patch.placeId,
       teamId: patch.teamId === undefined ? row.teamId : patch.teamId,
     });
-
-    // A closed event's account is locked: its expenses can neither change nor move out of it.
-    await assertOpenEvent(db, row.eventId, patch.eventId);
 
     const [bills, pays] = await Promise.all([
       fileChange(db, auth, "expense", row.id, attachmentIds),
@@ -252,13 +290,28 @@ export const expenseRoutes = new Hono<AppEnv>()
       { ...patch, bills: bills.after, payPhotos: pays.after },
     );
     if (!diff && !bills.touched && !pays.touched) return c.json({ ok: true });
+    // A closed event's account is final; reopen the event for a late correction.
+    await assertOpenEvent(db, row.eventId);
+    if (patch.eventId !== undefined && patch.eventId !== row.eventId) await assertOpenEvent(db, patch.eventId);
+    // What was checked is no longer what is there: it goes back to be checked again, by someone else.
+    const reopen = row.status === "checked";
+    const history = diff ?? { before: {}, after: {} };
     await db.batch([
-      db.update(expenses).set({ ...patch, updatedAt: Date.now() }).where(eq(expenses.id, row.id)),
+      db
+        .update(expenses)
+        .set({ ...patch, ...(reopen ? { status: "open", checkedAt: null, checkedBy: null } : {}), updatedAt: Date.now() })
+        .where(and(eq(expenses.id, row.id), isNull(expenses.reimbursementId), ne(expenses.status, "rejected"))),
       ...bills.statements,
       ...pays.statements,
-      audit(c, { action: "update", entity: "expense", entityId: row.id, ...(diff ?? { after: {} }) }),
+      audit(c, {
+        action: "update",
+        entity: "expense",
+        entityId: row.id,
+        before: reopen ? { ...history.before, status: "checked" } : history.before,
+        after: reopen ? { ...history.after, status: "open" } : history.after,
+      }),
     ]);
-    return c.json({ ok: true });
+    return c.json({ ok: true, reopened: reopen });
   })
 
   .post("/expenses/:id/check", async (c) => {
@@ -267,15 +320,17 @@ export const expenseRoutes = new Hono<AppEnv>()
     const row = await loadOne(db, auth, c.req.param("id"));
     const { expenseTrusteeAbovePaise } = await readSettings(db);
     if (row.status !== "open") throw new ApiError(400, "not_open");
-    if (!rights(auth, row, expenseTrusteeAbovePaise).canCheck) {
-      throw new ApiError(403, isOwn(auth, row) ? "own_expense" : "forbidden");
+    const edits = await editsOf(db, eq(expenses.id, row.id));
+    if (!rights(auth, row, expenseTrusteeAbovePaise, edits).canCheck) {
+      const edited = edits.some((x) => x.userId === auth.userId);
+      throw new ApiError(403, isOwn(auth, row) ? "own_expense" : edited ? "own_edit" : "forbidden");
     }
     await db.batch([
       db
         .update(expenses)
         .set({ status: "checked", checkedAt: Date.now(), checkedBy: auth.userId, updatedAt: Date.now() })
-        .where(and(eq(expenses.id, row.id), eq(expenses.status, "open"))),
-      audit(c, { action: "check", entity: "expense", entityId: row.id }),
+        .where(and(eq(expenses.id, row.id), eq(expenses.status, "open"), eq(expenses.amountPaise, row.amountPaise))),
+      audit(c, { action: "check", entity: "expense", entityId: row.id, after: { amountPaise: row.amountPaise } }),
     ]);
     return c.json({ ok: true });
   })
@@ -285,14 +340,18 @@ export const expenseRoutes = new Hono<AppEnv>()
     const auth = c.get("auth");
     const row = await loadOne(db, auth, c.req.param("id"));
     const { expenseTrusteeAbovePaise } = await readSettings(db);
-    if (!rights(auth, row, expenseTrusteeAbovePaise).canReject) throw new ApiError(403, "forbidden");
+    if (row.reimbursementId) throw new ApiError(400, "already_paid_back");
+    if (row.status === "rejected") throw new ApiError(400, "not_open");
+    const edits = await editsOf(db, eq(expenses.id, row.id));
+    if (!rights(auth, row, expenseTrusteeAbovePaise, edits).canReject) throw new ApiError(403, "forbidden");
+    // Rejecting takes money out of an event's account, which is final once the event is closed.
     await assertOpenEvent(db, row.eventId);
     const { reason } = c.req.valid("json");
     await db.batch([
       db
         .update(expenses)
         .set({ status: "rejected", rejectReason: reason, checkedAt: Date.now(), checkedBy: auth.userId, updatedAt: Date.now() })
-        .where(eq(expenses.id, row.id)),
+        .where(and(eq(expenses.id, row.id), isNull(expenses.reimbursementId), ne(expenses.status, "rejected"))),
       audit(c, {
         action: "reject",
         entity: "expense",
@@ -376,15 +435,16 @@ export const expenseRoutes = new Hono<AppEnv>()
       ne(expenses.status, "rejected"),
       isNull(expenses.reimbursementId),
     );
-    const [rows, files] = await Promise.all([
+    const [rows, files, edits] = await Promise.all([
       db.select().from(expenses).where(where).orderBy(desc(expenses.date), desc(expenses.createdAt)),
       db
         .select({ id: attachments.id, entity: attachments.entity, entityId: attachments.entityId })
         .from(attachments)
         .innerJoin(expenses, eq(expenses.id, attachments.entityId))
         .where(and(inArray(attachments.entity, EXPENSE_FILES), where)),
+      editsOf(db, where),
     ]);
-    return c.json(await toExpenses(db, auth, rows, files));
+    return c.json(await toExpenses(db, auth, rows, files, edits));
   })
 
   .post("/payback", requirePermission("expenses.refund"), body(reimbursementSchema), async (c) => {
@@ -405,22 +465,38 @@ export const expenseRoutes = new Hono<AppEnv>()
     const amountPaise = chosen.reduce((s, r) => s + r.amountPaise, 0);
     const id = crypto.randomUUID();
     const now = Date.now();
-    await db.batch([
-      db.insert(reimbursements).values({ id, ...input, amountPaise, createdAt: now, updatedAt: now, createdBy: auth.userId }),
-      ...chosen.map((r) =>
+    try {
+      await db.batch([
+        db.insert(reimbursements).values({ id, ...input, amountPaise, createdAt: now, updatedAt: now, createdBy: auth.userId }),
+        ...chosen.map((r) =>
+          db
+            .update(expenses)
+            .set({ reimbursementId: id, updatedAt: now })
+            .where(and(eq(expenses.id, r.id), isNull(expenses.reimbursementId), eq(expenses.status, "checked"))),
+        ),
+        // Two people saving at the same moment must not both pay the same expense. If any expense was taken
+        // (or rejected) in between, this blanks a required field, the database refuses and nothing is saved.
         db
-          .update(expenses)
-          .set({ reimbursementId: id, updatedAt: now })
-          .where(and(eq(expenses.id, r.id), isNull(expenses.reimbursementId))),
-      ),
-      ...linkFiles(db, auth, "reimbursement", id, attachmentIds),
-      audit(c, {
-        action: "create",
-        entity: "reimbursement",
-        entityId: id,
-        after: { ...input, amountPaise, expenses: chosen.length, photos: attachmentIds.length },
-      }),
-    ]);
+          .update(reimbursements)
+          .set({ amountPaise: sql`NULL` })
+          .where(
+            and(
+              eq(reimbursements.id, id),
+              sql`(SELECT count(*) FROM ${expenses} WHERE ${expenses.reimbursementId} = ${id}) <> ${chosen.length}`,
+            ),
+          ),
+        ...linkFiles(db, auth, "reimbursement", id, attachmentIds),
+        audit(c, {
+          action: "create",
+          entity: "reimbursement",
+          entityId: id,
+          after: { ...input, amountPaise, expenses: chosen.length, photos: attachmentIds.length },
+        }),
+      ]);
+    } catch (err) {
+      if (isGuardStop(err)) throw new ApiError(400, "already_paid_back");
+      throw err;
+    }
     return c.json({ id, amountPaise }, 201);
   })
 
@@ -430,16 +506,23 @@ export const expenseRoutes = new Hono<AppEnv>()
     const [row] = await db.select().from(reimbursements).where(eq(reimbursements.id, c.req.param("id")));
     if (!row) throw notFound();
     if (row.status === "cancelled") throw new ApiError(400, "already_cancelled");
+    // Undoing money given to oneself would put it back on the owed list to be paid again.
+    if (row.personId === c.get("auth").personId) throw new ApiError(403, "own_payback");
     const { reason } = c.req.valid("json");
+    // The history keeps which expenses it covered; the expenses themselves forget it and are owed again.
+    const covered = await db.select({ id: expenses.id }).from(expenses).where(eq(expenses.reimbursementId, row.id));
     const now = Date.now();
     await db.batch([
-      db.update(reimbursements).set({ status: "cancelled", cancelReason: reason, updatedAt: now }).where(eq(reimbursements.id, row.id)),
+      db
+        .update(reimbursements)
+        .set({ status: "cancelled", cancelReason: reason, updatedAt: now })
+        .where(and(eq(reimbursements.id, row.id), eq(reimbursements.status, "ok"))),
       db.update(expenses).set({ reimbursementId: null, updatedAt: now }).where(eq(expenses.reimbursementId, row.id)),
       audit(c, {
         action: "cancel",
         entity: "reimbursement",
         entityId: row.id,
-        before: { status: "ok", personId: row.personId, amountPaise: row.amountPaise },
+        before: { status: "ok", personId: row.personId, amountPaise: row.amountPaise, expenses: covered.length },
         after: { status: "cancelled", cancelReason: reason },
       }),
     ]);

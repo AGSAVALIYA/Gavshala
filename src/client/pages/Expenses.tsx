@@ -1,11 +1,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Camera, Check as CheckIcon, ChevronRight, Download, FileText, HandCoins, History, Paperclip, Pencil, Plus, TableProperties, X } from "lucide-react";
-import { useRef, useState } from "react";
+import { Check as CheckIcon, ChevronRight, Download, HandCoins, History, Paperclip, Pencil, Plus, TableProperties } from "lucide-react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { todayIST } from "../../shared/dates";
+import { csvCell, plainAmount } from "../../shared/expenses";
 import { formatRupees, rupeesToPaise } from "../../shared/money";
-import { PAID_FROM } from "../../shared/schemas";
+import { PAID_FROM, expenseSchema } from "../../shared/schemas";
 import type { Expense, ExpenseStatus, PaidFrom } from "../../shared/types";
 import { PhotoPicker, PhotoRow } from "../components/Photos";
 import { Shell } from "../components/Shell";
@@ -42,7 +43,6 @@ import {
   useSettings,
   useTeams,
 } from "../lib/data";
-import { uploadFile } from "../lib/image";
 import { KindIcon } from "../lib/pictures";
 import { EventChoice } from "./Events";
 
@@ -240,7 +240,7 @@ export function ExpensesHome() {
                       <span className="block text-lg font-semibold leading-tight">{names.category(e)}</span>
                       <span className="block text-sm leading-snug text-ink-soft">
                         {names.where(e)}, {dayText(e.date)}
-                        {scope === "all" && `, ${names.person(e.spentBy)}`}
+                        {(scope === "all" || e.spentBy !== me.data?.personId) && `, ${names.person(e.spentBy)}`}
                         {e.attachmentIds.length > 0 && <Paperclip className="ml-1.5 inline size-4" aria-label={t("expenses.bill")} />}
                       </span>
                     </span>
@@ -268,6 +268,14 @@ export function ExpenseForm() {
   });
   if (id && existing.isLoading) return <Shell title={t("expenses.editTitle")} back={true}><Loading /></Shell>;
   if (id && !existing.data) return <Shell title={t("expenses.editTitle")} back={true}><Empty>{t("errors.not_found")}</Empty></Shell>;
+  // A rejected expense, or one whose money was given back, stays as it is.
+  if (existing.data && !existing.data.canEdit) {
+    return (
+      <Shell title={t("expenses.editTitle")} back={`/expenses/${existing.data.id}`}>
+        <Empty>{t(existing.data.reimbursementId ? "expenses.lockedPaid" : "errors.forbidden")}</Empty>
+      </Shell>
+    );
+  }
   return <ExpenseFormInner key={id ?? "new"} existing={existing.data} />;
 }
 
@@ -304,34 +312,17 @@ function ExpenseFormInner({ existing }: { existing?: Expense }) {
   const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const picker = useRef<HTMLInputElement>(null);
 
   // A doctor's expense is nearly always medicine, and a person usually spends for their own place.
   const category = categoryId ?? (myself?.kind === "doctor" ? categories.find((c) => c.key === "medical")?.id : null) ?? null;
   const place = where ?? (myself?.placeId ? `place:${myself.placeId}` : null);
   const spender = spentBy ?? me.data?.personId ?? null;
 
-  const addBills = async (files: FileList | null) => {
-    if (!files?.length) return;
-    setUploading(true);
-    setError(null);
-    try {
-      for (const file of [...files].slice(0, 6 - bills.length)) {
-        const fileId = await uploadFile(file);
-        setBills((now) => [...now, fileId]);
-      }
-    } catch (err) {
-      setError(errorText(err));
-    } finally {
-      setUploading(false);
-      if (picker.current) picker.current.value = "";
-    }
-  };
-
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     const amountPaise = rupeesToPaise(amount);
     if (!amountPaise) return setError(t("errors.amount_required"));
+    if (!expenseSchema.shape.amountPaise.safeParse(amountPaise).success) return setError(t("errors.amount_too_big"));
     if (!category) return setError(t("errors.category_required"));
     if (!paidFrom) return setError(t("errors.paid_required"));
     setBusy(true);
@@ -349,7 +340,8 @@ function ExpenseFormInner({ existing }: { existing?: Expense }) {
       vendor: vendor.trim() || null,
       note: note.trim() || null,
       attachmentIds: bills,
-      payPhotoIds: payPhotos,
+      // Cash from the Gavshala's box has no payment screenshot, even one added before switching to cash.
+      payPhotoIds: paidFrom === "cash" ? [] : payPhotos,
     };
     try {
       const expenseId = existing
@@ -373,6 +365,7 @@ function ExpenseFormInner({ existing }: { existing?: Expense }) {
     { value: "general", label: t("expenses.general") },
   ];
   const mine = spender === me.data?.personId;
+  const typed = rupeesToPaise(amount);
 
   return (
     <Shell title={t(existing ? "expenses.editTitle" : "expenses.add")} back={existing ? `/expenses/${existing.id}` : BACK}>
@@ -384,10 +377,17 @@ function ExpenseFormInner({ existing }: { existing?: Expense }) {
               autoFocus={!existing}
               inputMode="decimal"
               value={amount}
-              onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))}
+              aria-label={t("expenses.amount")}
+              onChange={(e) => setAmount(plainAmount(e.target.value))}
               className="block min-h-16 w-full min-w-0 rounded-2xl border-2 border-line bg-card px-4 text-4xl font-bold tabular-nums text-ink focus:border-brand focus:outline-none"
             />
           </span>
+          {/* Written out the Indian way, so a missing or extra zero shows before saving. */}
+          {typed !== null && typed >= 1000_00 && (
+            <span className="mt-1 block text-xl font-semibold tabular-nums text-ink-soft" data-testid="amount-words">
+              {formatRupees(typed)}
+            </span>
+          )}
         </Field>
         <div>
           <p className="mb-1.5 font-semibold">{t("expenses.category")}</p>
@@ -416,47 +416,27 @@ function ExpenseFormInner({ existing }: { existing?: Expense }) {
 
         <div>
           <p className="mb-1.5 font-semibold">{t("expenses.bill")}</p>
-          {bills.length > 0 && (
-            <ul className="mb-2 flex flex-wrap gap-2">
-              {bills.map((fileId) => (
-                <li key={fileId} className="relative">
-                  <BillThumb id={fileId} />
-                  <button
-                    type="button"
-                    aria-label={t("expenses.removeBill")}
-                    onClick={() => setBills(bills.filter((b) => b !== fileId))}
-                    className="absolute -right-2 -top-2 flex size-9 items-center justify-center rounded-full bg-bad text-white"
-                  >
-                    <X className="size-5" aria-hidden />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          <input
-            ref={picker}
-            type="file"
-            accept="image/*,application/pdf"
-            multiple
-            hidden
-            onChange={(e) => void addBills(e.target.files)}
+          <PhotoPicker
+            ids={bills}
+            onChange={setBills}
+            onBusy={setUploading}
+            max={6}
+            label={t("expenses.addBill")}
+            name={t("expenses.bill")}
           />
-          {bills.length < 6 && (
-            <Button
-              variant="plain"
-              disabled={uploading}
-              icon={<Camera className="size-6 shrink-0" aria-hidden />}
-              onClick={() => picker.current?.click()}
-            >
-              {uploading ? t("expenses.uploading") : t("expenses.addBill")}
-            </Button>
-          )}
         </div>
 
         {paidFrom && paidFrom !== "cash" && (
           <div>
             <p className="mb-1.5 font-semibold">{t("expenses.payPhoto")}</p>
-            <PhotoPicker ids={payPhotos} onChange={setPayPhotos} onBusy={setPayBusy} max={4} label={t("expenses.addPayPhoto")} />
+            <PhotoPicker
+              ids={payPhotos}
+              onChange={setPayPhotos}
+              onBusy={setPayBusy}
+              max={4}
+              label={t("expenses.addPayPhoto")}
+              name={t("expenses.payPhotoTitle")}
+            />
           </div>
         )}
 
@@ -479,33 +459,13 @@ function ExpenseFormInner({ existing }: { existing?: Expense }) {
         <Field label={t("expenses.note")}>
           <TextInput value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} />
         </Field>
+        {existing?.status === "checked" && <Notice tone="info">{t("expenses.editRecheck")}</Notice>}
         {error && <Notice>{error}</Notice>}
         <Button type="submit" variant="ok" disabled={busy || uploading || payBusy}>
-          {t("common.save")}
+          {uploading || payBusy ? t("expenses.uploading") : t("common.save")}
         </Button>
       </form>
     </Shell>
-  );
-}
-
-/** A small picture of a bill; a PDF shows as a page icon. Opens full size in a new tab. */
-function BillThumb({ id }: { id: string }) {
-  const { t } = useTranslation();
-  const [isImage, setIsImage] = useState(true);
-  return (
-    <a
-      href={`/api/files/${id}`}
-      target="_blank"
-      rel="noreferrer"
-      aria-label={t("expenses.bill")}
-      className="flex size-24 items-center justify-center overflow-hidden rounded-xl border-2 border-line bg-card"
-    >
-      {isImage ? (
-        <img src={`/api/files/${id}`} alt="" className="size-full object-cover" onError={() => setIsImage(false)} />
-      ) : (
-        <FileText className="size-10 text-ink-soft" aria-hidden />
-      )}
-    </a>
   );
 }
 
@@ -531,6 +491,7 @@ export function ExpenseView() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const me = useMe();
   const e = expense.data;
   if (expense.isLoading) return <Shell title={t("expenses.viewTitle")} back={BACK}><Loading /></Shell>;
   if (!e) return <Shell title={t("expenses.viewTitle")} back={BACK}><Empty>{t("errors.not_found")}</Empty></Shell>;
@@ -567,6 +528,9 @@ export function ExpenseView() {
     checksSmall &&
     !checksLarge &&
     e.amountPaise > (settings.data?.expenseTrusteeAbovePaise ?? Infinity);
+  // A checker who spent, entered or changed it is told why someone else has to tick it.
+  const own = e.spentBy === me.data?.personId || e.createdByPersonId === me.data?.personId;
+  const notMine = e.status === "open" && !e.canCheck && !waitsForTrustee && (checksSmall || checksLarge);
 
   // Money from someone's own pocket: has it come back to them yet?
   const paidBack = payback.data?.reimbursements.find((r) => r.id === e.reimbursementId);
@@ -610,20 +574,14 @@ export function ExpenseView() {
 
       <SectionTitle>{t("expenses.bill")}</SectionTitle>
       {e.attachmentIds.length ? (
-        <ul className="flex flex-wrap gap-2">
-          {e.attachmentIds.map((fileId) => (
-            <li key={fileId}>
-              <BillThumb id={fileId} />
-            </li>
-          ))}
-        </ul>
+        <PhotoRow ids={e.attachmentIds} name={t("expenses.bill")} />
       ) : (
         <p className="text-ink-soft">{t("expenses.noBill")}</p>
       )}
       {e.payPhotoIds.length > 0 && (
         <>
           <SectionTitle>{t("expenses.payPhotoTitle")}</SectionTitle>
-          <PhotoRow ids={e.payPhotoIds} />
+          <PhotoRow ids={e.payPhotoIds} name={t("expenses.payPhotoTitle")} />
         </>
       )}
 
@@ -643,7 +601,7 @@ export function ExpenseView() {
                   </p>
                   {paidBack.attachmentIds.length > 0 && (
                     <div className="mt-3">
-                      <PhotoRow ids={paidBack.attachmentIds} />
+                      <PhotoRow ids={paidBack.attachmentIds} name={t("payback.proof")} />
                     </div>
                   )}
                 </>
@@ -665,6 +623,8 @@ export function ExpenseView() {
       <div className="mt-6 space-y-3">
         {error && !asking && <Notice>{error}</Notice>}
         {waitsForTrustee && <Notice tone="info">{t("expenses.needsTrustee")}</Notice>}
+        {notMine && <Notice tone="info">{t(own ? "errors.own_expense" : "errors.own_edit")}</Notice>}
+        {e.reimbursementId && <Notice tone="info">{t("expenses.lockedPaid")}</Notice>}
         {e.canCheck && !asking && (
           <Button
             variant="ok"
@@ -755,25 +715,60 @@ export function ExpenseReport() {
   const month = params.get("month") ?? todayIST().slice(0, 7);
   const scope = seesAll && params.get("scope") !== "mine" ? "all" : "mine";
   const expenses = useExpenses(month, scope);
+  const events = useEvents();
   const names = useNames();
   const list = counted(expenses.data ?? []);
+  const unchecked = list.filter((e) => e.status === "open");
   const paidName = (e: Expense) => (e.paidFrom === "own" ? t("expenses.paidOwnOther") : t(`expenses.paid.${e.paidFrom}`));
+  const eventName = (e: Expense) => events.data?.find((x) => x.id === e.eventId)?.name ?? "—";
+  const withEvent = list.filter((e) => e.eventId);
 
   const download = () => {
-    const cell = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
     const lines = [
-      [t("expenses.date"), t("expenses.amount"), t("expenses.category"), t("expenses.where"), t("expenses.paidFrom"), t("expenses.spentBy"), t("expenses.vendor"), t("expenses.note"), t("history.fields.status")],
+      [
+        t("expenses.date"),
+        t("expenses.amount"),
+        t("expenses.category"),
+        t("expenses.where"),
+        t("history.fields.eventId"),
+        t("expenses.paidFrom"),
+        t("expenses.spentBy"),
+        t("expenses.vendor"),
+        t("expenses.note"),
+        t("history.fields.status"),
+        t("expenses.checkedBy"),
+        t("expenses.enteredBy"),
+        t("expenses.bill"),
+      ],
       ...[...list]
         .reverse()
-        .map((e) => [e.date, e.amountPaise / 100, names.category(e), names.where(e), paidName(e), names.person(e.spentBy), e.vendor ?? "", e.note ?? "", t(`expenses.status.${e.status}`)]),
+        .map((e) => [
+          e.date,
+          e.amountPaise / 100,
+          names.category(e),
+          names.where(e),
+          e.eventId ? eventName(e) : "",
+          paidName(e),
+          names.person(e.spentBy),
+          e.vendor ?? "",
+          e.note ?? "",
+          t(`expenses.status.${e.status}`),
+          e.status === "checked" ? names.person(e.checkedByPersonId) : "",
+          names.person(e.createdByPersonId),
+          e.attachmentIds.length,
+        ]),
+      [t("expenses.total"), sum(list) / 100],
     ];
     // The mark at the start tells Excel the file is Unicode, so Gujarati shows correctly.
-    const csv = "﻿" + lines.map((l) => l.map(cell).join(",")).join("\r\n");
+    const csv = "\uFEFF" + lines.map((l) => l.map(csvCell).join(",")).join("\r\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    a.download = `expenses-${month}.csv`;
+    a.download = `expenses-${month}${scope === "mine" ? "-mine" : ""}.csv`;
+    document.body.append(a);
     a.click();
-    URL.revokeObjectURL(a.href);
+    a.remove();
+    // Some phones read the file a moment after the click; let go of it only then.
+    setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
   };
 
   return (
@@ -798,12 +793,21 @@ export function ExpenseReport() {
             <p className="text-lg opacity-90">
               {t("expenses.total")} ({t(scope === "all" ? "expenses.all" : "expenses.mine")})
             </p>
-            <p className="text-5xl font-bold leading-tight tabular-nums">{formatRupees(sum(list))}</p>
+            <p className="text-5xl font-bold leading-tight tabular-nums" data-testid="report-total">
+              {formatRupees(sum(list))}
+            </p>
             <p className="opacity-90">{t("expenses.count", { count: list.length })}</p>
+            {unchecked.length > 0 && (
+              <p className="opacity-90">
+                {t("expenses.uncheckedPart", { amount: formatRupees(sum(unchecked)), count: unchecked.length })}
+              </p>
+            )}
           </div>
+          <p className="mt-2 text-ink-soft">{t("expenses.reportHelp")}</p>
           <Totals title={t("expenses.byCategory")} rows={grouped(list, names.category)} />
           <Totals title={t("expenses.byWhere")} rows={grouped(list, names.where)} />
           <Totals title={t("expenses.byPaid")} rows={grouped(list, paidName)} />
+          {withEvent.length > 0 && <Totals title={t("expenses.byEvent")} rows={grouped(withEvent, eventName)} />}
           <div className="mt-5 print:hidden">
             <Button variant="plain" icon={<Download className="size-5 shrink-0" aria-hidden />} onClick={download}>
               {t("expenses.download")}
