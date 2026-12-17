@@ -1,4 +1,3 @@
-import { eq } from "drizzle-orm";
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { sessions } from "../db/schema";
@@ -43,7 +42,7 @@ export async function readSessionId(c: Context<AppEnv>): Promise<string | null> 
   return token ? sha256(token) : null;
 }
 
-export async function endSession(c: Context<AppEnv>, db: DB, sessionId: string) {
-  await db.delete(sessions).where(eq(sessions.id, sessionId));
+/** Removes the cookie; the session row is deleted by the caller, in the same batch as its audit row. */
+export function endSession(c: Context<AppEnv>) {
   deleteCookie(c, COOKIE, { path: "/" });
 }

@@ -6,6 +6,9 @@ import { ApiError } from "./errors";
 export const body = <T extends ZodType>(schema: T) =>
   zValidator("json", schema, (result) => {
     if (!result.success) {
-      throw new ApiError(400, result.error.issues[0]?.message ?? "invalid_input");
+      // Our own messages are codes like "invalid_phone"; Zod's built-in ones are English sentences,
+      // which the screens cannot translate, so those become the general "check and try again".
+      const message = result.error.issues[0]?.message ?? "";
+      throw new ApiError(400, /^[a-z_]+$/.test(message) ? message : "invalid_input");
     }
   });

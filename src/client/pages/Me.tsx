@@ -1,15 +1,16 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { KeyRound, LogOut, Wallet } from "lucide-react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { formatPhone } from "../../shared/phone";
 import { HONORIFICS } from "../../shared/schemas";
 import type { Honorific, Lang, Me } from "../../shared/types";
 import { Shell } from "../components/Shell";
-import { Avatar, Button, Check, Choices, SectionTitle, useToast } from "../components/ui";
+import { Avatar, Button, Check, Choices, Notice, SectionTitle, useToast } from "../components/ui";
 import { setLang } from "../i18n";
 import { api } from "../lib/api";
-import { fullName, useLabel, useSalary } from "../lib/data";
+import { fullName, logOut, useErrorText, useLabel, useSalary } from "../lib/data";
 
 export function MePage({ me }: { me: Me }) {
   const { t, i18n } = useTranslation();
@@ -19,11 +20,19 @@ export function MePage({ me }: { me: Me }) {
   const salary = useSalary();
   const hasPay = salary.data?.staff.some((s) => s.personId === me.personId);
 
+  const errorText = useErrorText();
+  const [error, setError] = useState<string | null>(null);
+
   const saveProfile = async (patch: { honorific?: Honorific; hidePhone?: boolean }) => {
-    await api.patch("/auth/profile", patch);
-    await qc.invalidateQueries({ queryKey: ["me"] });
-    await qc.invalidateQueries({ queryKey: ["people"] });
-    toast(t("common.saved"));
+    setError(null);
+    try {
+      await api.patch("/auth/profile", patch);
+      await qc.invalidateQueries({ queryKey: ["me"] });
+      await qc.invalidateQueries({ queryKey: ["people"] });
+      toast(t("common.saved"));
+    } catch (e) {
+      setError(errorText(e));
+    }
   };
 
   return (
@@ -81,15 +90,8 @@ export function MePage({ me }: { me: Me }) {
           <KeyRound className="size-5" aria-hidden />
           {t("me.changePin")}
         </Link>
-        <Button
-          variant="danger"
-          icon={<LogOut className="size-5" aria-hidden />}
-          onClick={async () => {
-            await api.post("/auth/logout");
-            qc.clear();
-            window.location.assign("/login");
-          }}
-        >
+        {error && <Notice>{error}</Notice>}
+        <Button variant="danger" icon={<LogOut className="size-5" aria-hidden />} onClick={() => void logOut(qc)}>
           {t("me.logout")}
         </Button>
       </div>

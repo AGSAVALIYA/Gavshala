@@ -43,6 +43,16 @@ export function can(held: readonly string[], needed: Permission): boolean {
   return held.includes(ALL) || held.includes(needed);
 }
 
+/**
+ * Whether someone holding `held` may hand out (or take away) `wanted`.
+ * Nobody can give a right they do not have themselves, so a role editor
+ * cannot make themselves an admin.
+ */
+export function canGrant(held: readonly string[], wanted: readonly string[]): boolean {
+  if (held.includes(ALL)) return true;
+  return wanted.every((p) => p !== ALL && held.includes(p));
+}
+
 export interface DefaultRole {
   key: string;
   nameGu: string;

@@ -10,6 +10,16 @@ export class ApiError extends Error {
   }
 }
 
+let loggedOut: () => void = () => {};
+
+/**
+ * Called when the server says the session is gone (it ran out, the login was switched off,
+ * or the PIN was reset), so the app can go back to the login screen instead of showing errors.
+ */
+export function onLoggedOut(handler: () => void) {
+  loggedOut = handler;
+}
+
 async function request<T>(method: string, path: string, data?: unknown): Promise<T> {
   // A file goes up as it is; everything else travels as JSON.
   const file = data instanceof Blob ? data : null;
@@ -27,6 +37,8 @@ async function request<T>(method: string, path: string, data?: unknown): Promise
   const body = (await res.json().catch(() => ({ error: "server_error" }))) as unknown;
   if (!res.ok) {
     const err = body as ApiErrorBody;
+    // "Who am I" answers 401 before anyone has logged in; that is not a lost session.
+    if (res.status === 401 && err.error === "not_logged_in" && path !== "/auth/me") loggedOut();
     throw new ApiError(res.status, err.error ?? "server_error", err);
   }
   return body as T;

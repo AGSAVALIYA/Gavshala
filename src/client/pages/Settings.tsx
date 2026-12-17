@@ -1,9 +1,9 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, HandCoins, History, ListPlus, MapPin, Plus, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import { ALL, PERMISSIONS } from "../../shared/permissions";
+import { ALL, can, canGrant, PERMISSIONS, type Permission } from "../../shared/permissions";
 import { areaNumber } from "../../shared/land";
 import { formatRupees } from "../../shared/money";
 import { formatPhone } from "../../shared/phone";
@@ -35,6 +35,7 @@ import {
   useFinance,
   useLand,
   useLists,
+  useMe,
   usePeople,
   usePlaces,
   useRoles,
@@ -82,12 +83,15 @@ export function PlaceList() {
   const places = usePlaces();
   const people = usePeople();
   const label = useLabel();
+  const canManage = useCan("places.manage");
   return (
     <Shell title={t("places.title")} back="/settings">
-      <Link to="/settings/places/new" className={addButton}>
-        <Plus className="size-6" aria-hidden />
-        {t("places.add")}
-      </Link>
+      {canManage && (
+        <Link to="/settings/places/new" className={addButton}>
+          <Plus className="size-6" aria-hidden />
+          {t("places.add")}
+        </Link>
+      )}
       {places.isLoading ? (
         <Loading />
       ) : (
@@ -179,6 +183,7 @@ export function RoleList() {
   const { t } = useTranslation();
   const roles = useRoles();
   const label = useLabel();
+  const canManage = useCan("roles.manage");
   const summary = (r: Role) =>
     r.permissions.includes(ALL)
       ? t("roles.everything")
@@ -187,10 +192,12 @@ export function RoleList() {
         : t("roles.nothingExtra");
   return (
     <Shell title={t("settings.roles")} back="/settings">
-      <Link to="/settings/roles/new" className={addButton}>
-        <Plus className="size-6" aria-hidden />
-        {t("roles.add")}
-      </Link>
+      {canManage && (
+        <Link to="/settings/roles/new" className={addButton}>
+          <Plus className="size-6" aria-hidden />
+          {t("roles.add")}
+        </Link>
+      )}
       {roles.isLoading ? (
         <Loading />
       ) : (
@@ -231,6 +238,8 @@ function RoleFormInner({ existing }: { existing?: Role }) {
   const [nameGu, setNameGu] = useState(existing?.nameGu ?? "");
   const [nameEn, setNameEn] = useState(existing?.nameEn ?? "");
   const [perms, setPerms] = useState<string[]>(existing?.permissions.filter((p) => p !== ALL) ?? []);
+  // Nobody can hand out a right they do not hold (the server refuses it too).
+  const held = useMe().data?.permissions ?? [];
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -240,6 +249,7 @@ function RoleFormInner({ existing }: { existing?: Role }) {
         className="space-y-5"
         onSubmit={async (e) => {
           e.preventDefault();
+          if (busy) return;
           setBusy(true);
           setError(null);
           try {
@@ -272,6 +282,8 @@ function RoleFormInner({ existing }: { existing?: Role }) {
                 <Check
                   key={p}
                   label={t(`permissions.${p}`)}
+                  disabled={!canGrant(held, [p])}
+                  help={canGrant(held, [p]) ? undefined : t("roles.notYours")}
                   checked={perms.includes(p)}
                   onChange={(on) => setPerms(on ? [...perms, p] : perms.filter((x) => x !== p))}
                 />
@@ -474,22 +486,53 @@ function AidForm({ rupees, max, trusteeAbove }: { rupees: number; max: number; t
 // ---- History: who changed what, and when
 
 const PAGE = 50;
-const QUIET = ["login", "logout", "setup", "pin_changed"];
-const SHOW_FIELDS = ["update", "reject", "give", "import"];
+const QUIET = ["login", "logout", "setup", "pin_changed", "login_failed", "login_locked"];
+/** Entries whose changed fields are worth listing. Adding shows what was added; the others show before and after. */
+const SHOW_FIELDS = ["create", "update", "cancel", "reject", "give", "import"];
+/** Inner links and counters nobody needs to read. */
+const SKIP_FIELDS = ["transferId", "attachmentIds", "payPhotoIds", "key", "id"];
+const PERSON_FIELDS = ["reportsTo", "leadPersonId", "personId", "mainPersonId", "backupPersonId", "collectedBy", "withPersonId", "holderId"];
+const DAY_FIELDS = ["fromDate", "toDate", "date", "balanceOn", "startDate", "maturityDate", "closedOn", "boughtOn", "appliedOn", "receivedOn", "paidOn"];
+
+/** The groups the history can be narrowed to; names are the same as on the home screen. */
+const GROUPS: { key: string; label: string; entities: string[]; needs?: Permission[] }[] = [
+  { key: "people", label: "tiles.people", entities: ["person", "team", "duty"] },
+  { key: "logins", label: "history.logins", entities: ["user"] },
+  { key: "cattle", label: "tiles.cattle", entities: ["cattle_entry", "aid_claim"] },
+  { key: "expense", label: "tiles.expense", entities: ["expense", "reimbursement"] },
+  { key: "slips", label: "tiles.slips", entities: ["donation", "slip_book", "handover"] },
+  { key: "events", label: "tiles.events", entities: ["event", "pledge"] },
+  { key: "bank", label: "tiles.bank", entities: ["bank_account", "deposit"], needs: ["finance.view", "finance.manage"] },
+  { key: "pay", label: "tiles.pay", entities: ["staff_pay", "salary_payment"], needs: ["salary.view", "salary.manage"] },
+  { key: "things", label: "tiles.things", entities: ["asset"] },
+  { key: "land", label: "tiles.land", entities: ["land"] },
+  { key: "settings", label: "tiles.settings", entities: ["place", "role", "list_item", "setting"] },
+];
 
 export function HistoryList() {
   const { t, i18n } = useTranslation();
-  const [params] = useSearchParams();
-  const entity = params.get("entity");
+  const [params, setParams] = useSearchParams();
+  const me = useMe().data;
+  const entity = params.get("entity") ?? "";
   const entityId = params.get("entityId");
-  const [limit, setLimit] = useState(PAGE);
-  const query = new URLSearchParams({ limit: String(limit) });
-  if (entity) query.set("entity", entity);
-  if (entityId) query.set("entityId", entityId);
-  const log = useQuery({
-    queryKey: ["audit", entity, entityId, limit],
-    queryFn: () => api.get<AuditEntry[]>(`/audit?${query}`),
+  const log = useInfiniteQuery({
+    queryKey: ["audit", entity, entityId],
+    initialPageParam: null as { at: number; id: string } | null,
+    queryFn: ({ pageParam }) => {
+      const query = new URLSearchParams({ limit: String(PAGE) });
+      if (entity) query.set("entity", entity);
+      if (entityId) query.set("entityId", entityId);
+      if (pageParam) {
+        query.set("before", String(pageParam.at));
+        query.set("beforeId", pageParam.id);
+      }
+      return api.get<AuditEntry[]>(`/audit?${query}`);
+    },
+    // A full page may have more behind it; the last entry says where the next page starts.
+    getNextPageParam: (last) => (last.length === PAGE ? { at: last[last.length - 1]!.at, id: last[last.length - 1]!.id } : undefined),
   });
+  const entries = log.data?.pages.flat() ?? [];
+  const groups = GROUPS.filter((g) => !g.needs || g.needs.some((p) => can(me?.permissions ?? [], p)));
   const people = usePeople();
   const places = usePlaces();
   const teams = useTeams();
@@ -502,6 +545,7 @@ export function HistoryList() {
   const dayText = useDayText();
   const lists = useLists();
   const label = useLabel();
+  const errorText = useErrorText();
   const monthText = (month: string) =>
     new Intl.DateTimeFormat(i18n.language === "en" ? "en-IN" : "gu-IN", { month: "long", year: "numeric", timeZone: "UTC" }).format(
       new Date(`${month}-01T00:00:00Z`),
@@ -511,6 +555,11 @@ export function HistoryList() {
     timeStyle: "short",
     timeZone: "Asia/Kolkata",
   });
+  /** A word for a stored code, or nothing at all: a raw key such as "aid_claim" must never reach the screen. */
+  const word = (keys: string[]): string | null => {
+    const found = keys.find((k) => i18n.exists(k));
+    return found ? t(found) : null;
+  };
 
   const person = (id: unknown) => {
     const p = people.data?.find((x) => x.id === id);
@@ -520,6 +569,7 @@ export function HistoryList() {
     const found = list?.find((x) => x.id === id);
     return found ? label(found) : null;
   };
+  const value = (e: AuditEntry, key: string) => e.after?.[key] ?? e.before?.[key];
   /** The member, mandal, place or role an entry is about. */
   const about = (e: AuditEntry) =>
     e.entity === "person"
@@ -533,7 +583,7 @@ export function HistoryList() {
           : e.entity === "staff_pay"
             ? person(e.entityId)
           : e.entity === "salary_payment" || e.entity === "reimbursement"
-            ? person(e.after?.personId ?? e.before?.personId)
+            ? person(value(e, "personId"))
           : e.entity === "asset"
             ? (assets.data?.find((x) => x.id === e.entityId)?.name ?? null)
           : e.entity === "bank_account"
@@ -543,26 +593,32 @@ export function HistoryList() {
           : e.entity === "land"
             ? (land.data?.find((x) => x.id === e.entityId)?.name ?? null)
           : e.entity === "aid_claim"
-            ? (e.after?.expectedPaise ?? e.before?.expectedPaise) !== undefined
-              ? formatRupees(Number(e.after?.expectedPaise ?? e.before?.expectedPaise))
+            ? value(e, "expectedPaise") !== undefined
+              ? formatRupees(Number(value(e, "expectedPaise")))
               : null
+          : e.entity === "cattle_entry" && typeof value(e, "count") === "number"
+            ? `${String(value(e, "count"))} ${named(lists.data, value(e, "typeId")) ?? ""}`.trim()
+          : e.entity === "pledge" || (e.entity === "donation" && value(e, "donorName"))
+            ? ((value(e, "donorName") as string | undefined) ?? null)
+          : e.entity === "slip_book" && value(e, "bookNo") !== undefined
+            ? String(value(e, "bookNo"))
           : named({ team: teams.data, place: places.data, role: roles.data, list_item: lists.data }[e.entity], e.entityId);
 
-  /** A stored value, in words a person would use. */
-  const show = (key: string, v: unknown): string => {
+  /** A stored value, in words a person would use; null when it is only an inner link. */
+  const show = (key: string, v: unknown): string | null => {
     if (v === null || v === undefined || v === "") return "—";
     if (typeof v === "boolean") return t(v ? "common.yes" : "common.no");
-    if (key === "placeId") return named(places.data, v) ?? "?";
+    if (key === "placeId" || key === "fromPlaceId" || key === "toPlaceId") return named(places.data, v) ?? "?";
     if (key.endsWith("Paise")) return formatRupees(Number(v));
     if (key === "teamId") return named(teams.data, v) ?? "?";
     if (key === "spentBy") return person(v) ?? "?";
-    if (key === "categoryId" || key === "kindId") return named(lists.data, v) ?? "?";
-    if (key === "condition") return t(`things.conditions.${v}`);
+    if (["categoryId", "kindId", "typeId", "reasonId", "purposeId", "useId"].includes(key)) return named(lists.data, v) ?? "?";
+    if (key === "condition") return word([`things.conditions.${v}`]);
     if (key === "rateBp") return `${Number(v) / 100}%`;
-    if (key === "paidFrom") return t(`expenses.paid.${v}`);
-    if (key === "status") return t([`expenses.status.${v}`, `slips.status.${v}`, `slips.hStatus.${v}`, `aid.status.${v}`]);
-    if (key === "ownership") return t(`land.ownership.${v}`);
-    if (key === "areaUnit") return t(`land.units.${v}`);
+    if (key === "paidFrom") return word([`expenses.paid.${v}`]);
+    if (key === "status") return word([`expenses.status.${v}`, `slips.status.${v}`, `slips.hStatus.${v}`, `aid.status.${v}`]);
+    if (key === "ownership") return word([`land.ownership.${v}`]);
+    if (key === "areaUnit") return word([`land.units.${v}`]);
     if (key === "areaValue") return areaNumber(Number(v));
     if (key === "uses" && Array.isArray(v)) {
       return (
@@ -571,18 +627,18 @@ export function HistoryList() {
           .join(", ") || "—"
       );
     }
-    if (key === "purposeId") return named(lists.data, v) ?? "?";
-    if (key === "mode") return t(`slips.modes.${v}`);
+    if (key === "mode") return word([`slips.modes.${v}`, `pay.modes.${v}`]);
     if (key === "month") return monthText(String(v));
-    if (key === "to") return t(`slips.to.${v}`);
-    if (["reportsTo", "leadPersonId", "personId", "mainPersonId", "backupPersonId", "collectedBy", "withPersonId"].includes(key)) return person(v) ?? "?";
-    if (key === "kind") return t([`kinds.${v}`, `events.pledgeKind.${v}`, `money.kinds.${v}`, `pay.kinds.${v}`]);
+    if (key === "to") return word([`slips.to.${v}`]);
+    if (key === "direction") return word([`cattle.${v}`]);
+    if (key === "list") return word([`lists.${v}`]);
+    if (key === "lang") return v === "en" ? "English" : "ગુજરાતી";
+    if (PERSON_FIELDS.includes(key)) return person(v) ?? "?";
+    if (key === "kind") return word([`kinds.${v}`, `events.pledgeKind.${v}`, `money.kinds.${v}`, `pay.kinds.${v}`]);
     if (key === "eventId") return events.data?.find((x) => x.id === v)?.name ?? "?";
-    if (["fromDate", "toDate", "date", "balanceOn", "startDate", "maturityDate", "closedOn", "boughtOn", "appliedOn", "receivedOn"].includes(key)) {
-      return dayText(String(v), true);
-    }
-    if (key === "honorific") return t(`honorific.${v}`);
-    if (key === "phone") return formatPhone(String(v));
+    if (DAY_FIELDS.includes(key)) return dayText(String(v), true);
+    if (key === "honorific") return word([`honorific.${v}`]);
+    if (key === "phone") return v === "******" ? t("history.hiddenPhone") : formatPhone(String(v));
     if (Array.isArray(v)) {
       if (key === "helperIds") return v.map((id) => person(id) ?? "?").join(", ") || "—";
       if (key === "memberIds") return t("people.count", { count: v.length });
@@ -590,51 +646,107 @@ export function HistoryList() {
       if (key === "permissions") {
         return v.map((p) => (p === ALL ? t("roles.everything") : t(`permissions.${p}`))).join(", ") || "—";
       }
+      return v.every((x) => typeof x === "string" || typeof x === "number") ? v.join(", ") : null;
     }
+    // Ids of things not named above, and anything else built of parts, mean nothing to a reader.
+    if (typeof v === "object" || /Id$/.test(key)) return null;
     return String(v);
   };
 
+  /** The changed fields of an entry that can be said in words. */
+  const fieldsOf = (e: AuditEntry) =>
+    Object.keys({ ...e.before, ...e.after })
+      .filter((k) => !SKIP_FIELDS.includes(k) && i18n.exists(`history.fields.${k}`))
+      .map((k) => ({ key: k, before: show(k, e.before?.[k]), after: show(k, e.after?.[k]) }))
+      .filter((f) => f.after !== null && (e.action === "create" ? f.after !== "—" : f.before !== f.after));
+
+  const side = (
+    <div className="space-y-3">
+      {entityId ? (
+        <>
+          <Notice tone="info">{t("history.onlyOne")}</Notice>
+          <Button variant="plain" onClick={() => setParams({})}>
+            {t("history.showAll")}
+          </Button>
+        </>
+      ) : (
+        // One row that scrolls sideways on a phone, so the list itself starts near the top; all shown on a computer.
+        <div className="-mx-4 overflow-x-auto px-4 pb-1 lg:mx-0 lg:overflow-visible lg:px-0" role="radiogroup" aria-label={t("settings.history")}>
+          <div className="flex w-max gap-2 lg:w-auto lg:flex-wrap">
+            {[{ value: "", label: t("history.all") }, ...groups.map((g) => ({ value: g.entities.join(","), label: t(g.label) }))].map((o) => (
+              <button
+                key={o.value}
+                type="button"
+                role="radio"
+                aria-checked={o.value === entity}
+                onClick={() => setParams(o.value ? { entity: o.value } : {})}
+                className={`min-h-12 shrink-0 rounded-full border-2 px-5 text-base font-semibold ${
+                  o.value === entity ? "border-brand bg-brand text-white" : "border-line bg-card text-ink"
+                }`}
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
   return (
-    <Shell title={t("settings.history")} back={true}>
+    <Shell title={t("settings.history")} back={true} side={side}>
       {log.isLoading ? (
         <Loading />
-      ) : !log.data?.length ? (
+      ) : log.isError ? (
+        <Notice>{errorText(log.error)}</Notice>
+      ) : !entries.length ? (
         <Empty>{t("history.empty")}</Empty>
       ) : (
         <>
           <ul className="space-y-2">
-            {log.data.map((e) => {
+            {entries.map((e) => {
               const quiet = QUIET.includes(e.action);
               // Money records have no name; their amount says which one it is.
               const amount = typeof e.after?.amountPaise === "number" ? formatRupees(e.after.amountPaise) : null;
+              // "Mahesh logged in" needs no second line saying whose login it was.
               const subject = quiet ? null : (about(e) ?? amount);
-              const fields = e.after ? Object.keys(e.after) : [];
+              const kind = word([`history.entities.${e.entity}`]);
+              const fields = SHOW_FIELDS.includes(e.action) ? fieldsOf(e) : [];
               return (
                 <li key={e.id} className="rounded-2xl border border-line bg-card px-4 py-3">
                   <p className="text-lg leading-snug">
                     <span className="font-semibold">{e.userName ?? t("history.system")}</span>{" "}
-                    {t(`history.actions.${e.action}`, e.action)}
+                    {word([`history.actions.${e.action}`]) ?? t("history.actions.update")}
                   </p>
-                  {!quiet && e.entity !== "user" && (
+                  {e.entity !== "user" && kind && !quiet && (
                     <p className="font-semibold">
                       <span className="font-normal text-ink-soft">
-                        {t(`history.entities.${e.entity}`, e.entity)}
+                        {kind}
                         {subject && ":"}
                       </span>{" "}
                       {subject}
                     </p>
                   )}
-                  {!quiet && e.entity === "user" && subject && <p className="font-semibold">{subject}</p>}
+                  {e.entity === "user" && subject && (
+                    <p className="font-semibold">
+                      <span className="font-normal text-ink-soft">{t("history.entities.user")}:</span> {subject}
+                    </p>
+                  )}
                   <p className="text-sm text-ink-soft">{when.format(e.at)}</p>
-                  {SHOW_FIELDS.includes(e.action) && fields.length > 0 && (
+                  {fields.length > 0 && (
                     <dl className="mt-2 space-y-1.5 border-t border-line pt-2">
-                      {fields.map((k) => (
-                        <div key={k}>
-                          <dt className="text-sm text-ink-soft">{t(`history.fields.${k}`, k)}</dt>
-                          <dd>
-                            <span className="text-ink-soft line-through">{show(k, e.before?.[k])}</span>
-                            <ArrowRight className="mx-2 inline size-4 text-ink-soft" aria-hidden />
-                            <span className="font-semibold text-ok">{show(k, e.after?.[k])}</span>
+                      {fields.map((f) => (
+                        // What was added reads as one short line each; a change shows before and after below its name.
+                        <div key={f.key} className={e.action === "create" ? "flex flex-wrap items-baseline gap-x-2" : ""}>
+                          <dt className="text-sm text-ink-soft">{t(`history.fields.${f.key}`)}</dt>
+                          <dd className="break-words">
+                            {e.action !== "create" && (
+                              <>
+                                <span className="text-ink-soft line-through">{f.before}</span>
+                                <ArrowRight className="mx-2 inline size-4 text-ink-soft" aria-hidden />
+                              </>
+                            )}
+                            <span className="font-semibold text-ok">{f.after}</span>
                           </dd>
                         </div>
                       ))}
@@ -644,10 +756,10 @@ export function HistoryList() {
               );
             })}
           </ul>
-          {log.data.length >= limit && (
+          {log.hasNextPage && (
             <div className="mt-4">
-              <Button variant="plain" onClick={() => setLimit(limit + PAGE)}>
-                {t("history.more")}
+              <Button variant="plain" disabled={log.isFetchingNextPage} onClick={() => void log.fetchNextPage()}>
+                {log.isFetchingNextPage ? t("common.loading") : t("history.more")}
               </Button>
             </div>
           )}

@@ -14,6 +14,7 @@ import {
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
+import { canGrant } from "../../shared/permissions";
 import { formatPhone } from "../../shared/phone";
 import { HONORIFICS, PERSON_KINDS } from "../../shared/schemas";
 import type { Honorific, Person, PersonKind } from "../../shared/types";
@@ -40,6 +41,7 @@ import {
   useDuties,
   useErrorText,
   useLabel,
+  useMe,
   usePeople,
   usePlaces,
   useRoles,
@@ -280,6 +282,8 @@ function LinkButton({ to, icon, children }: { to: string; icon?: React.ReactNode
 /** Lets an admin give, change or switch off a member's login. */
 function LoginSection({ person }: { person: Person }) {
   const { t, i18n } = useTranslation();
+  const me = useMe().data;
+  const held = me?.permissions ?? [];
   const roles = useRoles();
   const label = useLabel();
   const errorText = useErrorText();
@@ -294,6 +298,11 @@ function LoginSection({ person }: { person: Person }) {
   const [error, setError] = useState<string | null>(null);
 
   const chosen = roleIds ?? login?.roleIds ?? (volunteer ? [volunteer.id] : []);
+  // The server refuses the same things; saying so here saves a wasted try.
+  const own = !!login && login.userId === me?.userId;
+  const grantable = (roleId: string) => canGrant(held, roles.data?.find((r) => r.id === roleId)?.permissions ?? []);
+  const theirs = (roles.data ?? []).filter((r) => login?.roleIds.includes(r.id)).flatMap((r) => r.permissions);
+  const mayManage = !own && canGrant(held, theirs);
   const run = async (action: () => Promise<unknown>, done: string) => {
     setBusy(true);
     setError(null);
@@ -319,6 +328,8 @@ function LoginSection({ person }: { person: Person }) {
           <Check
             key={r.id}
             label={label(r)}
+            help={grantable(r.id) ? undefined : t("access.cannotGive")}
+            disabled={!grantable(r.id) || (!!login && !mayManage)}
             checked={chosen.includes(r.id)}
             onChange={(on) => setRoleIds(on ? [...chosen, r.id] : chosen.filter((x) => x !== r.id))}
           />
@@ -346,6 +357,8 @@ function LoginSection({ person }: { person: Person }) {
         {!login ? (
           !person.phone ? (
             <p className="text-ink-soft">{t("access.needsPhone")}</p>
+          ) : !person.isActive ? (
+            <p className="text-ink-soft">{t("errors.person_not_serving")}</p>
           ) : (
             <>
               <p className="text-ink-soft">{t("access.none")}</p>
@@ -353,7 +366,7 @@ function LoginSection({ person }: { person: Person }) {
               {pinInput(t("access.firstPin"))}
               <Button
                 icon={<KeyRound className="size-5" aria-hidden />}
-                disabled={busy || pin.length !== 6}
+                disabled={busy || pin.length !== 6 || chosen.length === 0 || !chosen.every(grantable)}
                 onClick={() => run(() => api.post(`/people/${person.id}/login`, { pin, roleIds: chosen }), t("common.saved"))}
               >
                 {t("access.give")}
@@ -375,8 +388,20 @@ function LoginSection({ person }: { person: Person }) {
               </span>
             </p>
             {!login.isActive && <Notice tone="info">{t("access.isOff")}</Notice>}
-            {rolePicker}
-            {roleIds && (
+            {login.isActive && !person.isActive && <Notice tone="info">{t("access.notServing")}</Notice>}
+            {own && <Notice tone="info">{t("access.yourOwn")}</Notice>}
+            {!own && !mayManage && <Notice tone="info">{t("access.cannotManage")}</Notice>}
+            {mayManage ? (
+              rolePicker
+            ) : (
+              <p className="flex justify-between gap-3">
+                <span className="text-ink-soft">{t("access.roles")}</span>
+                <span className="text-right font-semibold">
+                  {(roles.data ?? []).filter((r) => login.roleIds.includes(r.id)).map((r) => label(r)).join(", ")}
+                </span>
+              </p>
+            )}
+            {mayManage && roleIds && (
               <Button
                 variant="ok"
                 disabled={busy || chosen.length === 0}
@@ -385,7 +410,7 @@ function LoginSection({ person }: { person: Person }) {
                 {t("common.save")}
               </Button>
             )}
-            {showReset ? (
+            {!mayManage ? null : showReset ? (
               <>
                 {pinInput(t("access.newPin"))}
                 <Button
@@ -400,13 +425,15 @@ function LoginSection({ person }: { person: Person }) {
                 {t("access.resetPin")}
               </Button>
             )}
-            <Button
-              variant={login.isActive ? "danger" : "plain"}
-              disabled={busy}
-              onClick={() => run(() => api.patch(`/users/${login.userId}`, { isActive: !login.isActive }), t("common.saved"))}
-            >
-              {login.isActive ? t("access.turnOff") : t("access.turnOn")}
-            </Button>
+            {mayManage && (
+              <Button
+                variant={login.isActive ? "danger" : "plain"}
+                disabled={busy}
+                onClick={() => run(() => api.patch(`/users/${login.userId}`, { isActive: !login.isActive }), t("common.saved"))}
+              >
+                {login.isActive ? t("access.turnOff") : t("access.turnOn")}
+              </Button>
+            )}
           </>
         )}
         {error && <Notice>{error}</Notice>}
@@ -459,6 +486,27 @@ function PersonFormInner({ existing }: { existing?: Person }) {
   const label = useLabel();
   const people = usePeople();
   const places = usePlaces();
+  const me = useMe().data;
+  const canLogins = useCan("users.manage");
+  const self = !!existing && existing.id === me?.personId;
+  // A login's number and whether its owner still serves are login matters (see the server).
+  const loginLocked = !!existing?.hasLogin && !self && !canLogins;
+  // "Works under" cannot be this member, nor anyone already under them: that would make a circle.
+  const below = useMemo(() => {
+    const out = new Set<string>();
+    if (!existing) return out;
+    const list = people.data ?? [];
+    for (let added = true; added; ) {
+      added = false;
+      for (const p of list) {
+        if (p.reportsTo && (p.reportsTo === existing.id || out.has(p.reportsTo)) && !out.has(p.id)) {
+          out.add(p.id);
+          added = true;
+        }
+      }
+    }
+    return out;
+  }, [people.data, existing]);
   const [form, setForm] = useState<FormState>(
     existing
       ? {
@@ -481,6 +529,7 @@ function PersonFormInner({ existing }: { existing?: Person }) {
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     setBusy(true);
     setError(null);
     const payload = { ...form, designation: form.designation.trim() || null };
@@ -515,8 +564,16 @@ function PersonFormInner({ existing }: { existing?: Person }) {
             ]}
           />
         </div>
-        <Field label={t("people.phone")}>
-          <TextInput inputMode="numeric" maxLength={14} value={form.phone} onChange={(e) => set("phone", e.target.value)} />
+        <Field label={t("people.phone")} help={loginLocked ? t("errors.login_needs_admin") : undefined}>
+          <TextInput
+            inputMode="numeric"
+            autoComplete="off"
+            maxLength={14}
+            value={form.phone}
+            disabled={loginLocked}
+            className="disabled:opacity-60"
+            onChange={(e) => set("phone", e.target.value)}
+          />
         </Field>
         <div>
           <p className="mb-1.5 font-semibold">{t("people.kind")}</p>
@@ -544,7 +601,7 @@ function PersonFormInner({ existing }: { existing?: Person }) {
           <select className={inputClass} value={form.reportsTo ?? ""} onChange={(e) => set("reportsTo", e.target.value || null)}>
             <option value="">{t("common.none")}</option>
             {(people.data ?? [])
-              .filter((p) => p.id !== existing?.id && p.isActive)
+              .filter((p) => p.id !== existing?.id && !below.has(p.id) && (p.isActive || p.id === form.reportsTo))
               .map((p) => (
                 <option key={p.id} value={p.id}>
                   {fullName(p.name, p.honorific)}
@@ -553,7 +610,15 @@ function PersonFormInner({ existing }: { existing?: Person }) {
           </select>
         </Field>
         <Check checked={form.hidePhone} onChange={(v) => set("hidePhone", v)} label={t("people.hidePhone")} help={t("people.hidePhoneHelp")} />
-        {existing && <Check checked={form.isActive} onChange={(v) => set("isActive", v)} label={t("people.isActive")} />}
+        {existing && !self && (
+          <Check
+            checked={form.isActive}
+            disabled={loginLocked}
+            onChange={(v) => set("isActive", v)}
+            label={t("people.isActive")}
+            help={loginLocked ? t("errors.login_needs_admin") : undefined}
+          />
+        )}
         {error && <Notice>{error}</Notice>}
         <Button type="submit" variant="ok" disabled={busy}>
           {t("common.save")}

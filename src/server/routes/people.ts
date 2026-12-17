@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, ne } from "drizzle-orm";
 import { Hono } from "hono";
-import { can } from "../../shared/permissions";
+import { ALL, can } from "../../shared/permissions";
 import {
   createLoginSchema,
   personPatchSchema,
@@ -9,10 +9,10 @@ import {
   userPatchSchema,
 } from "../../shared/schemas";
 import type { Person } from "../../shared/types";
-import { requirePermission } from "../auth/middleware";
+import { assertHolds, permissionsOf, requirePermission } from "../auth/middleware";
 import { hashPin, newSalt } from "../auth/pin";
 import { audit, changed } from "../db/audit";
-import { people, roles, sessions, teamMembers, userRoles, users } from "../db/schema";
+import { people, places, rolePermissions, roles, sessions, teamMembers, userRoles, users } from "../db/schema";
 import type { AppEnv, Auth, DB } from "../env";
 import { ApiError, notFound } from "../errors";
 import { body } from "../validate";
@@ -71,9 +71,79 @@ async function loadPeople(db: DB, auth: Auth, onlyId?: string): Promise<Person[]
   });
 }
 
-async function assertRolesExist(db: DB, roleIds: string[]) {
+/** The roles must exist, and the person giving them must hold every right in them. */
+async function assertRolesGrantable(db: DB, auth: Auth, roleIds: string[]) {
   const found = await db.select({ id: roles.id }).from(roles).where(inArray(roles.id, roleIds));
   if (found.length !== new Set(roleIds).size) throw new ApiError(400, "unknown_role");
+  const perms = await db
+    .select({ permission: rolePermissions.permission })
+    .from(rolePermissions)
+    .where(inArray(rolePermissions.roleId, roleIds));
+  assertHolds(auth.permissions, perms.map((p) => p.permission));
+}
+
+/** Only someone who holds every right of a login may change it, reset its PIN or switch it off. */
+async function assertMayManageLogin(db: DB, auth: Auth, userId: string) {
+  if (userId === auth.userId) throw new ApiError(400, "cannot_change_own_login");
+  assertHolds(auth.permissions, await permissionsOf(db, userId));
+}
+
+/**
+ * Stops a change that would leave nobody able to do everything: then no one
+ * could ever give logins or fix roles again.
+ */
+async function assertAdminRemains(
+  db: DB,
+  change: { userId?: string; roleIds?: string[]; userActive?: boolean; personId?: string; personActive?: boolean },
+) {
+  const [adminRoles, logins, links] = await Promise.all([
+    db.select({ roleId: rolePermissions.roleId }).from(rolePermissions).where(eq(rolePermissions.permission, ALL)),
+    db
+      .select({ id: users.id, personId: users.personId, isActive: users.isActive, personActive: people.isActive })
+      .from(users)
+      .innerJoin(people, eq(people.id, users.personId)),
+    db.select().from(userRoles),
+  ]);
+  const admin = new Set(adminRoles.map((r) => r.roleId));
+  const left = logins.some((u) => {
+    const active = u.id === change.userId && change.userActive !== undefined ? change.userActive : u.isActive;
+    const personActive = u.personId === change.personId && change.personActive !== undefined ? change.personActive : u.personActive;
+    const roleIds =
+      u.id === change.userId && change.roleIds ? change.roleIds : links.filter((l) => l.userId === u.id).map((l) => l.roleId);
+    return active && personActive && roleIds.some((r) => admin.has(r));
+  });
+  if (!left) throw new ApiError(400, "last_admin");
+}
+
+/** One mobile number belongs to one member, so calls, WhatsApp and logins reach the right person. */
+async function assertPhoneFree(db: DB, phone: string | null | undefined, personId?: string) {
+  if (!phone) return;
+  const [other] = await db
+    .select({ name: people.name })
+    .from(people)
+    .where(personId ? and(eq(people.phone, phone), ne(people.id, personId)) : eq(people.phone, phone));
+  if (other) throw new ApiError(409, "phone_taken", { name: other.name });
+}
+
+async function assertPlace(db: DB, placeId: string | null | undefined) {
+  if (!placeId) return;
+  const [place] = await db.select({ isActive: places.isActive }).from(places).where(eq(places.id, placeId));
+  if (!place?.isActive) throw new ApiError(400, "invalid_input");
+}
+
+/** "Works under" must point at a member, and must never go round in a circle (A under B under A). */
+async function assertReportsTo(db: DB, personId: string | null, reportsTo: string | null | undefined) {
+  if (!reportsTo) return;
+  if (reportsTo === personId) throw new ApiError(400, "reports_loop");
+  const all = await db.select({ id: people.id, reportsTo: people.reportsTo }).from(people);
+  const boss = new Map(all.map((p) => [p.id, p.reportsTo]));
+  if (!boss.has(reportsTo)) throw new ApiError(400, "invalid_input");
+  const seen = new Set<string>();
+  for (let at: string | null | undefined = reportsTo; at; at = boss.get(at)) {
+    if (at === personId) throw new ApiError(400, "reports_loop");
+    if (seen.has(at)) break; // an old loop elsewhere; not this person's
+    seen.add(at);
+  }
 }
 
 export const peopleRoutes = new Hono<AppEnv>()
@@ -88,6 +158,9 @@ export const peopleRoutes = new Hono<AppEnv>()
   .post("/people", requirePermission("people.manage"), body(personSchema), async (c) => {
     const db = c.get("db");
     const input = c.req.valid("json");
+    await assertPhoneFree(db, input.phone);
+    await assertPlace(db, input.placeId);
+    await assertReportsTo(db, null, input.reportsTo);
     const id = crypto.randomUUID();
     const now = Date.now();
     await db.batch([
@@ -103,37 +176,48 @@ export const peopleRoutes = new Hono<AppEnv>()
     const db = c.get("db");
     const id = c.req.param("id");
     const patch = c.req.valid("json");
+    const auth = c.get("auth");
     const [person] = await db.select().from(people).where(eq(people.id, id));
     if (!person) throw notFound();
-    if (patch.reportsTo && patch.reportsTo === id) throw new ApiError(400, "invalid_input");
 
     const diff = changed(person, patch);
     if (!diff) return c.json({ ok: true });
+    const phoneChanged = "phone" in diff.after;
+    const activeChanged = "isActive" in diff.after;
+    if (activeChanged && id === auth.personId) throw new ApiError(400, "cannot_change_own_login");
+    if (phoneChanged) await assertPhoneFree(db, patch.phone, id);
+    if ("placeId" in diff.after) await assertPlace(db, patch.placeId);
+    if ("reportsTo" in diff.after) await assertReportsTo(db, id, patch.reportsTo);
 
     const [login] = await db.select().from(users).where(eq(users.personId, id));
-    const phoneChanged = "phone" in diff.after;
-    if (login && phoneChanged) {
-      // The mobile number is also the login name, so keep the two the same.
-      if (!patch.phone) throw new ApiError(400, "phone_needed_for_login");
-      const [taken] = await db
-        .select({ id: users.id })
-        .from(users)
-        .where(and(eq(users.phone, patch.phone), ne(users.id, login.id)));
-      if (taken) throw new ApiError(409, "phone_in_use");
+    if (login && (phoneChanged || activeChanged)) {
+      // The number is the login name, and a member who stops serving loses the login:
+      // for someone else's login both need the right to manage that login.
+      if (login.id !== auth.userId) {
+        if (!can(auth.permissions, "users.manage")) throw new ApiError(403, "login_needs_admin");
+        await assertMayManageLogin(db, auth, login.id);
+      }
+      if (phoneChanged && !patch.phone) throw new ApiError(400, "phone_needed_for_login");
+      if (patch.phone) {
+        const [taken] = await db
+          .select({ id: users.id })
+          .from(users)
+          .where(and(eq(users.phone, patch.phone), ne(users.id, login.id)));
+        if (taken) throw new ApiError(409, "phone_in_use");
+      }
+      if (patch.isActive === false) await assertAdminRemains(db, { personId: id, personActive: false });
     }
 
     const now = Date.now();
-    const update = db.update(people).set({ ...patch, updatedAt: now }).where(eq(people.id, id));
-    const log = audit(c, { action: "update", entity: "person", entityId: id, ...diff });
-    if (login && phoneChanged && patch.phone) {
-      await db.batch([
-        update,
-        db.update(users).set({ phone: patch.phone, updatedAt: now }).where(eq(users.id, login.id)),
-        log,
-      ]);
-    } else {
-      await db.batch([update, log]);
-    }
+    await db.batch([
+      db.update(people).set({ ...patch, updatedAt: now }).where(eq(people.id, id)),
+      ...(login && phoneChanged && patch.phone
+        ? [db.update(users).set({ phone: patch.phone, updatedAt: now }).where(eq(users.id, login.id))]
+        : []),
+      // A member who no longer serves is signed out everywhere at once.
+      ...(login && patch.isActive === false ? [db.delete(sessions).where(eq(sessions.userId, login.id))] : []),
+      audit(c, { action: "update", entity: "person", entityId: id, ...diff }),
+    ]);
     return c.json({ ok: true });
   })
 
@@ -148,6 +232,7 @@ export const peopleRoutes = new Hono<AppEnv>()
       const { pin, roleIds } = c.req.valid("json");
       const [person] = await db.select().from(people).where(eq(people.id, personId));
       if (!person) throw notFound();
+      if (!person.isActive) throw new ApiError(400, "person_not_serving");
       if (!person.phone) throw new ApiError(400, "phone_needed_for_login");
       const [existing] = await db
         .select({ id: users.id, personId: users.personId })
@@ -156,7 +241,7 @@ export const peopleRoutes = new Hono<AppEnv>()
       if (existing) {
         throw new ApiError(409, existing.personId === personId ? "already_has_login" : "phone_in_use");
       }
-      await assertRolesExist(db, roleIds);
+      await assertRolesGrantable(db, c.get("auth"), roleIds);
 
       const userId = crypto.randomUUID();
       const salt = newSalt();
@@ -184,10 +269,12 @@ export const peopleRoutes = new Hono<AppEnv>()
     const db = c.get("db");
     const userId = c.req.param("id");
     const patch = c.req.valid("json");
+    const auth = c.get("auth");
     // Stops an admin from locking themselves out by mistake.
-    if (userId === c.get("auth").userId) throw new ApiError(400, "cannot_change_own_login");
+    if (userId === auth.userId) throw new ApiError(400, "cannot_change_own_login");
     const [user] = await db.select().from(users).where(eq(users.id, userId));
     if (!user) throw notFound();
+    await assertMayManageLogin(db, auth, userId);
 
     const current = await db.select().from(userRoles).where(eq(userRoles.userId, userId));
     const before = { isActive: user.isActive, roleIds: current.map((r) => r.roleId).sort() };
@@ -197,7 +284,8 @@ export const peopleRoutes = new Hono<AppEnv>()
     };
     const diff = changed(before, after);
     if (!diff) return c.json({ ok: true });
-    if (patch.roleIds) await assertRolesExist(db, patch.roleIds);
+    if (patch.roleIds) await assertRolesGrantable(db, auth, patch.roleIds);
+    await assertAdminRemains(db, { userId, roleIds: after.roleIds, userActive: after.isActive });
 
     await db.batch([
       db.update(users).set({ isActive: after.isActive, updatedAt: Date.now() }).where(eq(users.id, userId)),
@@ -219,6 +307,8 @@ export const peopleRoutes = new Hono<AppEnv>()
       const userId = c.req.param("id");
       const [user] = await db.select({ id: users.id }).from(users).where(eq(users.id, userId));
       if (!user) throw notFound();
+      // Your own PIN is changed on "My details", where the current PIN is asked.
+      await assertMayManageLogin(db, c.get("auth"), userId);
       const salt = newSalt();
       await db.batch([
         db

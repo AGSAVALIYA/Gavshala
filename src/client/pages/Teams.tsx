@@ -173,20 +173,27 @@ function TeamFormInner({ existing }: { existing?: Team }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [query, setQuery] = useState("");
+
   const candidates = (people.data ?? []).filter((p) => p.isActive || memberIds.includes(p.id));
+  // Chosen members first, so a long list still shows at a glance who is in the mandal.
+  const q = query.trim().toLowerCase();
+  const listed = candidates
+    .filter((p) => !q || fullName(p.name, p.honorific).toLowerCase().includes(q))
+    .sort((a, b) => Number(memberIds.includes(b.id)) - Number(memberIds.includes(a.id)));
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     setBusy(true);
     setError(null);
-    // The lead is always a member too.
+    // The lead is always a member too; the mandal and its members are saved in one go.
     const members = lead && !memberIds.includes(lead) ? [...memberIds, lead] : memberIds;
-    const details = { nameGu, nameEn, leadPersonId: lead, isActive };
+    const details = { nameGu, nameEn, leadPersonId: lead, isActive, memberIds: members };
     try {
       const teamId = existing
         ? (await api.patch(`/teams/${existing.id}`, details), existing.id)
         : (await api.post<{ id: string }>("/teams", details)).id;
-      await api.put(`/teams/${teamId}/members`, { personIds: members });
       await qc.invalidateQueries({ queryKey: ["teams"] });
       await qc.invalidateQueries({ queryKey: ["people"] });
       toast(t("common.saved"));
@@ -207,8 +214,16 @@ function TeamFormInner({ existing }: { existing?: Team }) {
         <Field label={t("common.nameEn")}>
           <TextInput value={nameEn} onChange={(e) => setNameEn(e.target.value)} required />
         </Field>
-        <Field label={t("teams.chooseLead")}>
-          <select className={inputClass} value={lead ?? ""} onChange={(e) => setLead(e.target.value || null)}>
+        <Field label={t("teams.chooseLead")} help={t("teams.leadHelp")}>
+          <select
+            className={inputClass}
+            value={lead ?? ""}
+            onChange={(e) => {
+              const next = e.target.value || null;
+              setLead(next);
+              if (next && !memberIds.includes(next)) setMemberIds([...memberIds, next]);
+            }}
+          >
             <option value="">{t("common.none")}</option>
             {candidates.map((p) => (
               <option key={p.id} value={p.id}>
@@ -221,13 +236,25 @@ function TeamFormInner({ existing }: { existing?: Team }) {
           <p className="mb-1.5 font-semibold">
             {t("teams.choose")} ({memberIds.length})
           </p>
+          {candidates.length > 8 && (
+            <TextInput
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t("teams.search")}
+              aria-label={t("teams.search")}
+              className="mb-2"
+            />
+          )}
           <div className="space-y-2">
-            {candidates.map((p) => (
+            {listed.map((p) => (
               <Check
                 key={p.id}
                 label={fullName(p.name, p.honorific)}
-                help={p.designation ?? undefined}
-                checked={memberIds.includes(p.id)}
+                help={p.id === lead ? t("teams.lead") : (p.designation ?? undefined)}
+                // The lead stays a member; choose another lead first to take them out.
+                disabled={p.id === lead}
+                checked={memberIds.includes(p.id) || p.id === lead}
                 onChange={(on) => setMemberIds(on ? [...memberIds, p.id] : memberIds.filter((x) => x !== p.id))}
               />
             ))}

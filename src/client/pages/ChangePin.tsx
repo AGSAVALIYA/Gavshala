@@ -5,9 +5,10 @@ import { useNavigate } from "react-router";
 import { isWeakPin } from "../../shared/pin";
 import { PinPad } from "../components/PinPad";
 import { Shell } from "../components/Shell";
-import { Notice, useToast } from "../components/ui";
+import { LogOut } from "lucide-react";
+import { Button, Notice, useToast } from "../components/ui";
 import { api } from "../lib/api";
-import { useErrorText } from "../lib/data";
+import { logOut, useErrorText } from "../lib/data";
 
 type Step = "current" | "new" | "repeat";
 
@@ -72,6 +73,14 @@ export function ChangePin({ forced }: { forced?: boolean }) {
       {error && (
         <div className="mt-5">
           <Notice>{error}</Notice>
+        </div>
+      )}
+      {forced && (
+        // On a shared phone, the wrong person may have logged in; let them leave without a new PIN.
+        <div className="mx-auto mt-8 max-w-xs">
+          <Button variant="danger" icon={<LogOut className="size-5" aria-hidden />} onClick={() => void logOut(qc)}>
+            {t("me.logout")}
+          </Button>
         </div>
       )}
     </Shell>

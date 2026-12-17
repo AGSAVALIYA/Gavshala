@@ -99,7 +99,14 @@ export const placeSchema = placeFields.extend({
 });
 export const placePatchSchema = placeFields.partial();
 
-const teamFields = z.object({ nameGu: name, nameEn: name, isActive: z.boolean(), leadPersonId: z.string().nullable() });
+const teamFields = z.object({
+  nameGu: name,
+  nameEn: name,
+  isActive: z.boolean(),
+  leadPersonId: z.string().nullable(),
+  /** Saved together with the mandal; the lead is always one of them. */
+  memberIds: z.array(z.string()).max(1000).optional(),
+});
 export const teamSchema = teamFields.extend({
   leadPersonId: z.string().nullable().default(null),
   isActive: z.boolean().default(true),

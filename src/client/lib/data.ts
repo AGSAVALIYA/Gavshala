@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { type QueryClient, useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { can, type Permission } from "../../shared/permissions";
 import { addDays, todayIST } from "../../shared/dates";
@@ -52,6 +52,18 @@ export function useMe() {
     },
     staleTime: 60_000,
   });
+}
+
+/** Logs out on the server if it can be reached, and always forgets everything on this phone. */
+export async function logOut(qc: QueryClient) {
+  try {
+    await api.post("/auth/logout");
+  } catch {
+    // No network or the session is already gone: the phone is logged out all the same.
+  }
+  sessionStorage.removeItem("gs_expired");
+  qc.clear();
+  window.location.assign("/login");
 }
 
 export function useCan(permission: Permission): boolean {
@@ -203,7 +215,7 @@ export function useErrorText() {
     const extra = e.body as unknown as Record<string, unknown>;
     const minutes = extra.retryAfter ? Math.ceil(Number(extra.retryAfter) / 60) : undefined;
     let text = i18n.exists(key) ? t(key, { ...extra, minutes }) : t("errors.server_error");
-    if (e.code === "wrong_login" && typeof extra.triesLeft === "number") {
+    if ((e.code === "wrong_login" || e.code === "wrong_current_pin") && typeof extra.triesLeft === "number") {
       text += ` ${t("errors.tries_left", { count: extra.triesLeft })}`;
     }
     return text;
