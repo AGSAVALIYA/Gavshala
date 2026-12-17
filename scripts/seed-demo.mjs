@@ -201,6 +201,7 @@ async function seedMembers() {
 /** Receipt books with volunteers, slips filled over some weeks, and cash handed over. */
 async function seedSlips() {
   const day = (ago) => new Date(Date.now() + 5.5 * 3600_000 - ago * 86400_000).toISOString().slice(0, 10);
+  const dayAgo = day;
   const today = day(0);
   const year = Number(today.slice(0, 4)) - (Number(today.slice(5, 7)) < 4 ? 1 : 0);
   const cycle = `${year}-${String((year + 1) % 100).padStart(2, "0")}`;
@@ -238,7 +239,14 @@ async function seedSlips() {
   const book = async (bookNo, fromNo, toNo, inCycle = cycle) =>
     (await api("POST", "/slips/books", { bookNo, fromNo, toNo, cycle: inCycle })).id;
   /** Fills slips from the start of the book, spread over the days since it was given. */
-  const fill = async (as, bookId, fromNo, count, givenAgo, spoiledAt = []) => {
+  const fill = async (as, bookId, fromNo, count, givenAgo, spoiledAt = [], inCycle = cycle) => {
+    // A slip must be dated in its book's year (April to March).
+    const first = `${inCycle.slice(0, 4)}-04-01`;
+    const last = `${Number(inCycle.slice(0, 4)) + 1}-03-31`;
+    const day = (ago) => {
+      const d = dayAgo(ago);
+      return d < first ? first : d > last ? last : d;
+    };
     for (let i = 0; i < count; i++) {
       const slipNo = fromNo + i;
       if (spoiledAt.includes(slipNo)) {
@@ -302,7 +310,7 @@ async function seedSlips() {
   // Last year's book: full, returned and closed.
   const old = await book("12", 1101, 1120, lastCycle);
   await api("POST", `/slips/books/${old}/give`, { personId: who("રેખા સોલંકી"), date: day(300) });
-  await fill(rekha, old, 1101, 20, 290);
+  await fill(rekha, old, 1101, 20, 290, [], lastCycle);
   await api("POST", `/slips/books/${old}/return`);
   await api("POST", `/slips/books/${old}/archive`);
 
@@ -421,7 +429,8 @@ async function seedEvents() {
     await trustee("POST", "/donations", {
       bookId: book,
       slipNo: 501 + i,
-      date: day(24 - Math.floor((i * 3) / COUNTER.length)),
+      // In the first days of April the festival was still in last year; its slips stay in this year's book.
+      date: [day(24 - Math.floor((i * 3) / COUNTER.length)), `${year}-04-01`].sort()[1],
       amountPaise: rupees * 100,
       mode,
       reference: mode === "upi" ? `UPI${710000 + i * 37}` : mode === "cheque" ? "004512" : null,

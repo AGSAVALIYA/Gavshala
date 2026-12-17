@@ -1,10 +1,10 @@
-import { and, desc, eq, ne, sql } from "drizzle-orm";
+import { and, desc, eq, ne, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { can } from "../../shared/permissions";
 import { cancelSchema, eventPatchSchema, eventSchema, pledgePatchSchema, pledgeSchema } from "../../shared/schemas";
 import type { EventAccount, GsEvent, Pledge } from "../../shared/types";
 import { audit, changed } from "../db/audit";
-import { donations, events, expenses, people, pledges, teams } from "../db/schema";
+import { donations, events, expenses, people, pledges, teamMembers, teams } from "../db/schema";
 import type { AppEnv, Auth, DB } from "../env";
 import { ApiError, forbidden, notFound } from "../errors";
 import { body } from "../validate";
@@ -12,9 +12,33 @@ import { body } from "../validate";
 type EventRow = typeof events.$inferSelect;
 type PledgeRow = typeof pledges.$inferSelect;
 
-/** Those with the right, and the person named as the event's lead. */
-export const canManageEvent = (auth: Auth, event: EventRow) =>
-  can(auth.permissions, "events.manage") || event.leadPersonId === auth.personId;
+/** Every program and event, and closing or reopening their accounts: trustees, the treasurer, the manager. */
+export const managesAllEvents = (auth: Auth) => can(auth.permissions, "events.manage_all");
+
+/** The mandals a person leads or belongs to. */
+export async function myTeamIds(db: DB, auth: Auth): Promise<string[]> {
+  const [led, member] = await Promise.all([
+    db.select({ id: teams.id }).from(teams).where(eq(teams.leadPersonId, auth.personId)),
+    db.select({ id: teamMembers.teamId }).from(teamMembers).where(eq(teamMembers.personId, auth.personId)),
+  ]);
+  return [...new Set([...led, ...member].map((t) => t.id))];
+}
+
+/**
+ * Who may edit an event, its duties and its announcements: those who manage every event,
+ * the person named as its lead, and a mandal lead for the programs of their own mandal.
+ */
+export const canManageEvent = (auth: Auth, event: EventRow, teamIds: string[]) =>
+  managesAllEvents(auth) ||
+  event.leadPersonId === auth.personId ||
+  (can(auth.permissions, "events.manage") &&
+    ((!!event.teamId && teamIds.includes(event.teamId)) || event.createdBy === auth.userId));
+
+/** Making a program for a mandal needs to be in that mandal; an event of the whole Gavshala needs the wider right. */
+function assertMayPlanFor(auth: Auth, teamId: string | null, teamIds: string[]) {
+  if (managesAllEvents(auth)) return;
+  if (!can(auth.permissions, "events.manage") || !teamId || !teamIds.includes(teamId)) throw forbidden();
+}
 
 export async function loadEvent(db: DB, id: string): Promise<EventRow> {
   const [row] = await db.select().from(events).where(eq(events.id, id));
@@ -22,12 +46,25 @@ export async function loadEvent(db: DB, id: string): Promise<EventRow> {
   return row;
 }
 
-/** New money can only be put against an event that exists and is not yet closed. */
-export async function assertOpenEvent(db: DB, eventId: string | null | undefined) {
-  if (!eventId) return;
-  const [row] = await db.select({ status: events.status }).from(events).where(eq(events.id, eventId));
-  if (!row) throw new ApiError(400, "invalid_input");
-  if (row.status === "closed") throw new ApiError(400, "event_closed");
+/**
+ * Money can only be put against, changed in, or taken out of an event whose account is not closed.
+ * Pass the event a record is in now and the one it is moving to.
+ */
+export async function assertOpenEvent(db: DB, ...eventIds: (string | null | undefined)[]) {
+  const ids = [...new Set(eventIds.filter((id): id is string => !!id))];
+  if (!ids.length) return;
+  const rows = await db
+    .select({ id: events.id, status: events.status })
+    .from(events)
+    .where(or(...ids.map((id) => eq(events.id, id))));
+  if (rows.length !== ids.length) throw new ApiError(400, "invalid_input");
+  if (rows.some((r) => r.status === "closed")) throw new ApiError(400, "event_closed");
+}
+
+/** Ids of the events whose account is closed, to tell the screens what can no longer change. */
+export async function closedEventIds(db: DB): Promise<Set<string>> {
+  const rows = await db.select({ id: events.id }).from(events).where(eq(events.status, "closed"));
+  return new Set(rows.map((r) => r.id));
 }
 
 async function assertRefs(db: DB, input: { teamId?: string | null; leadPersonId?: string | null }) {
@@ -66,7 +103,7 @@ async function loadPledge(db: DB, auth: Auth, id: string) {
   const [row] = await db.select().from(pledges).where(eq(pledges.id, id));
   if (!row) throw notFound();
   const event = await loadEvent(db, row.eventId);
-  if (!canManageEvent(auth, event)) throw forbidden();
+  if (!canManageEvent(auth, event, await myTeamIds(db, auth))) throw forbidden();
   if (event.status === "closed") throw new ApiError(400, "event_closed");
   return row;
 }
@@ -75,7 +112,7 @@ export const eventRoutes = new Hono<AppEnv>()
   .get("/events", async (c) => {
     const db = c.get("db");
     const auth = c.get("auth");
-    const [rows, moneyIn, moneyOut] = await Promise.all([
+    const [rows, moneyIn, moneyOut, teamIds] = await Promise.all([
       db.select().from(events).orderBy(desc(events.fromDate), desc(events.createdAt)),
       db
         .select({ eventId: donations.eventId, paise: total(donations.amountPaise) })
@@ -87,6 +124,7 @@ export const eventRoutes = new Hono<AppEnv>()
         .from(expenses)
         .where(spent)
         .groupBy(expenses.eventId),
+      myTeamIds(db, auth),
     ]);
     const out: GsEvent[] = rows.map((e) => ({
       id: e.id,
@@ -101,7 +139,7 @@ export const eventRoutes = new Hono<AppEnv>()
       status: e.status,
       inPaise: moneyIn.find((m) => m.eventId === e.id)?.paise ?? 0,
       outPaise: moneyOut.find((m) => m.eventId === e.id)?.paise ?? 0,
-      canManage: canManageEvent(auth, e),
+      canManage: canManageEvent(auth, e, teamIds),
     }));
     return c.json(out);
   })
@@ -109,8 +147,8 @@ export const eventRoutes = new Hono<AppEnv>()
   .post("/events", body(eventSchema), async (c) => {
     const db = c.get("db");
     const auth = c.get("auth");
-    if (!can(auth.permissions, "events.manage")) throw forbidden();
     const input = c.req.valid("json");
+    assertMayPlanFor(auth, input.teamId, await myTeamIds(db, auth));
     await assertRefs(db, input);
     const id = crypto.randomUUID();
     const now = Date.now();
@@ -123,10 +161,14 @@ export const eventRoutes = new Hono<AppEnv>()
 
   .patch("/events/:id", body(eventPatchSchema), async (c) => {
     const db = c.get("db");
+    const auth = c.get("auth");
     const row = await loadEvent(db, c.req.param("id"));
-    if (!canManageEvent(c.get("auth"), row)) throw forbidden();
+    const teamIds = await myTeamIds(db, auth);
+    if (!canManageEvent(auth, row, teamIds)) throw forbidden();
     if (row.status === "closed") throw new ApiError(400, "event_closed");
     const patch = c.req.valid("json");
+    // Moving a program to another mandal, or making it the whole Gavshala's, needs the same right as making it there.
+    if (patch.teamId !== undefined && patch.teamId !== row.teamId) assertMayPlanFor(auth, patch.teamId, teamIds);
     if ((patch.toDate ?? row.toDate) < (patch.fromDate ?? row.fromDate)) throw new ApiError(400, "bad_dates");
     await assertRefs(db, patch);
     const diff = changed(row, patch);
@@ -139,12 +181,13 @@ export const eventRoutes = new Hono<AppEnv>()
     return c.json({ ok: true });
   })
 
-  // Closing locks the account; reopening is for a late correction.
+  // Closing locks the account; reopening is for a late correction. Both are for those who look after
+  // every event's money, not for the program's own lead, so an account cannot be unlocked by the person it is about.
   .post("/events/:id/:step{close|reopen}", async (c) => {
     const db = c.get("db");
     const auth = c.get("auth");
     const row = await loadEvent(db, c.req.param("id"));
-    if (!can(auth.permissions, "events.manage")) throw forbidden();
+    if (!managesAllEvents(auth)) throw forbidden();
     const closing = c.req.param("step") === "close";
     if ((row.status === "closed") === closing) throw new ApiError(400, closing ? "event_closed" : "invalid_input");
     const now = Date.now();
@@ -205,25 +248,27 @@ export const eventRoutes = new Hono<AppEnv>()
   })
 
   // ---- Announced donations and things given
+  // Everyone sees what was announced; the donors' phone numbers only those who follow up on them.
   .get("/events/:id/pledges", async (c) => {
-    const rows = await c
-      .get("db")
-      .select()
-      .from(pledges)
-      .where(eq(pledges.eventId, c.req.param("id")))
-      .orderBy(desc(pledges.createdAt));
-    return c.json(rows.map(toPledge));
+    const db = c.get("db");
+    const auth = c.get("auth");
+    const event = await loadEvent(db, c.req.param("id"));
+    const manages = canManageEvent(auth, event, await myTeamIds(db, auth));
+    const rows = await db.select().from(pledges).where(eq(pledges.eventId, event.id)).orderBy(desc(pledges.createdAt));
+    return c.json(rows.map((p) => ({ ...toPledge(p), phone: manages ? p.phone : null })));
   })
 
   .post("/events/:id/pledges", body(pledgeSchema), async (c) => {
     const db = c.get("db");
     const auth = c.get("auth");
     const event = await loadEvent(db, c.req.param("id"));
-    if (!canManageEvent(auth, event)) throw forbidden();
+    if (!canManageEvent(auth, event, await myTeamIds(db, auth))) throw forbidden();
     if (event.status === "closed") throw new ApiError(400, "event_closed");
     const input = c.req.valid("json");
     if (input.kind === "item" && !input.item) throw new ApiError(400, "item_required");
     if (input.kind === "money" && !input.amountPaise) throw new ApiError(400, "amount_required");
+    // Things given have a rough value, never an amount "received".
+    if (input.kind === "item") input.receivedPaise = 0;
     const id = crypto.randomUUID();
     const now = Date.now();
     await db.batch([
@@ -238,6 +283,11 @@ export const eventRoutes = new Hono<AppEnv>()
     const row = await loadPledge(db, c.get("auth"), c.req.param("id"));
     if (row.status === "cancelled") throw new ApiError(400, "already_cancelled");
     const patch = c.req.valid("json");
+    if (row.kind === "money" && patch.amountPaise === 0) throw new ApiError(400, "amount_required");
+    if (row.kind === "item") {
+      if (patch.item !== undefined && !patch.item) throw new ApiError(400, "item_required");
+      patch.receivedPaise = 0;
+    }
     const diff = changed(row, patch);
     if (diff) {
       await db.batch([

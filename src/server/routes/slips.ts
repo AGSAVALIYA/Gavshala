@@ -2,6 +2,7 @@ import { and, desc, eq, gte, inArray, isNotNull, isNull, lte, ne, or, sql, type 
 import { Hono } from "hono";
 import { isDay, monthRange, todayIST } from "../../shared/dates";
 import { can } from "../../shared/permissions";
+import { cashFree, donationProblem, inBookYear } from "../../shared/slips";
 import {
   bookGiveSchema,
   bookPatchSchema,
@@ -21,7 +22,7 @@ import { attachments, cashHandovers, donations, masterItems, people, slipBooks }
 import type { AppEnv, Auth, DB } from "../env";
 import { ApiError, forbidden, notFound } from "../errors";
 import { body } from "../validate";
-import { assertOpenEvent } from "./events";
+import { assertOpenEvent, closedEventIds } from "./events";
 
 type BookRow = typeof slipBooks.$inferSelect;
 type DonationRow = typeof donations.$inferSelect;
@@ -39,9 +40,13 @@ const canFill = (auth: Auth, book: BookRow) =>
 
 const isOwn = (auth: Auth, row: DonationRow) => row.collectedBy === auth.personId || row.createdBy === auth.userId;
 
-/** A slip can be corrected by whoever wrote it on the day it was written, and by a manager later. */
-function donationRights(auth: Auth, row: DonationRow, book: BookRow | undefined) {
-  const open = row.status === "ok" && book?.status !== "archived";
+/**
+ * A slip can be corrected by whoever wrote it on the day it was written, and by a manager later,
+ * but not once its book is closed for the year or its event's account is closed.
+ * (Taking cash back out of what was already handed over is refused separately: see assertCashCovers.)
+ */
+function donationRights(auth: Auth, row: DonationRow, book: BookRow | undefined, closed: Set<string>) {
+  const open = row.status === "ok" && book?.status !== "archived" && !(row.eventId && closed.has(row.eventId));
   const allowed = manages(auth) || (isOwn(auth, row) && todayIST(row.createdAt) === todayIST());
   return { canEdit: open && allowed, canCancel: open && allowed };
 }
@@ -83,17 +88,19 @@ async function loadBook(db: DB, auth: Auth, id: string): Promise<BookRow> {
 
 /** Donations as the screens want them, with their photos and what the person asking may do. */
 async function toDonations(db: DB, auth: Auth, rows: DonationRow[], where: SQL | undefined): Promise<Donation[]> {
-  const [books, files] = await Promise.all([
+  const [books, files, closed] = await Promise.all([
     db.select().from(slipBooks),
     db
       .select({ id: attachments.id, entity: attachments.entity, entityId: attachments.entityId })
       .from(attachments)
       .innerJoin(donations, eq(donations.id, attachments.entityId))
       .where(and(inArray(attachments.entity, ["donation", "donation_pay"]), where)),
+    closedEventIds(db),
   ]);
   return rows.map((r) => ({
     id: r.id,
     bookId: r.bookId,
+    bookNo: books.find((b) => b.id === r.bookId)?.bookNo ?? null,
     slipNo: r.slipNo,
     date: r.date,
     amountPaise: r.amountPaise,
@@ -112,7 +119,7 @@ async function toDonations(db: DB, auth: Auth, rows: DonationRow[], where: SQL |
     createdAt: r.createdAt,
     attachmentIds: filesOf(files, "donation", r.id),
     payPhotoIds: filesOf(files, "donation_pay", r.id),
-    ...donationRights(auth, r, books.find((b) => b.id === r.bookId)),
+    ...donationRights(auth, r, books.find((b) => b.id === r.bookId), closed),
   }));
 }
 
@@ -170,6 +177,43 @@ async function cashRows(db: DB, onlyPersonId?: string): Promise<CashRow[]> {
   }));
 }
 
+/**
+ * Cash a person has already handed over cannot be taken back out by cancelling or lowering a slip:
+ * the treasurer has it, so the slips behind it stand. `lessPaise` is how much less cash the change leaves.
+ * A handover still waiting can be taken back first, which frees that cash again.
+ */
+async function assertCashCovers(db: DB, personId: string, lessPaise: number) {
+  if (lessPaise <= 0) return;
+  const [mine] = await cashRows(db, personId);
+  const free = cashFree(mine);
+  if (free < lessPaise) throw new ApiError(400, "cash_handed_over", { have: Math.max(free, 0) / 100 });
+}
+
+const cashIn = (d: { status?: string; mode: string; amountPaise: number }) =>
+  d.status !== "cancelled" && d.mode === "cash" ? d.amountPaise : 0;
+
+/** A book's numbers may not overlap another book of the same year, so a slip number names one slip. */
+async function assertNoOverlap(db: DB, b: { cycle: string; fromNo: number; toNo: number }, exceptId?: string) {
+  const [other] = await db
+    .select({ bookNo: slipBooks.bookNo })
+    .from(slipBooks)
+    .where(
+      and(
+        eq(slipBooks.cycle, b.cycle),
+        lte(slipBooks.fromNo, b.toNo),
+        gte(slipBooks.toNo, b.fromNo),
+        exceptId ? ne(slipBooks.id, exceptId) : undefined,
+      ),
+    )
+    .limit(1);
+  if (other) throw new ApiError(400, "slips_overlap", { book: other.bookNo });
+}
+
+function assertMoney(d: Parameters<typeof donationProblem>[0]) {
+  const problem = donationProblem(d);
+  if (problem) throw new ApiError(400, problem);
+}
+
 export const slipRoutes = new Hono<AppEnv>()
   // ---- Books
   .get("/slips/books", async (c) => {
@@ -201,6 +245,7 @@ export const slipRoutes = new Hono<AppEnv>()
       .from(slipBooks)
       .where(and(eq(slipBooks.cycle, input.cycle), eq(slipBooks.bookNo, input.bookNo)));
     if (same) throw new ApiError(400, "book_exists");
+    await assertNoOverlap(db, input);
     await assertOpenEvent(db, input.eventId);
     const id = crypto.randomUUID();
     const now = Date.now();
@@ -232,9 +277,16 @@ export const slipRoutes = new Hono<AppEnv>()
       .from(slipBooks)
       .where(and(eq(slipBooks.cycle, cycle), eq(slipBooks.bookNo, bookNo), ne(slipBooks.id, row.id)));
     if (same) throw new ApiError(400, "book_exists");
+    await assertNoOverlap(db, { cycle, fromNo, toNo }, row.id);
+    if (cycle !== row.cycle) {
+      // Its slips are dated in the old year; moving the book would put them in the wrong year.
+      const [any] = await db.select({ id: donations.id }).from(donations).where(eq(donations.bookId, row.id)).limit(1);
+      if (any) throw new ApiError(400, "book_has_slips");
+    }
 
     const retagged = patch.eventId !== undefined && patch.eventId !== row.eventId;
-    if (retagged) await assertOpenEvent(db, patch.eventId);
+    // The slips move with the book, so neither the old nor the new event's account may be closed.
+    if (retagged) await assertOpenEvent(db, row.eventId, patch.eventId);
     const diff = changed(row, patch);
     if (diff) {
       await db.batch([
@@ -329,20 +381,22 @@ export const slipRoutes = new Hono<AppEnv>()
     const auth = c.get("auth");
     const { attachmentIds, payPhotoIds, ...input } = c.req.valid("json");
     if (input.date > todayIST()) throw new ApiError(400, "date_in_future");
+    assertMoney({ ...input, payPhotos: payPhotoIds.length });
     await assertPurpose(db, input.purposeId);
-    await assertOpenEvent(db, input.eventId);
 
     // The cash from a slip is with whoever holds the book, even when a manager types it in.
     let collectedBy = auth.personId;
     if (input.bookId) {
       const book = await loadBook(db, auth, input.bookId);
       await assertFreeSlip(db, auth, book, input.slipNo);
+      if (!inBookYear(book.cycle, input.date)) throw new ApiError(400, "slip_wrong_year", { cycle: book.cycle });
       collectedBy = book.holderId ?? auth.personId;
       // A slip from an event's counter book counts in that event's account.
       input.eventId ??= book.eventId;
     } else if (input.slipNo !== null) {
       throw new ApiError(400, "invalid_input");
     }
+    await assertOpenEvent(db, input.eventId);
 
     const id = crypto.randomUUID();
     const now = Date.now();
@@ -397,16 +451,28 @@ export const slipRoutes = new Hono<AppEnv>()
     const auth = c.get("auth");
     const row = await loadDonation(db, auth, c.req.param("id"));
     const [book] = row.bookId ? await db.select().from(slipBooks).where(eq(slipBooks.id, row.bookId)) : [];
-    if (!donationRights(auth, row, book).canEdit) throw forbidden();
+    if (!donationRights(auth, row, book, new Set()).canEdit) throw forbidden();
     const { attachmentIds, payPhotoIds, ...patch } = c.req.valid("json");
     if (patch.date && patch.date > todayIST()) throw new ApiError(400, "date_in_future");
+    if (book && patch.date && !inBookYear(book.cycle, patch.date)) {
+      throw new ApiError(400, "slip_wrong_year", { cycle: book.cycle });
+    }
     await assertPurpose(db, patch.purposeId);
-    if (patch.eventId !== undefined && patch.eventId !== row.eventId) await assertOpenEvent(db, patch.eventId);
+    // Neither the event it is in now nor the one it moves to may be closed.
+    await assertOpenEvent(db, row.eventId, patch.eventId);
 
     const [slipPhotos, pays] = await Promise.all([
       fileChange(db, auth, "donation", row.id, attachmentIds),
       fileChange(db, auth, "donation_pay", row.id, payPhotoIds),
     ]);
+    const after = {
+      mode: patch.mode ?? row.mode,
+      amountPaise: patch.amountPaise ?? row.amountPaise,
+      reference: patch.reference !== undefined ? patch.reference : row.reference,
+      payPhotos: pays.after ?? pays.before,
+    };
+    assertMoney(after);
+    await assertCashCovers(db, row.collectedBy, cashIn(row) - cashIn(after));
     const diff = changed(
       { ...row, photos: slipPhotos.before, payPhotos: pays.before },
       { ...patch, photos: slipPhotos.after, payPhotos: pays.after },
@@ -427,7 +493,9 @@ export const slipRoutes = new Hono<AppEnv>()
     const row = await loadDonation(db, auth, c.req.param("id"));
     if (row.status === "cancelled") throw new ApiError(400, "already_cancelled");
     const [book] = row.bookId ? await db.select().from(slipBooks).where(eq(slipBooks.id, row.bookId)) : [];
-    if (!donationRights(auth, row, book).canCancel) throw forbidden();
+    if (!donationRights(auth, row, book, new Set()).canCancel) throw forbidden();
+    await assertOpenEvent(db, row.eventId);
+    await assertCashCovers(db, row.collectedBy, cashIn(row));
     const { reason } = c.req.valid("json");
     const now = Date.now();
     await db.batch([

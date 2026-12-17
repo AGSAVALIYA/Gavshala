@@ -18,9 +18,11 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { cycleOf, todayIST } from "../../shared/dates";
+import { asciiDigits } from "../../shared/digits";
 import { formatRupees, rupeesToPaise } from "../../shared/money";
 import { formatPhone } from "../../shared/phone";
 import { HANDOVER_TO, PAY_MODES } from "../../shared/schemas";
+import { CASH_LIMIT_PAISE, cashFree, cashTooBigFor80G, cashWith, csvCell, donationProblem, inBookYear } from "../../shared/slips";
 import type { BookStatus, Donation, Handover, PayMode, SlipBook } from "../../shared/types";
 import { PhotoPicker, PhotoRow, PhotoThumb } from "../components/Photos";
 import { EventChoice } from "./Events";
@@ -87,6 +89,8 @@ function useNames() {
 }
 
 const counted = (list: Donation[]) => list.filter((d) => d.status === "ok");
+/** Keeps what was typed as an amount: Gujarati digits become 0-9, commas and letters drop out. */
+const amountTyped = (value: string) => asciiDigits(value).replace(/[^\d.]/g, "");
 const sum = (list: { amountPaise: number }[]) => list.reduce((s, d) => s + d.amountPaise, 0);
 const slipCount = (b: SlipBook) => b.toNo - b.fromNo + 1;
 
@@ -140,7 +144,7 @@ export function SlipsHome() {
   const myId = me.data?.personId;
   const mine = (books.data ?? []).filter((b) => b.holderId === myId && b.status === "issued");
   const myCash = cash.data?.rows.find((r) => r.personId === myId);
-  const holding = myCash ? myCash.collectedPaise - myCash.confirmedPaise : 0;
+  const holding = cashWith(myCash);
   const toConfirm = (cash.data?.handovers ?? []).filter((h) => h.canDecide).length;
 
   const side = canFill && (
@@ -406,6 +410,8 @@ export function BookView() {
   const numbers = Array.from({ length: slipCount(book) }, (_, i) => book.fromNo + i);
   const next = numbers.find((n) => !byNo.has(n));
   const empty = numbers.length - slips.length;
+  // Slips are dated in the book's year; a book of another year can only take slips dated in that year.
+  const otherYear = !inBookYear(book.cycle, todayIST());
 
   const act = async (path: string, body: unknown, done: string) => {
     setBusy(true);
@@ -445,6 +451,11 @@ export function BookView() {
         <p className="opacity-90">{t("slips.filledOf", { filled: slips.length, total: numbers.length })}</p>
       </div>
 
+      {book.canFill && otherYear && (
+        <div className="mt-4">
+          <Notice tone="info">{t("slips.otherYear", { cycle: book.cycle })}</Notice>
+        </div>
+      )}
       {book.canFill &&
         (next !== undefined ? (
           <Link to={`/slips/new?book=${book.id}&no=${next}`} className={`${bigLink} mt-4`}>
@@ -467,6 +478,9 @@ export function BookView() {
         <span className="flex items-center gap-1.5">
           <span className="size-4 rounded bg-bad" /> {t("slips.cancelled")}
         </span>
+        <span className="flex items-center gap-1.5">
+          <span className="size-4 rounded bg-ink-soft" /> {t("slips.spoiledTag")}
+        </span>
       </div>
       {book.canFill && <p className="mt-1 text-sm text-ink-soft">{t("slips.tapHelp")}</p>}
       <ol className="mt-3 grid grid-cols-5 gap-2">
@@ -478,8 +492,8 @@ export function BookView() {
               {slip ? (
                 <Link
                   to={`/slips/d/${slip.id}`}
-                  aria-label={`${t("slips.slipNo", { no: n })}: ${t(slip.status === "ok" ? "slips.filled" : "slips.cancelled")}`}
-                  className={`${shape} text-white ${slip.status === "ok" ? "bg-ok" : "bg-bad line-through"}`}
+                  aria-label={`${t("slips.slipNo", { no: n })}: ${t(slip.status === "ok" ? "slips.filled" : slip.amountPaise ? "slips.cancelled" : "slips.spoiledTag")}`}
+                  className={`${shape} text-white ${slip.status === "ok" ? "bg-ok" : slip.amountPaise ? "bg-bad line-through" : "bg-ink-soft line-through"}`}
                 >
                   {n}
                 </Link>
@@ -623,7 +637,8 @@ export function DonationForm() {
     queryFn: () => api.get<Donation>(`/donations/${id}`),
     enabled: !!id,
   });
-  const bookId = existing.data?.bookId ?? params.get("book");
+  // A slip being corrected carries its book's number; its writer may no longer hold the book itself.
+  const bookId = id ? null : params.get("book");
   const book = useBook(bookId);
   if ((id && existing.isLoading) || (bookId && book.isLoading)) {
     return <Shell title={t("slips.title")} back={BACK}><Loading /></Shell>;
@@ -644,16 +659,17 @@ function DonationFormInner({ existing, book, slipNo }: { existing?: Donation; bo
   const label = useLabel();
   const purposes = useItems("donation_purpose");
 
-  const [amount, setAmount] = useState(existing ? String(existing.amountPaise / 100) : "");
+  // A receipt for money announced at an event comes with the donor already filled in.
+  const [query] = useSearchParams();
+  const [amount, setAmount] = useState(existing ? String(existing.amountPaise / 100) : amountTyped(query.get("amount") ?? ""));
   const [mode, setMode] = useState<PayMode | null>(existing?.mode ?? null);
   const [reference, setReference] = useState(existing?.reference ?? "");
-  const [donorName, setDonorName] = useState(existing?.donorName ?? "");
-  const [village, setVillage] = useState(existing?.village ?? "");
+  const [donorName, setDonorName] = useState(existing?.donorName ?? query.get("donor") ?? "");
+  const [village, setVillage] = useState(existing?.village ?? query.get("village") ?? "");
   const [purposeId, setPurposeId] = useState<string | null>(existing?.purposeId ?? null);
   const [date, setDate] = useState(existing?.date ?? todayIST());
-  const [phone, setPhone] = useState(existing?.phone ?? "");
+  const [phone, setPhone] = useState(existing?.phone ?? query.get("phone") ?? "");
   const [pan, setPan] = useState(existing?.pan ?? "");
-  const [query] = useSearchParams();
   const [eventId, setEventId] = useState<string | null>(existing ? existing.eventId : (book?.eventId ?? query.get("event")));
   const [note, setNote] = useState(existing?.note ?? "");
   const [photos, setPhotos] = useState<string[]>(existing?.attachmentIds ?? []);
@@ -689,6 +705,8 @@ function DonationFormInner({ existing, book, slipNo }: { existing?: Donation; bo
     const amountPaise = rupeesToPaise(amount);
     if (!amountPaise) return setError(t("errors.amount_required"));
     if (!mode) return setError(t("errors.mode_required"));
+    const problem = donationProblem({ mode, amountPaise, reference: mode === "cash" ? null : reference, payPhotos: payPhotos.length });
+    if (problem) return setError(t(`errors.${problem}`));
     setBusy(true);
     setError(null);
     const data = {
@@ -735,9 +753,9 @@ function DonationFormInner({ existing, book, slipNo }: { existing?: Donation; bo
   return (
     <Shell title={title} back={back}>
       <form className="space-y-5" onSubmit={save}>
-        {existing?.slipNo && book && (
+        {existing?.slipNo && existing.bookNo && (
           <p className="text-lg font-semibold text-ink-soft">
-            {t("slips.slipTitle", { book: book.bookNo, no: existing.slipNo })}
+            {t("slips.slipTitle", { book: existing.bookNo, no: existing.slipNo })}
           </p>
         )}
         {!spoiling && (
@@ -749,7 +767,7 @@ function DonationFormInner({ existing, book, slipNo }: { existing?: Donation; bo
                   autoFocus={!existing}
                   inputMode="decimal"
                   value={amount}
-                  onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))}
+                  onChange={(e) => setAmount(amountTyped(e.target.value))}
                   className="block min-h-16 w-full min-w-0 rounded-2xl border-2 border-line bg-card px-4 text-4xl font-bold tabular-nums text-ink focus:border-brand focus:outline-none"
                 />
               </span>
@@ -762,9 +780,10 @@ function DonationFormInner({ existing, book, slipNo }: { existing?: Donation; bo
                 options={PAY_MODES.map((m) => ({ value: m, label: t(`slips.modes.${m}`) }))}
               />
             </div>
+            {mode === "cash" && (rupeesToPaise(amount) ?? 0) >= CASH_LIMIT_PAISE && <Notice>{t("errors.cash_limit")}</Notice>}
             {mode && mode !== "cash" && (
               <>
-                <Field label={t("slips.reference")}>
+                <Field label={t(mode === "cheque" ? "slips.chequeNo" : "slips.reference")} help={mode === "cheque" ? undefined : t("slips.referenceHelp")}>
                   <TextInput value={reference} onChange={(e) => setReference(e.target.value)} maxLength={60} />
                 </Field>
                 <div>
@@ -817,6 +836,7 @@ function DonationFormInner({ existing, book, slipNo }: { existing?: Donation; bo
                 autoCapitalize="characters"
               />
             </Field>
+            {cashTooBigFor80G({ mode, amountPaise: rupeesToPaise(amount), pan }) && <Notice tone="info">{t("slips.no80g")}</Notice>}
             <Field label={t("slips.note")}>
               <TextInput value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} />
             </Field>
@@ -867,7 +887,6 @@ export function DonationView() {
   const errorText = useErrorText();
   const names = useNames();
   const dayText = useDayText();
-  const books = useBooks();
   const events = useEvents();
   const seesHistory = useCan("audit.view");
   const donation = useQuery({ queryKey: ["slips", "one", id], queryFn: () => api.get<Donation>(`/donations/${id}`) });
@@ -881,7 +900,7 @@ export function DonationView() {
   if (donation.isLoading) return <Shell title={t("slips.viewTitle")} back={BACK}><Loading /></Shell>;
   if (!d) return <Shell title={t("slips.viewTitle")} back={BACK}><Empty>{t("errors.not_found")}</Empty></Shell>;
 
-  const book = books.data?.find((b) => b.id === d.bookId);
+  const book = d.bookNo ? { bookNo: d.bookNo } : undefined;
   const when = new Intl.DateTimeFormat(i18n.language === "en" ? "en-IN" : "gu-IN", {
     dateStyle: "medium",
     timeStyle: "short",
@@ -1062,16 +1081,14 @@ export function DonationMonth() {
     setParams(next, { replace: true });
   };
   const donations = useDonations(month, scope);
-  const books = useBooks();
   const names = useNames();
   const dayText = useDayText();
   const all = donations.data ?? [];
   const list = counted(all);
-  const bookNo = (d: Donation) => books.data?.find((b) => b.id === d.bookId)?.bookNo ?? "";
+  const bookNo = (d: Donation) => d.bookNo ?? "";
   const modeName = (d: Donation) => t(`slips.modes.${d.mode}`);
 
   const download = () => {
-    const cell = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
     const lines = [
       [t("slips.date"), t("slips.bookNo"), t("history.fields.slipNo"), t("slips.amount"), t("slips.donor"), t("slips.village"), t("history.fields.phone"), t("history.fields.pan"), t("slips.purpose"), t("slips.mode"), t("slips.reference"), t("slips.collectedBy"), t("history.fields.status")],
       ...[...all]
@@ -1079,7 +1096,7 @@ export function DonationMonth() {
         .map((d) => [d.date, bookNo(d), d.slipNo ?? "", d.amountPaise / 100, d.donorName ?? "", d.village ?? "", d.phone ?? "", d.pan ?? "", d.amountPaise ? names.purpose(d) : "", d.amountPaise ? modeName(d) : "", d.reference ?? "", names.person(d.collectedBy), t(`slips.status.${d.status}`)]),
     ];
     // The mark at the start tells Excel the file is Unicode, so Gujarati shows correctly.
-    const csv = "﻿" + lines.map((l) => l.map(cell).join(",")).join("\r\n");
+    const csv = "﻿" + lines.map((l) => l.map(csvCell).join(",")).join("\r\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     a.download = `donations-${month}.csv`;
@@ -1287,12 +1304,14 @@ export function CashPage() {
   const myId = me.data?.personId;
   const rows = cash.data?.rows ?? [];
   const mine = rows.find((r) => r.personId === myId);
-  const holding = mine ? mine.collectedPaise - mine.confirmedPaise : 0;
-  const canGive = mine ? holding - mine.waitingPaise : 0;
+  const holding = cashWith(mine);
+  const canGive = cashFree(mine);
   const holders = rows
-    .map((r) => ({ ...r, holding: r.collectedPaise - r.confirmedPaise }))
+    .map((r) => ({ ...r, holding: cashWith(r) }))
     .filter((r) => r.holding !== 0 || r.waitingPaise > 0)
     .sort((a, b) => b.holding - a.holding);
+  const allHolding = holders.reduce((s, r) => s + r.holding, 0);
+  const allWaiting = holders.reduce((s, r) => s + r.waitingPaise, 0);
   const handovers = cash.data?.handovers ?? [];
   const waiting = handovers.filter((h) => h.status === "open");
   const rest = handovers.filter((h) => h.status !== "open").slice(0, 30);
@@ -1339,8 +1358,17 @@ export function CashPage() {
                 <Empty>{t("slips.nobodyHolds")}</Empty>
               ) : (
                 <ul className="overflow-hidden rounded-2xl border border-line bg-card">
-                  {holders.map((r, i) => (
-                    <li key={r.personId} className={`px-4 py-3 ${i ? "border-t border-line" : ""}`}>
+                  <li className="bg-m-slips/10 px-4 py-3" data-testid="cash-total">
+                    <div className="flex items-baseline justify-between gap-3 text-lg">
+                      <span className="font-bold">{t("slips.cashTotal")}</span>
+                      <span className="text-2xl font-bold tabular-nums">{formatRupees(allHolding)}</span>
+                    </div>
+                    {allWaiting > 0 && (
+                      <p className="text-sm text-ink-soft">{t("slips.waiting", { amount: formatRupees(allWaiting) })}</p>
+                    )}
+                  </li>
+                  {holders.map((r) => (
+                    <li key={r.personId} className="border-t border-line px-4 py-3">
                       <div className="flex items-baseline justify-between gap-3 text-lg">
                         <Link to={`/people/${r.personId}`} className="font-semibold">
                           {names.person(r.personId)}
@@ -1381,8 +1409,7 @@ export function HandoverForm() {
   const errorText = useErrorText();
   const me = useMe();
   const cash = useCash();
-  const mine = cash.data?.rows.find((r) => r.personId === me.data?.personId);
-  const canGive = mine ? mine.collectedPaise - mine.confirmedPaise - mine.waitingPaise : 0;
+  const canGive = cashFree(cash.data?.rows.find((r) => r.personId === me.data?.personId));
   const [amount, setAmount] = useState("");
   const [to, setTo] = useState<(typeof HANDOVER_TO)[number]>("treasurer");
   const [date, setDate] = useState(todayIST());
@@ -1424,7 +1451,7 @@ export function HandoverForm() {
               autoFocus
               inputMode="decimal"
               value={amount}
-              onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))}
+              onChange={(e) => setAmount(amountTyped(e.target.value))}
               className="block min-h-16 w-full min-w-0 rounded-2xl border-2 border-line bg-card px-4 text-4xl font-bold tabular-nums text-ink focus:border-brand focus:outline-none"
             />
           </span>

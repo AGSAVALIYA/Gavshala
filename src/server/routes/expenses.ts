@@ -240,7 +240,8 @@ export const expenseRoutes = new Hono<AppEnv>()
       teamId: patch.teamId === undefined ? row.teamId : patch.teamId,
     });
 
-    if (patch.eventId !== undefined && patch.eventId !== row.eventId) await assertOpenEvent(db, patch.eventId);
+    // A closed event's account is locked: its expenses can neither change nor move out of it.
+    await assertOpenEvent(db, row.eventId, patch.eventId);
 
     const [bills, pays] = await Promise.all([
       fileChange(db, auth, "expense", row.id, attachmentIds),
@@ -285,6 +286,7 @@ export const expenseRoutes = new Hono<AppEnv>()
     const row = await loadOne(db, auth, c.req.param("id"));
     const { expenseTrusteeAbovePaise } = await readSettings(db);
     if (!rights(auth, row, expenseTrusteeAbovePaise).canReject) throw new ApiError(403, "forbidden");
+    await assertOpenEvent(db, row.eventId);
     const { reason } = c.req.valid("json");
     await db.batch([
       db

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { isDay } from "./dates";
 import { normalizePhone } from "./phone";
+import { isCycle } from "./slips";
 import { isValidPin, isWeakPin } from "./pin";
 
 const phone = z
@@ -253,7 +254,7 @@ const bookFields = z.object({
   fromNo: slipNo,
   toNo: slipNo,
   /** The book year, like "2026-27". */
-  cycle: z.string().regex(/^\d{4}-\d{2}$/),
+  cycle: z.string().refine(isCycle, "bad_cycle"),
   eventId: z.string().nullable(),
   note: short(200),
 });

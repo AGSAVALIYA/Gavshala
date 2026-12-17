@@ -4,7 +4,9 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
 import { todayIST } from "../../shared/dates";
+import { asciiDigits } from "../../shared/digits";
 import { formatRupees, rupeesToPaise } from "../../shared/money";
+import { pledgeTotals } from "../../shared/slips";
 import type { GsEvent, Pledge } from "../../shared/types";
 import { WhatsAppButton } from "../components/Share";
 import { Shell } from "../components/Shell";
@@ -31,6 +33,7 @@ import {
   useEvents,
   useLabel,
   useLists,
+  useMe,
   usePeople,
   usePledges,
   useTeams,
@@ -74,6 +77,19 @@ export function EventChoice({ value, onChange }: { value: string | null; onChang
   );
 }
 
+/**
+ * The mandals someone may plan programs for: every one for those who manage all events,
+ * otherwise the mandals they lead or belong to (if they may plan programs at all).
+ */
+function usePlannable() {
+  const me = useMe();
+  const teams = useTeams();
+  const [all, own] = [useCan("events.manage_all"), useCan("events.manage")];
+  const myId = me.data?.personId;
+  const mine = (teams.data ?? []).filter((x) => x.leadPersonId === myId || (!!myId && x.memberIds.includes(myId)));
+  return { all, teams: all ? (teams.data ?? []) : own ? mine : [], ready: !me.isLoading && !teams.isLoading };
+}
+
 // ---- All programs and events
 
 function EventCard({ e }: { e: GsEvent }) {
@@ -108,7 +124,8 @@ function EventCard({ e }: { e: GsEvent }) {
 export function EventList() {
   const { t } = useTranslation();
   const events = useEvents();
-  const canManage = useCan("events.manage");
+  const plannable = usePlannable();
+  const canManage = plannable.all || plannable.teams.length > 0;
   const today = todayIST();
   const all = events.data ?? [];
   const upcoming = all.filter((e) => e.toDate >= today).reverse();
@@ -154,8 +171,11 @@ export function EventForm() {
   const { id } = useParams();
   const { t } = useTranslation();
   const events = useEvents();
+  const plannable = usePlannable();
   const existing = id ? events.data?.find((e) => e.id === id) : undefined;
   const back = id ? `/events/${id}` : "/events";
+  // The mandals offered depend on who is asking, so wait for that before showing the form.
+  if (!plannable.ready) return <Shell title={t(id ? "events.editTitle" : "events.add")} back={back}><Loading /></Shell>;
   if (id && events.isLoading) return <Shell title={t("events.editTitle")} back={back}><Loading /></Shell>;
   if (id && !existing) return <Shell title={t("events.editTitle")} back={back}><Empty>{t("errors.not_found")}</Empty></Shell>;
   return <EventFormInner key={id ?? "new"} existing={existing} />;
@@ -168,10 +188,13 @@ function EventFormInner({ existing }: { existing?: GsEvent }) {
   const toast = useToast();
   const errorText = useErrorText();
   const label = useLabel();
-  const teams = useTeams();
+  const plannable = usePlannable();
   const people = usePeople();
   const [name, setName] = useState(existing?.name ?? "");
-  const [teamId, setTeamId] = useState<string | null>(existing?.teamId ?? null);
+  // A mandal lead plans for their own mandal; only those who manage all events plan for the whole Gavshala.
+  const [teamId, setTeamId] = useState<string | null>(
+    existing ? existing.teamId : plannable.all ? null : (plannable.teams[0]?.id ?? null),
+  );
   const [fromDate, setFromDate] = useState(existing?.fromDate ?? todayIST());
   const [toDate, setToDate] = useState(existing?.toDate ?? todayIST());
   const [venue, setVenue] = useState(existing?.venue ?? "");
@@ -222,8 +245,8 @@ function EventFormInner({ existing }: { existing?: GsEvent }) {
             value={teamId}
             onChange={setTeamId}
             options={[
-              { value: null, label: t("events.wholeTrust") },
-              ...(teams.data ?? [])
+              ...(plannable.all || teamId === null ? [{ value: null as string | null, label: t("events.wholeTrust") }] : []),
+              ...plannable.teams
                 .filter((x) => x.isActive || x.id === teamId)
                 .map((x) => ({ value: x.id as string | null, label: label(x) })),
             ]}
@@ -298,13 +321,6 @@ function Money({ e }: { e: GsEvent }) {
   );
 }
 
-const pledgeTotals = (list: Pledge[]) => {
-  const money = list.filter((p) => p.status === "ok" && p.kind === "money");
-  const announced = money.reduce((s, p) => s + p.amountPaise, 0);
-  const received = money.reduce((s, p) => s + Math.min(p.receivedPaise, p.amountPaise), 0);
-  return { announced, received, pending: announced - received, items: list.filter((p) => p.status === "ok" && p.kind === "item") };
-};
-
 export function EventView() {
   const { id = "" } = useParams();
   const { t } = useTranslation();
@@ -317,7 +333,8 @@ export function EventView() {
   const pledges = usePledges(id);
   const dates = useDates();
   const whose = useWhose();
-  const closes = useCan("events.manage");
+  // Closing and reopening an account is for those who look after every event's money.
+  const closes = useCan("events.manage_all");
   const addsExpense = useCan("expenses.add");
   const addsDonation = useCan("slips.fill");
   const seesHistory = useCan("audit.view");
@@ -584,6 +601,14 @@ export function EventAccountPage() {
               `${t("events.moneyIn")}: ${formatRupees(e.inPaise)}`,
               `${t("events.moneyOut")}: ${formatRupees(e.outPaise)}`,
               `${t(left >= 0 ? "events.left" : "events.short")}: ${formatRupees(Math.abs(left))}`,
+              ...(totals.announced > 0
+                ? [
+                    `${t("events.announced")}: ${formatRupees(totals.announced)} (${t("events.received")} ${formatRupees(totals.received)}, ${t("events.pending")} ${formatRupees(totals.pending)})`,
+                  ]
+                : []),
+              ...(totals.items.length > 0
+                ? [`${t("events.items")}: ${totals.items.map((p) => [p.item, p.quantity].filter(Boolean).join(" ")).join(", ")}`]
+                : []),
             ].join("\n")}
           />
         </div>
@@ -769,6 +794,7 @@ function PledgeFormInner({ eventId, existing }: { eventId: string; existing?: Pl
   const qc = useQueryClient();
   const toast = useToast();
   const errorText = useErrorText();
+  const addsDonation = useCan("slips.fill");
   const rupees = (paise: number | undefined) => (paise ? String(paise / 100) : "");
   const [kind, setKind] = useState<"money" | "item">(existing?.kind ?? "money");
   const [donorName, setDonorName] = useState(existing?.donorName ?? "");
@@ -785,7 +811,7 @@ function PledgeFormInner({ eventId, existing }: { eventId: string; existing?: Pl
   const [error, setError] = useState<string | null>(null);
   const back = `/events/${eventId}/pledges`;
   const money = (set: (v: string) => void) => (e: React.ChangeEvent<HTMLInputElement>) =>
-    set(e.target.value.replace(/[^\d.]/g, ""));
+    set(asciiDigits(e.target.value).replace(/[^\d.]/g, ""));
 
   const finish = async (work: () => Promise<unknown>, done: string) => {
     setBusy(true);
@@ -844,7 +870,7 @@ function PledgeFormInner({ eventId, existing }: { eventId: string; existing?: Pl
             <Field label={`${t("events.amountAnnounced")} (₹)`}>
               <TextInput inputMode="decimal" value={amount} onChange={money(setAmount)} className="text-2xl font-bold tabular-nums" />
             </Field>
-            <Field label={`${t("events.amountReceived")} (₹)`}>
+            <Field label={`${t("events.amountReceived")} (₹)`} help={t("events.pledgeSlipHelp")}>
               <TextInput inputMode="decimal" value={received} onChange={money(setReceived)} className="text-2xl font-bold tabular-nums" />
             </Field>
             {amount && received !== amount && (
@@ -877,6 +903,20 @@ function PledgeFormInner({ eventId, existing }: { eventId: string; existing?: Pl
           <Button type="submit" variant="ok" disabled={busy}>
             {t("common.save")}
           </Button>
+        )}
+        {existing?.kind === "money" && addsDonation && !asking && (
+          <Link
+            to={`/slips/new?${new URLSearchParams({
+              event: eventId,
+              donor: existing.donorName,
+              village: existing.village ?? "",
+              phone: existing.phone ?? "",
+            })}`}
+            className={plainLink}
+          >
+            <HandCoins className="size-6 shrink-0" aria-hidden />
+            {t("events.writeSlip")}
+          </Link>
         )}
         {existing && !asking && (
           <Button variant="danger" onClick={() => setAsking(true)}>

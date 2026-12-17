@@ -30,7 +30,7 @@ import {
 import type { AppEnv, Auth, DB } from "../env";
 import { ApiError, forbidden, notFound } from "../errors";
 import { body } from "../validate";
-import { canManageEvent, loadEvent } from "./events";
+import { canManageEvent, loadEvent, myTeamIds } from "./events";
 
 export const orgRoutes = new Hono<AppEnv>()
   // ---- Places
@@ -324,6 +324,6 @@ async function assertMayEditDuty(db: DB, auth: Auth, eventId: string | null) {
     return;
   }
   const event = await loadEvent(db, eventId);
-  if (!canManageEvent(auth, event)) throw forbidden();
+  if (!canManageEvent(auth, event, await myTeamIds(db, auth))) throw forbidden();
   if (event.status === "closed") throw new ApiError(400, "event_closed");
 }

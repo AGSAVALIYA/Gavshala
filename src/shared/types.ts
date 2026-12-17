@@ -255,6 +255,8 @@ export type PayMode = "cash" | "upi" | "cheque" | "bank" | "card";
 export interface Donation {
   id: string;
   bookId: string | null;
+  /** The book's own number, so a slip can be named even by someone who cannot open the book. */
+  bookNo: string | null;
   slipNo: number | null;
   date: string;
   amountPaise: number;

@@ -5,7 +5,7 @@ import { todayIST } from "../../shared/dates";
 import type { Me } from "../../shared/types";
 import { Shell } from "../components/Shell";
 import { Avatar } from "../components/ui";
-import { fullName, useDuties, useEvents } from "../lib/data";
+import { fullName, useDayText, useDuties, useEvents } from "../lib/data";
 import { useModules, type Module } from "../lib/modules";
 
 const icon = "size-14";
@@ -30,11 +30,12 @@ export function Home({ me }: { me: Me }) {
   const today = todayIST();
   const events = useEvents();
   const duties = useDuties();
+  const dayText = useDayText();
   const myDuties = (duties.data ?? []).flatMap((d) => {
     const event = events.data?.find((e) => e.id === d.eventId && e.status === "open" && e.toDate >= today);
     const mine = d.mainPersonId === me.personId || d.backupPersonId === me.personId || d.helperIds.includes(me.personId);
     return event && mine && d.isActive ? [{ duty: d, event }] : [];
-  });
+  }).sort((a, b) => a.event.fromDate.localeCompare(b.event.fromDate));
 
   return (
     <Shell
@@ -62,6 +63,18 @@ export function Home({ me }: { me: Me }) {
                     {t("events.myDuty")}, {event.name}
                   </span>
                   <span className="block text-xl font-bold">{duty.name}</span>
+                  <span className="block text-sm text-ink-soft">
+                    {dayText(event.fromDate, true)}
+                    {event.toDate !== event.fromDate && ` – ${dayText(event.toDate, true)}`}
+                    {", "}
+                    {t(
+                      duty.mainPersonId === me.personId
+                        ? "events.dutyAsMain"
+                        : duty.backupPersonId === me.personId
+                          ? "events.dutyAsBackup"
+                          : "events.dutyAsHelper",
+                    )}
+                  </span>
                 </span>
               </Link>
             </li>
