@@ -11,6 +11,8 @@ import {
   depositPatchSchema,
   depositSchema,
 } from "../src/shared/schemas";
+import { canManageAsset } from "../src/server/routes/finance";
+import type { Auth } from "../src/server/env";
 
 describe("days between two dates", () => {
   it("counts forward, backward and across a year end", () => {
@@ -74,6 +76,18 @@ describe("fixed deposit", () => {
     expect(depositCloseSchema.safeParse({ closedOn: "2026-12-26", closedPaise: 536470_00 }).success).toBe(true);
     expect(depositCloseSchema.safeParse({ closedOn: "2026-12-26" }).success).toBe(false);
   });
+  it("what comes back at maturity is never less than what was put in", () => {
+    expect(depositSchema.safeParse({ ...fd, maturityPaise: 499999_00 }).success).toBe(false);
+    expect(depositSchema.safeParse({ ...fd, maturityPaise: 500000_00 }).success).toBe(true);
+    expect(depositPatchSchema.safeParse({ principalPaise: 100, maturityPaise: 99 }).success).toBe(false);
+  });
+  it("a renewal needs the new amount and maturity day", () => {
+    const close = { closedOn: "2026-12-26", closedPaise: 536470_00 };
+    expect(depositCloseSchema.parse(close).renew).toBeNull();
+    const renew = { principalPaise: 536470_00, maturityDate: "2027-12-26" };
+    expect(depositCloseSchema.parse({ ...close, renew }).renew).toMatchObject({ ...renew, fdNo: null, rateBp: null, maturityPaise: null });
+    expect(depositCloseSchema.safeParse({ ...close, renew: { principalPaise: 536470_00 } }).success).toBe(false);
+  });
 });
 
 describe("equipment", () => {
@@ -107,8 +121,25 @@ describe("who may see the trust's bank money", () => {
       expect(can(held(role), "finance.manage")).toBe(false);
     }
   });
-  it("mandal leads keep the equipment list, volunteers only read it", () => {
-    expect(can(held("team_lead"), "assets.manage")).toBe(true);
+  it("the manager and treasurer keep the equipment list; mandal leads only their own mandal's (checked by who leads it)", () => {
+    expect(can(held("manager"), "assets.manage")).toBe(true);
+    expect(can(held("treasurer"), "assets.manage")).toBe(true);
+    expect(can(held("team_lead"), "assets.manage")).toBe(false);
     expect(can(held("volunteer"), "assets.manage")).toBe(false);
+  });
+});
+
+describe("who may change a piece of equipment", () => {
+  const auth = (permissions: string[]) => ({ permissions }) as unknown as Auth;
+  it("anyone with the right may change everything", () => {
+    expect(canManageAsset(auth(["assets.manage"]), [], { placeId: "virdi", teamId: null })).toBe(true);
+    expect(canManageAsset(auth(["*"]), [], { placeId: null, teamId: null })).toBe(true);
+  });
+  it("a mandal lead only the things of the mandal they lead", () => {
+    const lead = auth(["events.manage"]);
+    expect(canManageAsset(lead, ["t1"], { placeId: null, teamId: "t1" })).toBe(true);
+    expect(canManageAsset(lead, ["t1"], { placeId: null, teamId: "t2" })).toBe(false);
+    expect(canManageAsset(lead, ["t1"], { placeId: null, teamId: null })).toBe(false);
+    expect(canManageAsset(lead, ["t1"], { placeId: "virdi", teamId: "t1" })).toBe(false);
   });
 });

@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { StatementRow } from "../src/shared/statement";
-import { numberTwins, parseStatement, parseStatementAmount, parseStatementDate, rowKey, splitCells } from "../src/shared/statement";
+import {
+  decodeStatement,
+  fitsAccount,
+  numberTwins,
+  parseSignedAmount,
+  parseStatement,
+  parseStatementAmount,
+  parseStatementDate,
+  rowKey,
+  splitCells,
+} from "../src/shared/statement";
 
 describe("statement dates", () => {
   it("reads the ways Indian banks write a day", () => {
@@ -21,6 +31,18 @@ describe("statement amounts", () => {
     expect(parseStatementAmount("(250.00)")).toBe(25000);
     expect(parseStatementAmount("-75")).toBe(7500);
     expect(parseStatementAmount("0.1")).toBe(10);
+  });
+  it("reads a trailing or leading point", () => {
+    expect(parseStatementAmount("500.")).toBe(50000);
+    expect(parseStatementAmount(".50")).toBe(50);
+  });
+  it("reads which way the money went from a sign, brackets or Dr/Cr", () => {
+    expect(parseSignedAmount("-1,500.00")).toBe(-150000);
+    expect(parseSignedAmount("(250)")).toBe(-25000);
+    expect(parseSignedAmount("500 Dr")).toBe(-50000);
+    expect(parseSignedAmount("500 Cr")).toBe(50000);
+    expect(parseSignedAmount("+75")).toBe(7500);
+    expect(parseSignedAmount("abc")).toBeNull();
   });
   it("treats an empty cell as nothing and words as not a number", () => {
     expect(parseStatementAmount("")).toBe(0);
@@ -75,11 +97,64 @@ describe("reading a statement", () => {
       [0, 250000, 240000],
     ]);
   });
+  it("reads one amount column whose sign says which way", () => {
+    const out = parseStatement("Date,Details,Amount,Balance\n01-Dec-26,Fodder,\"-12,000.00\",\"88,000.00\"\n02-Dec-26,Donation,\"5,001.00\",\"93,001.00\"\n");
+    expect(out.problem).toBeNull();
+    expect(out.rows.map((r) => [r.date, r.debitPaise, r.creditPaise, r.balancePaise])).toEqual([
+      ["2026-12-01", 1200000, 0, 8800000],
+      ["2026-12-02", 0, 500100, 9300100],
+    ]);
+  });
+  it("reads a Debit/Credit column that says which way, with amounts in another", () => {
+    const out = parseStatement("Value Date,Txn Date,Description,Amount,Debit/Credit\n01/12/2026,01/12/2026,NEFT OUT,700.00,Debit\n02/12/2026,02/12/2026,UPI IN,300.00,Credit\n");
+    expect(out.rows.map((r) => [r.date, r.debitPaise, r.creditPaise])).toEqual([
+      ["2026-12-01", 70000, 0],
+      ["2026-12-02", 0, 30000],
+    ]);
+  });
+  it("copes with a byte order mark, blank lines, quoted commas and a footer", () => {
+    const text = "\uFEFFDate,Narration,Withdrawal Amt.,Deposit Amt.,Closing Balance\n\n05/12/26,\"GHASCHARA, VIRDI\",\"1,000.00\",,\"9,000.00\"\n\n06/12/26,CASH,,500.00,\"9,500.00\"\nTotal,,\"1,000.00\",500.00,\n";
+    const out = parseStatement(text);
+    expect(out.rows).toHaveLength(2);
+    expect(out.rows[0]?.description).toBe("GHASCHARA, VIRDI");
+    expect(out.skipped).toBe(1);
+  });
+  it("finds the account number above the table, even a masked one", () => {
+    expect(parseStatement(SBI).accountHints).toEqual(["31045678214"]);
+    const masked = parseStatement("A/c No: XXXXXXX8214\nOpened on: 2015\nDate,Narration,Debit,Credit\n01/12/2026,x,1,\n");
+    expect(masked.accountHints).toEqual(["8214"]);
+  });
+  it("says whether the file fits the account, or that it cannot tell", () => {
+    expect(fitsAccount(["31045678214"], "31045678214")).toBe(true);
+    expect(fitsAccount(["31045678214"], "0031045678214")).toBe(true);
+    expect(fitsAccount(["8214"], "31045678214")).toBe(true);
+    expect(fitsAccount(["27890200001563"], "31045678214")).toBe(false);
+    expect(fitsAccount([], "31045678214")).toBeNull();
+    expect(fitsAccount(["31045678214"], null)).toBeNull();
+  });
   it("says why a file cannot be read", () => {
     expect(parseStatement("PK\u0003\u0004 excel").problem).toBe("not_text");
     expect(parseStatement("%PDF-1.7").problem).toBe("not_text");
     expect(parseStatement("hello\nworld").problem).toBe("no_header");
     expect(parseStatement("Date,Description,Debit,Credit,Balance\nTotal,,,,\n").problem).toBe("no_rows");
+  });
+});
+
+describe("reading the file's bytes", () => {
+  it("reads UTF-8 with or without a byte order mark", () => {
+    const text = "Date,Narration\nગાય";
+    expect(decodeStatement(new TextEncoder().encode(text))).toBe(text);
+    expect(decodeStatement(new Uint8Array([0xef, 0xbb, 0xbf, ...new TextEncoder().encode("Date")]))).toBe("Date");
+  });
+  it("reads Excel's UTF-16 'Unicode text'", () => {
+    const text = "Date\tAmount";
+    const bytes = new Uint8Array(2 + text.length * 2);
+    bytes.set([0xff, 0xfe]);
+    for (let i = 0; i < text.length; i++) bytes[2 + i * 2] = text.charCodeAt(i);
+    expect(decodeStatement(bytes)).toBe(text);
+  });
+  it("falls back to Windows-1252 for old exports", () => {
+    expect(decodeStatement(new Uint8Array([0x52, 0x73, 0xa0, 0x35]))).toBe("Rs\u00a05");
   });
 });
 

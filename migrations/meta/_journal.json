@@ -78,6 +78,13 @@
       "when": 1796996099713,
       "tag": "0010_land_and_aid",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1797497884220,
+      "tag": "0011_money_pay_things",
+      "breakpoints": true
     }
   ]
 }

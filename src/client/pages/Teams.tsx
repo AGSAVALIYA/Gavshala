@@ -20,7 +20,7 @@ import {
   useToast,
 } from "../components/ui";
 import { api } from "../lib/api";
-import { fullName, useAssets, useCan, useErrorText, useLabel, usePeople, useTeams } from "../lib/data";
+import { fullName, useAssets, useCan, useErrorText, useLabel, useMe, usePeople, useTeams } from "../lib/data";
 import { ThingRow } from "./Things";
 
 const addButton =
@@ -83,7 +83,8 @@ export function TeamView() {
   const people = usePeople();
   const label = useLabel();
   const canManage = useCan("teams.manage");
-  const canThings = useCan("assets.manage");
+  const canAllThings = useCan("assets.manage");
+  const me = useMe();
   const assets = useAssets();
   const team = teams.data?.find((x) => x.id === id);
   if (teams.isLoading) return <Shell title={t("teams.title")} back="/teams"><Loading /></Shell>;
@@ -91,6 +92,8 @@ export function TeamView() {
 
   const members = (people.data ?? []).filter((p) => team.memberIds.includes(p.id));
   const things = (assets.data ?? []).filter((a) => a.teamId === team.id && a.isActive);
+  // The mandal's lead looks after its equipment too.
+  const canThings = canAllThings || (!!me.data && team.leadPersonId === me.data.personId);
   return (
     <Shell title={label(team)} back="/teams">
       {canManage && (
@@ -130,7 +133,7 @@ export function TeamView() {
         <ul className="space-y-2">
           {things.map((a) => (
             <li key={a.id}>
-              <ThingRow a={a} canManage={canThings} />
+              <ThingRow a={a} />
             </li>
           ))}
         </ul>

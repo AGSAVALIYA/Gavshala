@@ -5,10 +5,10 @@ import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { todayIST } from "../../shared/dates";
 import { formatRupees } from "../../shared/money";
-import { numberTwins, parseStatement, type ParsedStatement } from "../../shared/statement";
+import { decodeStatement, fitsAccount, numberTwins, parseStatement, type ParsedStatement } from "../../shared/statement";
 import type { BankTxn, ImportResult } from "../../shared/types";
 import { Shell } from "../components/Shell";
-import { Button, Empty, Loading, MonthNav, Notice, SectionTitle, useToast } from "../components/ui";
+import { Button, Check, Empty, Loading, MonthNav, Notice, SectionTitle, useToast } from "../components/ui";
 import { api } from "../lib/api";
 import { useCan, useDayText, useErrorText, useFinance, useTxns } from "../lib/data";
 
@@ -19,6 +19,8 @@ const plainLink =
   "pressable flex min-h-14 items-center justify-center gap-2 rounded-2xl border-x border-t border-line bg-card px-4 text-center text-lg font-semibold leading-tight";
 
 const sum = (list: number[]) => list.reduce((s, n) => s + n, 0);
+/** "…4521": the last digits are enough to tell accounts apart. */
+const tail = (accountNo: string | null) => (accountNo ? `…${accountNo.slice(-4)}` : null);
 
 function TxnRow({ x }: { x: Omit<BankTxn, "id"> }) {
   const dayText = useDayText();
@@ -159,6 +161,8 @@ export function StatementImport() {
   const [fileName, setFileName] = useState<string | null>(null);
   const [parsed, setParsed] = useState<ParsedStatement | null>(null);
   const [check, setCheck] = useState<{ added: number; duplicates: number } | null>(null);
+  // A file that names another account number must be confirmed before it is added.
+  const [sureAccount, setSureAccount] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const account = finance.data?.accounts.find((a) => a.id === id);
@@ -191,8 +195,9 @@ export function StatementImport() {
     if (!file) return;
     setError(null);
     setCheck(null);
+    setSureAccount(false);
     setFileName(file.name);
-    const statement = parseStatement(await file.text());
+    const statement = parseStatement(decodeStatement(new Uint8Array(await file.arrayBuffer())));
     setParsed(statement);
     if (statement.problem) return;
     setBusy(true);
@@ -225,10 +230,11 @@ export function StatementImport() {
   const rows = parsed?.rows ?? [];
   const first = rows[0];
   const last = rows[rows.length - 1];
+  const otherAccount = parsed ? fitsAccount(parsed.accountHints, account.accountNo) === false : false;
   return (
     <Shell title={t("money.upload")} back={back}>
       <p className="text-xl font-bold">{account.name}</p>
-      <p className="text-ink-soft">{[account.bankName, account.accountNo].filter(Boolean).join(", ")}</p>
+      <p className="text-ink-soft">{[account.bankName, tail(account.accountNo)].filter(Boolean).join(", ")}</p>
 
       <input
         ref={picker}
@@ -291,9 +297,15 @@ export function StatementImport() {
               <Notice>{error}</Notice>
             </div>
           )}
+          {otherAccount && (
+            <div className="mt-3 space-y-2">
+              <Notice>{t("money.otherAccount", { no: tail(account.accountNo) })}</Notice>
+              <Check checked={sureAccount} onChange={setSureAccount} label={t("money.sureAccount")} />
+            </div>
+          )}
           {check && check.added > 0 && (
             <div className="mt-3">
-              <Button variant="ok" disabled={busy} onClick={() => void save()}>
+              <Button variant="ok" disabled={busy || (otherAccount && !sureAccount)} onClick={() => void save()}>
                 {t("money.addNew", { count: check.added })}
               </Button>
             </div>

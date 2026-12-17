@@ -40,6 +40,8 @@ const onlyMoney = (set: (v: string) => void) => (e: React.ChangeEvent<HTMLInputE
   set(e.target.value.replace(/[^\d.]/g, ""));
 /** "…4521": enough to tell accounts apart without showing the whole number on a screen. */
 const tail = (accountNo: string | null) => (accountNo ? `…${accountNo.slice(-4)}` : null);
+/** "XXXX XXXX 8214": the full length hidden but for the last four digits. */
+const masked = (accountNo: string) => `${"X".repeat(Math.max(0, accountNo.length - 4)).replace(/(.{4})/g, "$1 ")}${accountNo.slice(-4)}`;
 const percent = (bp: number) => `${(bp / 100).toFixed(2).replace(/\.?0+$/, "")}%`;
 
 /** Saves, refreshes the money data, says "done" and goes back. */
@@ -50,14 +52,15 @@ function useFinish(back: string) {
   const errorText = useErrorText();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** `work` may give back the page to go to instead of `to`. */
   const finish = async (work: () => Promise<unknown>, done: string, to: string = back) => {
     setBusy(true);
     setError(null);
     try {
-      await work();
+      const next = await work();
       await qc.invalidateQueries({ queryKey: ["finance"] });
       toast(done);
-      navigate(to, { replace: true });
+      navigate(typeof next === "string" ? next : to, { replace: true });
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -133,7 +136,7 @@ function DepositCard({ d }: { d: FixedDeposit }) {
                 left < 0 ? "bg-bad/10 text-bad" : left <= SOON_DAYS ? "bg-saffron/30 text-ink" : "bg-line/60 text-ink-soft"
               }`}
             >
-              {left < 0 ? t("money.overdue") : left === 0 ? t("common.today") : t("money.daysLeft", { count: left })}
+              {left < 0 ? t("money.notClosed") : left === 0 ? t("common.today") : t("money.daysLeft", { count: left })}
             </span>
           </>
         )}
@@ -155,7 +158,9 @@ export function MoneyHome() {
   const inBank = sum(open.map((a) => a.balancePaise));
   const inFd = sum(active.map((d) => d.principalPaise));
   const today = todayIST();
-  const soon = active.filter((d) => dayDiff(today, d.maturityDate) <= SOON_DAYS).length;
+  const matured = active.filter((d) => d.maturityDate < today).length;
+  const soon = active.filter((d) => d.maturityDate >= today && dayDiff(today, d.maturityDate) <= SOON_DAYS).length;
+  const oldBalances = open.filter((a) => !a.balanceOn || dayDiff(a.balanceOn, today) > STALE_DAYS).length;
 
   const side = (
     <>
@@ -174,12 +179,22 @@ export function MoneyHome() {
         </div>
       </div>
       <p className="mt-2 text-sm text-ink-soft">{t("money.totalHelp")}</p>
+      {matured > 0 && (
+        <div className="mt-3">
+          <Notice>{t("money.matured", { count: matured })}</Notice>
+        </div>
+      )}
       {soon > 0 && (
         <div className="mt-3">
           <Notice tone="info">
             <CalendarClock className="mr-1.5 inline size-5 align-text-bottom" aria-hidden />
             {t("money.soon", { count: soon })}
           </Notice>
+        </div>
+      )}
+      {canManage && oldBalances > 0 && (
+        <div className="mt-3">
+          <Notice tone="info">{t("money.oldBalances", { count: oldBalances })}</Notice>
         </div>
       )}
     </>
@@ -264,13 +279,18 @@ export function AccountView() {
   const [asking, setAsking] = useState(false);
   const [amount, setAmount] = useState("");
   const [on, setOn] = useState(todayIST());
+  const [showNo, setShowNo] = useState(false);
   if (finance.isLoading) return <Shell title={t("money.account")} back={BACK}><Loading /></Shell>;
   if (!account) return <Shell title={t("money.account")} back={BACK}><Empty>{t("errors.not_found")}</Empty></Shell>;
+  const old = account.isActive && (!account.balanceOn || dayDiff(account.balanceOn, todayIST()) > STALE_DAYS);
 
   const save = (e: React.FormEvent) => {
     e.preventDefault();
     const balancePaise = rupeesToPaise(amount);
     if (balancePaise === null) return setError(t("errors.amount_required"));
+    if (account.balanceOn && on < account.balanceOn) {
+      return setError(t("errors.balance_older", { day: dayText(account.balanceOn, true) }));
+    }
     void finish(() => api.post(`/finance/accounts/${account.id}/balance`, { balancePaise, balanceOn: on }), t("common.saved"));
   };
 
@@ -279,8 +299,9 @@ export function AccountView() {
       <div className="rounded-3xl border-2 border-m-bank bg-card px-5 py-4 text-center">
         <Landmark className="mx-auto size-9 text-m-bank" aria-hidden />
         <p className="mt-1 text-4xl font-bold tabular-nums">{formatRupees(account.balancePaise)}</p>
-        <p className="text-ink-soft">
+        <p className={old ? "font-semibold text-m-slips" : "text-ink-soft"}>
           {account.balanceOn ? t("money.asOn", { day: dayText(account.balanceOn, true) }) : t("money.noBalance")}
+          {old && account.balanceOn && `. ${t("money.old")}`}
         </p>
       </div>
 
@@ -319,7 +340,14 @@ export function AccountView() {
       <dl className="mt-4 rounded-2xl border border-line bg-card px-4">
         <Fact label={t("money.bankName")}>{account.bankName}</Fact>
         {account.branch && <Fact label={t("money.branch")}>{account.branch}</Fact>}
-        {account.accountNo && <Fact label={t("money.accountNo")}>{account.accountNo}</Fact>}
+        {account.accountNo && (
+          <Fact label={t("money.accountNo")}>
+            <span className="tabular-nums">{showNo ? account.accountNo : masked(account.accountNo)}</span>
+            <button type="button" className="ml-3 min-h-11 font-semibold text-brand underline" onClick={() => setShowNo(!showNo)}>
+              {t(showNo ? "money.hideNo" : "money.showNo")}
+            </button>
+          </Fact>
+        )}
         <Fact label={t("money.kind")}>{t(`money.kinds.${account.kind}`)}</Fact>
         {!account.isActive && <Fact label={t("history.fields.status")}>{t("money.accountClosed")}</Fact>}
         {account.note && <Fact label={t("history.fields.note")}>{account.note}</Fact>}
@@ -380,6 +408,7 @@ function AccountFormInner({ existing }: { existing?: BankAccount }) {
     e.preventDefault();
     const balancePaise = amount ? rupeesToPaise(amount) : null;
     if (amount && balancePaise === null) return setError(t("errors.amount_required"));
+    if (existing?.isActive && !isActive && existing.balancePaise !== 0) return setError(t("errors.account_has_balance"));
     const data = {
       name,
       bankName,
@@ -430,7 +459,12 @@ function AccountFormInner({ existing }: { existing?: BankAccount }) {
           <TextInput value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} />
         </Field>
         {existing && (
-          <Check checked={isActive} onChange={setIsActive} label={t("money.accountOpen")} help={t("money.accountOpenHelp")} />
+          <Check
+            checked={isActive}
+            onChange={setIsActive}
+            label={t("money.accountOpen")}
+            help={existing.balancePaise !== 0 && existing.isActive ? t("money.closeNeedsZero") : t("money.accountOpenHelp")}
+          />
         )}
         {error && <Notice>{error}</Notice>}
         <Button type="submit" variant="ok" disabled={busy}>
@@ -451,21 +485,16 @@ export function DepositView() {
   const canHistory = useCan("audit.view");
   const dayText = useDayText();
   const d = finance.data?.deposits.find((x) => x.id === id);
-  const { finish, busy, error, setError } = useFinish(BACK);
   const [asking, setAsking] = useState(false);
-  const [amount, setAmount] = useState("");
-  const [on, setOn] = useState(todayIST());
   if (finance.isLoading) return <Shell title={t("money.deposit")} back={BACK}><Loading /></Shell>;
   if (!d) return <Shell title={t("money.deposit")} back={BACK}><Empty>{t("errors.not_found")}</Empty></Shell>;
 
   const left = dayDiff(todayIST(), d.maturityDate);
   const closed = d.status === "closed";
-  const close = (e: React.FormEvent) => {
-    e.preventDefault();
-    const closedPaise = rupeesToPaise(amount);
-    if (!closedPaise) return setError(t("errors.amount_required"));
-    void finish(() => api.post(`/finance/deposits/${d.id}/close`, { closedOn: on, closedPaise }), t("money.closedDone"));
-  };
+  const gain = d.closedPaise === null ? null : d.closedPaise - d.principalPaise;
+  const fd = (x: string | null) => finance.data?.deposits.find((y) => y.id === x);
+  const from = fd(d.renewedFrom);
+  const into = fd(d.renewedInto);
 
   return (
     <Shell title={t("money.deposit")} back={BACK}>
@@ -478,6 +507,7 @@ export function DepositView() {
             {left < 0 ? t("money.overdue") : left === 0 ? t("money.maturesToday") : t("money.daysLeft", { count: left })}
           </p>
         )}
+        {closed && <p className="mt-1 font-semibold text-ink-soft">{t(into ? "money.renewedTag" : "money.closedTag")}</p>}
       </div>
 
       <dl className="mt-4 rounded-2xl border border-line bg-card px-4">
@@ -488,11 +518,31 @@ export function DepositView() {
         {d.maturityPaise !== null && <Fact label={t("money.maturityAmount")}>{formatRupees(d.maturityPaise)}</Fact>}
         {closed && <Fact label={t("money.closedDay")}>{dayText(d.closedOn ?? d.maturityDate, true)}</Fact>}
         {closed && <Fact label={t("money.cameBack")}>{formatRupees(d.closedPaise ?? 0)}</Fact>}
-        {closed && d.closedPaise !== null && (
-          <Fact label={t("money.interest")}>{formatRupees(d.closedPaise - d.principalPaise)}</Fact>
+        {gain !== null && (
+          <Fact label={t(gain < 0 ? "money.lost" : "money.interest")}>
+            <span className={gain < 0 ? "text-bad" : ""}>{formatRupees(Math.abs(gain))}</span>
+          </Fact>
         )}
         {d.note && <Fact label={t("history.fields.note")}>{d.note}</Fact>}
       </dl>
+
+      {(from || into) && (
+        <>
+          <SectionTitle>{t("money.fdHistory")}</SectionTitle>
+          <div className="space-y-2">
+            {from && (
+              <Link to={`/money/fd/${from.id}`} className={plainLink}>
+                {t("money.renewedFrom", { amount: formatRupees(from.principalPaise), day: dayText(from.startDate, true) })}
+              </Link>
+            )}
+            {into && (
+              <Link to={`/money/fd/${into.id}`} className={plainLink}>
+                {t("money.renewedInto", { amount: formatRupees(into.principalPaise), day: dayText(into.maturityDate, true) })}
+              </Link>
+            )}
+          </div>
+        </>
+      )}
 
       {d.attachmentIds.length > 0 && (
         <>
@@ -517,30 +567,12 @@ export function DepositView() {
             </Link>
           </>
         )}
-        {asking && (
-          <form className="space-y-4 rounded-2xl border-2 border-ok bg-card p-4" onSubmit={close}>
-            <p className="text-ink-soft">{t("money.closeHelp")}</p>
-            <Field label={`${t("money.cameBack")} (₹)`} help={t("money.cameBackHelp")}>
-              <TextInput
-                autoFocus
-                inputMode="decimal"
-                value={amount}
-                onChange={onlyMoney(setAmount)}
-                className="text-2xl font-bold tabular-nums"
-              />
-            </Field>
-            <div>
-              <p className="mb-1.5 font-semibold">{t("money.closedDay")}</p>
-              <DayChoice value={on} onChange={setOn} />
-            </div>
-            {error && <Notice>{error}</Notice>}
-            <Button type="submit" variant="ok" disabled={busy}>
-              {t("money.closeDeposit")}
-            </Button>
-            <Button variant="plain" onClick={() => setAsking(false)}>
-              {t("common.back")}
-            </Button>
-          </form>
+        {asking && <CloseDeposit d={d} onBack={() => setAsking(false)} />}
+        {canManage && closed && (
+          <Link to={`/money/fd/${d.id}/edit`} className={plainLink}>
+            <Pencil className="size-5" aria-hidden />
+            {t("money.editNote")}
+          </Link>
         )}
         {canHistory && (
           <Link to={`/history?entity=deposit&entityId=${d.id}`} className={plainLink}>
@@ -550,6 +582,127 @@ export function DepositView() {
         )}
       </div>
     </Shell>
+  );
+}
+
+/** Records an FD that matured or was broken: the money came back, or the bank renewed it into a new FD. */
+function CloseDeposit({ d, onBack }: { d: FixedDeposit; onBack: () => void }) {
+  const { t } = useTranslation();
+  const { finish, busy, error, setError } = useFinish(BACK);
+  const [renewed, setRenewed] = useState(false);
+  const [amount, setAmount] = useState(rupees(d.maturityPaise));
+  const [on, setOn] = useState(d.maturityDate < todayIST() ? d.maturityDate : todayIST());
+  const [newPrincipal, setNewPrincipal] = useState("");
+  const [newMaturityDate, setNewMaturityDate] = useState("");
+  const [newRate, setNewRate] = useState(d.rateBp !== null ? String(d.rateBp / 100) : "");
+  const [newMaturity, setNewMaturity] = useState("");
+  // A renewed FD usually gets a new receipt number, so it is not copied over.
+  const [newFdNo, setNewFdNo] = useState("");
+  // Less back than was put in is unusual (an FD broken early with a penalty), so it is asked twice.
+  const [sure, setSure] = useState(false);
+  const closedPaise = rupeesToPaise(amount);
+  const less = closedPaise !== null && closedPaise < d.principalPaise;
+
+  const close = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!closedPaise) return setError(t("errors.amount_required"));
+    if (on < d.startDate) return setError(t("errors.bad_dates"));
+    if (less && !sure) {
+      setSure(true);
+      return setError(t("money.lessThanPut", { amount: formatRupees(d.principalPaise - closedPaise) }));
+    }
+    let renew = null;
+    if (renewed) {
+      const principalPaise = newPrincipal ? rupeesToPaise(newPrincipal) : closedPaise;
+      if (!principalPaise) return setError(t("errors.amount_required"));
+      if (!newMaturityDate) return setError(t("errors.maturity_required"));
+      if (newMaturityDate <= on) return setError(t("errors.bad_dates"));
+      const rateNumber = newRate ? Number(newRate) : null;
+      if (rateNumber !== null && (!Number.isFinite(rateNumber) || rateNumber > 50)) return setError(t("errors.invalid_input"));
+      renew = {
+        fdNo: newFdNo.trim() || null,
+        principalPaise,
+        rateBp: rateNumber === null ? null : Math.round(rateNumber * 100),
+        maturityDate: newMaturityDate,
+        maturityPaise: newMaturity ? rupeesToPaise(newMaturity) : null,
+      };
+    }
+    void finish(async () => {
+      const out = await api.post<{ renewedInto: string | null }>(`/finance/deposits/${d.id}/close`, { closedOn: on, closedPaise, renew });
+      // After a renewal the new FD is shown, so its details can be checked.
+      return out.renewedInto ? `/money/fd/${out.renewedInto}` : undefined;
+    }, t(renewed ? "money.renewedDone" : "money.closedDone"));
+  };
+
+  return (
+    <form className="space-y-4 rounded-2xl border-2 border-ok bg-card p-4" onSubmit={close}>
+      <div>
+        <p className="mb-1.5 font-semibold">{t("money.whatHappened")}</p>
+        <Choices
+          value={renewed ? "renew" : "back"}
+          onChange={(v) => setRenewed(v === "renew")}
+          options={[
+            { value: "back", label: t("money.moneyBack") },
+            { value: "renew", label: t("money.renewedChoice") },
+          ]}
+        />
+      </div>
+      <Field label={`${t("money.cameBack")} (₹)`} help={t(renewed ? "money.cameBackRenewHelp" : "money.cameBackHelp")}>
+        <TextInput
+          inputMode="decimal"
+          value={amount}
+          onChange={(e) => {
+            setSure(false);
+            onlyMoney(setAmount)(e);
+          }}
+          className="text-2xl font-bold tabular-nums"
+        />
+      </Field>
+      {d.maturityPaise !== null && closedPaise !== null && closedPaise !== d.maturityPaise && (
+        <p className="text-sm font-semibold text-m-slips">
+          {t(closedPaise < d.maturityPaise ? "money.lessThanExpected" : "money.moreThanExpected", {
+            amount: formatRupees(Math.abs(closedPaise - d.maturityPaise)),
+          })}
+        </p>
+      )}
+      <div>
+        <p className="mb-1.5 font-semibold">{t("money.closedDay")}</p>
+        <DayChoice value={on} onChange={setOn} />
+      </div>
+      {renewed && (
+        <div className="space-y-4 rounded-2xl border border-line p-3">
+          <p className="font-bold">{t("money.newFd")}</p>
+          <Field label={`${t("money.principal")} (₹)`} help={t("money.newPrincipalHelp")}>
+            <TextInput inputMode="decimal" value={newPrincipal} placeholder={amount} onChange={onlyMoney(setNewPrincipal)} />
+          </Field>
+          <Field label={t("money.maturityDate")}>
+            <input
+              type="date"
+              value={newMaturityDate}
+              min={on}
+              onChange={(e) => setNewMaturityDate(e.target.value)}
+              className={inputClass}
+            />
+          </Field>
+          <Field label={`${t("money.rate")} (%)`}>
+            <TextInput inputMode="decimal" value={newRate} onChange={onlyMoney(setNewRate)} maxLength={5} />
+          </Field>
+          <Field label={`${t("money.maturityAmount")} (₹)`} help={t("money.maturityAmountHelp")}>
+            <TextInput inputMode="decimal" value={newMaturity} onChange={onlyMoney(setNewMaturity)} />
+          </Field>
+          <Field label={t("money.fdNo")}>
+            <TextInput value={newFdNo} onChange={(e) => setNewFdNo(e.target.value)} maxLength={40} />
+          </Field>
+        </div>
+      )}
+      {error && <Notice>{error}</Notice>}
+      <Button type="submit" variant="ok" disabled={busy}>
+        {t(renewed ? "money.saveRenewed" : "money.closeDeposit")}
+      </Button>
+      <Button variant="plain" onClick={onBack}>
+        {t("common.back")}
+      </Button>
+    </form>
   );
 }
 
@@ -577,14 +730,23 @@ function DepositFormInner({ existing, banks }: { existing?: FixedDeposit; banks:
   const [note, setNote] = useState(existing?.note ?? "");
   const [photos, setPhotos] = useState<string[]>(existing?.attachmentIds ?? []);
 
+  // A closed FD is settled: only its number, note and photos can still be fixed.
+  const settled = existing?.status === "closed";
+
   const save = (e: React.FormEvent) => {
     e.preventDefault();
+    if (settled && existing) {
+      const data = { fdNo: fdNo.trim() || null, note: note.trim() || null, attachmentIds: photos };
+      return void finish(() => api.patch(`/finance/deposits/${existing.id}`, data), t("common.saved"));
+    }
     const principalPaise = rupeesToPaise(principal);
     if (!principalPaise) return setError(t("errors.amount_required"));
     if (!maturityDate) return setError(t("errors.maturity_required"));
     if (maturityDate <= startDate) return setError(t("errors.bad_dates"));
     const rateNumber = rate ? Number(rate) : null;
     if (rateNumber !== null && (!Number.isFinite(rateNumber) || rateNumber > 50)) return setError(t("errors.invalid_input"));
+    const maturityPaise = maturity ? rupeesToPaise(maturity) : null;
+    if (maturityPaise !== null && maturityPaise < principalPaise) return setError(t("errors.maturity_below_principal"));
     const data = {
       bankName,
       fdNo: fdNo.trim() || null,
@@ -592,7 +754,7 @@ function DepositFormInner({ existing, banks }: { existing?: FixedDeposit; banks:
       rateBp: rateNumber === null ? null : Math.round(rateNumber * 100),
       startDate,
       maturityDate,
-      maturityPaise: maturity ? rupeesToPaise(maturity) : null,
+      maturityPaise,
       note: note.trim() || null,
       attachmentIds: photos,
     };
@@ -605,37 +767,39 @@ function DepositFormInner({ existing, banks }: { existing?: FixedDeposit; banks:
   return (
     <Shell title={t(existing ? "money.editDeposit" : "money.addDeposit")} back={back}>
       <form className="space-y-5" onSubmit={save}>
-        <Field label={t("money.bankName")}>
-          <TextInput value={bankName} onChange={(e) => setBankName(e.target.value)} required maxLength={80} list="banks" />
-          <datalist id="banks">
-            {banks.map((b) => (
-              <option key={b} value={b} />
-            ))}
-          </datalist>
-        </Field>
-        <Field label={`${t("money.principal")} (₹)`}>
-          <TextInput inputMode="decimal" value={principal} onChange={onlyMoney(setPrincipal)} className="text-2xl font-bold tabular-nums" />
-        </Field>
-        <Field label={t("money.startDate")}>
-          <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required className={inputClass} />
-        </Field>
-        <Field label={t("money.maturityDate")} help={t("money.maturityHelp")}>
-          <input
-            type="date"
-            value={maturityDate}
-            min={startDate}
-            onChange={(e) => setMaturityDate(e.target.value)}
-            className={inputClass}
-          />
-        </Field>
+        <div hidden={settled} className="space-y-5">
+          <Field label={t("money.bankName")}>
+            <TextInput value={bankName} onChange={(e) => setBankName(e.target.value)} required={!settled} maxLength={80} list="banks" />
+            <datalist id="banks">
+              {banks.map((b) => (
+                <option key={b} value={b} />
+              ))}
+            </datalist>
+          </Field>
+          <Field label={`${t("money.principal")} (₹)`}>
+            <TextInput inputMode="decimal" value={principal} onChange={onlyMoney(setPrincipal)} className="text-2xl font-bold tabular-nums" />
+          </Field>
+          <Field label={t("money.startDate")}>
+            <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required={!settled} className={inputClass} />
+          </Field>
+          <Field label={t("money.maturityDate")} help={t("money.maturityHelp")}>
+            <input
+              type="date"
+              value={maturityDate}
+              min={startDate}
+              onChange={(e) => setMaturityDate(e.target.value)}
+              className={inputClass}
+            />
+          </Field>
+          <Field label={`${t("money.rate")} (%)`}>
+            <TextInput inputMode="decimal" value={rate} onChange={onlyMoney(setRate)} maxLength={5} />
+          </Field>
+          <Field label={`${t("money.maturityAmount")} (₹)`} help={t("money.maturityAmountHelp")}>
+            <TextInput inputMode="decimal" value={maturity} onChange={onlyMoney(setMaturity)} />
+          </Field>
+        </div>
         <Field label={t("money.fdNo")}>
           <TextInput value={fdNo} onChange={(e) => setFdNo(e.target.value)} maxLength={40} />
-        </Field>
-        <Field label={`${t("money.rate")} (%)`}>
-          <TextInput inputMode="decimal" value={rate} onChange={onlyMoney(setRate)} maxLength={5} />
-        </Field>
-        <Field label={`${t("money.maturityAmount")} (₹)`} help={t("money.maturityAmountHelp")}>
-          <TextInput inputMode="decimal" value={maturity} onChange={onlyMoney(setMaturity)} />
         </Field>
         <div>
           <p className="mb-1.5 font-semibold">{t("money.receipt")}</p>

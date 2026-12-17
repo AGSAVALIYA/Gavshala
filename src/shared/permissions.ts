@@ -121,7 +121,8 @@ export const DEFAULT_ROLES: readonly DefaultRole[] = [
     ],
   },
   { key: "doctor", nameGu: "ડૉક્ટર", nameEn: "Doctor", permissions: ["cattle.record", "expenses.add"] },
-  { key: "team_lead", nameGu: "મંડળ આગેવાન", nameEn: "Team lead", permissions: ["expenses.add", "slips.fill", "events.manage", "assets.manage"] },
+  // A mandal lead manages their own mandal's equipment without "assets.manage" (see canManageAsset).
+  { key: "team_lead", nameGu: "મંડળ આગેવાન", nameEn: "Team lead", permissions: ["expenses.add", "slips.fill", "events.manage"] },
   {
     key: "event_lead",
     nameGu: "કાર્યક્રમ આગેવાન",

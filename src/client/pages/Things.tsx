@@ -29,6 +29,7 @@ import {
   useItems,
   useLabel,
   useLists,
+  useMe,
   usePeople,
   usePlaces,
   useTeams,
@@ -46,14 +47,23 @@ const conditionBadge: Record<Asset["condition"], string> = {
   unusable: "bg-bad/10 text-bad",
 };
 
+/** The mandals the logged-in member leads; a lead looks after those mandals' equipment. */
+function useLedTeams() {
+  const me = useMe();
+  const teams = useTeams();
+  return (teams.data ?? []).filter((x) => x.isActive && !!me.data && x.leadPersonId === me.data.personId);
+}
+
 /** One thing in a list: what it is, who keeps it, and whether it needs repair. */
-export function ThingRow({ a, canManage }: { a: Asset; canManage: boolean }) {
+export function ThingRow({ a, canManage = a.canManage }: { a: Asset; canManage?: boolean }) {
   const { t } = useTranslation();
   const people = usePeople();
   const lists = useLists();
   const label = useLabel();
   const keeper = people.data?.find((p) => p.id === a.withPersonId);
   const kind = lists.data?.find((i) => i.id === a.kindId);
+  // Equipment left with someone who has since left needs a new keeper.
+  const keeperGone = a.isActive && keeper && !keeper.isActive;
   const body = (
     <>
       <span className="min-w-0 flex-1">
@@ -66,6 +76,7 @@ export function ThingRow({ a, canManage }: { a: Asset; canManage: boolean }) {
             .filter(Boolean)
             .join(", ")}
         </span>
+        {keeperGone && <span className="block text-sm font-semibold leading-snug text-bad">{t("things.keeperLeft")}</span>}
         {a.note && <span className="block text-sm leading-snug text-ink-soft">{a.note}</span>}
       </span>
       {a.condition !== "good" && (
@@ -93,22 +104,32 @@ export function ThingList() {
   const teams = useTeams();
   const label = useLabel();
   const canManage = useCan("assets.manage");
+  const led = useLedTeams();
+  const canAdd = canManage || led.length > 0;
   const [where, setWhere] = useState<string>("all");
   if (assets.isLoading) return <Shell title={t("things.title")} back="/"><Loading /></Shell>;
 
-  const all = (assets.data ?? []).filter((a) => a.isActive || canManage);
+  // Things no longer owned stay visible to whoever may change them, so a mistake can be undone.
+  const all = (assets.data ?? []).filter((a) => a.isActive || a.canManage);
   // One group per place and mandal that owns something, then whatever belongs to the trust as a whole.
   const groups = [
     ...(places.data ?? []).map((p) => ({ key: `p:${p.id}`, name: label(p), items: all.filter((a) => a.placeId === p.id) })),
     ...(teams.data ?? []).map((x) => ({ key: `t:${x.id}`, name: label(x), items: all.filter((a) => !a.placeId && a.teamId === x.id) })),
     { key: "none", name: t("things.common"), items: all.filter((a) => !a.placeId && !a.teamId) },
   ].filter((g) => g.items.length > 0);
-  const shown = where === "all" ? groups : groups.filter((g) => g.key === where);
   const toRepair = all.filter((a) => a.isActive && a.condition !== "good").length;
+  const shown =
+    where === "all"
+      ? groups
+      : where === "repair"
+        ? groups
+            .map((g) => ({ ...g, items: g.items.filter((a) => a.isActive && a.condition !== "good") }))
+            .filter((g) => g.items.length > 0)
+        : groups.filter((g) => g.key === where);
 
   const side = (
     <>
-      {canManage && (
+      {canAdd && (
         <Link to="/things/new" className={bigLink}>
           <Plus className="size-7" aria-hidden />
           {t("things.add")}
@@ -120,12 +141,16 @@ export function ThingList() {
             {t("things.count", { count: all.filter((a) => a.isActive).length })}
             {toRepair > 0 && `, ${t("things.toRepair", { count: toRepair })}`}
           </p>
-          {groups.length > 1 && (
+          {(groups.length > 1 || toRepair > 0) && (
             <div className="mt-3">
               <Choices
                 value={where}
                 onChange={setWhere}
-                options={[{ value: "all", label: t("things.all") }, ...groups.map((g) => ({ value: g.key, label: g.name }))]}
+                options={[
+                  { value: "all", label: t("things.all") },
+                  ...(toRepair > 0 ? [{ value: "repair", label: t("things.needRepair") }] : []),
+                  ...groups.map((g) => ({ value: g.key, label: g.name })),
+                ]}
               />
             </div>
           )}
@@ -148,7 +173,7 @@ export function ThingList() {
               <ul className="space-y-2">
                 {g.items.map((a) => (
                   <li key={a.id}>
-                    <ThingRow a={a} canManage={canManage} />
+                    <ThingRow a={a} />
                   </li>
                 ))}
               </ul>
@@ -183,6 +208,8 @@ function ThingFormInner({ existing }: { existing?: Asset }) {
   const kinds = useItems("asset_kind");
   const label = useLabel();
   const canHistory = useCan("audit.view");
+  const canAll = useCan("assets.manage");
+  const led = useLedTeams();
   const fromTeam = params.get("team");
   const back = fromTeam ? `/teams/${fromTeam}` : BACK;
 
@@ -202,14 +229,19 @@ function ThingFormInner({ existing }: { existing?: Asset }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // A lead of one mandal adds things to that mandal without having to choose it.
+  const ownerShown = owner ?? (!canAll && led.length === 1 ? `t:${led[0]?.id}` : null);
+
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!quantity) return setError(t("errors.invalid_input"));
+    // A mandal lead must say which of their mandals it belongs to.
+    if (!canAll && !ownerShown) return setError(t("things.chooseMandal"));
     const data = {
       name,
       kindId,
-      placeId: owner?.startsWith("p:") ? owner.slice(2) : null,
-      teamId: owner?.startsWith("t:") ? owner.slice(2) : null,
+      placeId: ownerShown?.startsWith("p:") ? ownerShown.slice(2) : null,
+      teamId: ownerShown?.startsWith("t:") ? ownerShown.slice(2) : null,
       withPersonId: withPersonId || null,
       quantity,
       condition,
@@ -233,6 +265,15 @@ function ThingFormInner({ existing }: { existing?: Asset }) {
   };
 
   const active = (people.data ?? []).filter((p) => p.isActive || p.id === withPersonId);
+  const keeperGone = people.data?.find((p) => p.id === withPersonId && !p.isActive);
+  // A mandal lead can only keep things in the mandal they lead.
+  const owners = canAll
+    ? [
+        ...(places.data ?? []).filter((p) => p.isActive).map((p) => ({ value: `p:${p.id}` as string | null, label: label(p) })),
+        ...(teams.data ?? []).filter((x) => x.isActive).map((x) => ({ value: `t:${x.id}` as string | null, label: label(x) })),
+        { value: null, label: t("things.common") },
+      ]
+    : led.map((x) => ({ value: `t:${x.id}` as string | null, label: label(x) }));
   return (
     <Shell title={t(existing ? "things.editTitle" : "things.add")} back={back}>
       <form className="space-y-5" onSubmit={save}>
@@ -255,15 +296,7 @@ function ThingFormInner({ existing }: { existing?: Asset }) {
         )}
         <div>
           <p className="mb-1.5 font-semibold">{t("things.owner")}</p>
-          <Choices
-            value={owner}
-            onChange={setOwner}
-            options={[
-              ...(places.data ?? []).filter((p) => p.isActive).map((p) => ({ value: `p:${p.id}` as string | null, label: label(p) })),
-              ...(teams.data ?? []).filter((x) => x.isActive).map((x) => ({ value: `t:${x.id}` as string | null, label: label(x) })),
-              { value: null, label: t("things.common") },
-            ]}
-          />
+          <Choices value={ownerShown} onChange={setOwner} options={owners} />
         </div>
         <Field label={t("things.with")} help={t("things.withHelp")}>
           <select value={withPersonId} onChange={(e) => setWithPersonId(e.target.value)} className={inputClass}>
@@ -271,10 +304,12 @@ function ThingFormInner({ existing }: { existing?: Asset }) {
             {active.map((p) => (
               <option key={p.id} value={p.id}>
                 {fullName(p.name, p.honorific)}
+                {p.isActive ? "" : ` (${t("things.hasLeft")})`}
               </option>
             ))}
           </select>
         </Field>
+        {keeperGone && <Notice>{t("things.keeperLeft")}</Notice>}
         <div>
           <p className="mb-1.5 font-semibold">{t("things.condition")}</p>
           <Choices
