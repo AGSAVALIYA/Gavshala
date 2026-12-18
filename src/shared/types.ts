@@ -83,6 +83,8 @@ export interface LandParcel {
   /** Photos of the papers. Empty for members who may not see them; `paperCount` still says how many there are. */
   attachmentIds: string[];
   paperCount: number;
+  /** The boundary drawn on the map, corner by corner as [latitude, longitude]; null until drawn. */
+  boundary: [number, number][] | null;
 }
 
 /** One application for the per-animal government aid. */

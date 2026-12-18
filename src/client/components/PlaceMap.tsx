@@ -1,7 +1,9 @@
 import L from "leaflet";
-import "leaflet/dist/leaflet.css";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { baseMap, type MapShape, shapeStyle } from "./mapBase";
+
+export type { MapShape } from "./mapBase";
 
 export interface MapPoint {
   id: string;
@@ -25,18 +27,28 @@ const pin = (on: boolean) =>
 /**
  * A map with a pin for each place. Tapping a pin tells the screen which place was chosen;
  * with `onPick`, tapping the map itself puts the pin there (for setting a place's position).
+ * `shapes` are pieces of land drawn as filled outlines; tapping one tells `onShape` which.
+ * `fitTo` frames the map on those spots instead of on the pins.
  */
 export default function PlaceMap({
   points,
   selected,
   onSelect,
   onPick,
+  shapes = [],
+  selectedShape,
+  onShape,
+  fitTo,
   className = "h-72",
 }: {
   points: MapPoint[];
   selected?: string | null;
   onSelect?: (id: string) => void;
   onPick?: (lat: number, lng: number) => void;
+  shapes?: MapShape[];
+  selectedShape?: string | null;
+  onShape?: (id: string) => void;
+  fitTo?: [number, number][];
   className?: string;
 }) {
   const { t } = useTranslation();
@@ -45,23 +57,20 @@ export default function PlaceMap({
   const [noTiles, setNoTiles] = useState(false);
   const map = useRef<L.Map | null>(null);
   const layer = useRef<L.LayerGroup | null>(null);
-  const handlers = useRef({ onSelect, onPick });
-  handlers.current = { onSelect, onPick };
-  // The map is framed again only when the places themselves move, not on every tap.
-  const frame = points.map((p) => `${p.lat},${p.lng}`).join("|");
+  const shapeLayer = useRef<L.LayerGroup | null>(null);
+  const handlers = useRef({ onSelect, onPick, onShape });
+  handlers.current = { onSelect, onPick, onShape };
+  // The map is framed again only when the places (or the spots asked for) move, not on every tap.
+  const spots: [number, number][] = fitTo?.length ? fitTo : points.map((p) => [p.lat, p.lng]);
+  const frame = spots.map(([lat, lng]) => `${lat},${lng}`).join("|");
+  const drawn = shapes.map((s) => `${s.id}:${s.colour}:${s.corners.join(";")}`).join("|");
 
   useEffect(() => {
     if (!box.current) return;
-    // Gariyadhar taluka, for a map that has no pin yet.
-    const m = L.map(box.current, { scrollWheelZoom: false }).setView([21.54, 71.58], 11);
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-    })
-      .on("tileerror", () => setNoTiles(true))
-      .on("tileload", () => setNoTiles(false))
-      .addTo(m);
+    const m = baseMap(box.current, (ok) => setNoTiles(!ok));
     m.on("click", (e) => handlers.current.onPick?.(e.latlng.lat, e.latlng.lng));
+    // The land goes under the pins, so a pin on its own land can still be tapped.
+    shapeLayer.current = L.layerGroup().addTo(m);
     layer.current = L.layerGroup().addTo(m);
     map.current = m;
     return () => {
@@ -72,11 +81,30 @@ export default function PlaceMap({
 
   useEffect(() => {
     const m = map.current;
-    if (!m || !points.length) return;
-    if (points.length === 1) m.setView([points[0]!.lat, points[0]!.lng], 15);
-    else m.fitBounds(L.latLngBounds(points.map((p) => [p.lat, p.lng])), { paddingTopLeft: [50, 80], paddingBottomRight: [50, 30], maxZoom: 15 });
+    if (!m || !spots.length) return;
+    // Without the zoom animation: Leaflet drops a new view asked for while one is still zooming,
+    // so a quick second tap on a place would leave the map where it was.
+    if (spots.length === 1) m.setView(spots[0]!, 15, { animate: false });
+    else m.fitBounds(L.latLngBounds(spots), { paddingTopLeft: [40, 60], paddingBottomRight: [40, 30], maxZoom: 17, animate: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [frame]);
+
+  useEffect(() => {
+    const group = shapeLayer.current;
+    if (!group) return;
+    group.clearLayers();
+    for (const s of shapes) {
+      L.polygon(s.corners, { ...shapeStyle(s.colour, s.id === selectedShape), className: `land-shape land-shape-${s.id}` })
+        .bindTooltip(s.name, { sticky: true })
+        .on("click", (e) => {
+          // Tapping a piece of land opens it; it does not count as a tap on the map below.
+          L.DomEvent.stopPropagation(e);
+          handlers.current.onShape?.(s.id);
+        })
+        .addTo(group);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drawn, selectedShape]);
 
   useEffect(() => {
     const group = layer.current;

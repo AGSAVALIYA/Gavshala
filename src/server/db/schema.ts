@@ -604,6 +604,8 @@ export const landParcels = sqliteTable("land_parcels", {
   fromWhom: text("from_whom"),
   note: text("note"),
   uses: text("uses", { mode: "json" }).$type<LandUse[]>().notNull().default([]),
+  /** The boundary drawn on the map: up to 100 [latitude, longitude] corners in order. Null until drawn. */
+  boundary: text("boundary", { mode: "json" }).$type<[number, number][]>(),
   isActive: bool("is_active").notNull().default(true),
   ...stamps,
 });

@@ -83,6 +83,7 @@ if ((await api("GET", "/land")).length) {
 } else {
   await seedLand();
 }
+await seedBoundaries();
 
 if ((await api("GET", "/aid")).length) {
   console.log("Aid claims are already here.");
@@ -985,6 +986,43 @@ async function seedLand() {
   ];
   for (const p of parcels) if (p.placeId) await manager("POST", "/land", { village: "વીરડી", areaUnit: "vigha", ...p });
   console.log("  + land: 4 pieces across the two places with their uses and one paper; rough demo map pins for both places");
+}
+
+/**
+ * Made-up boundaries for the four demo pieces of land, so the map has shapes to show. Like the pins,
+ * they are rough shapes near Virdi for the demo only, not the real fields: the real ones are walked
+ * or drawn on the land's own screen. Corners are metres east and north of the place's pin. Three are
+ * drawn close to the size on their papers; the river field is drawn about a quarter bigger, so the
+ * screen's "the drawing does not match the papers" note can be seen. Only land without a boundary
+ * is given one, so running the seed again changes nothing.
+ */
+async function seedBoundaries() {
+  const pins = Object.fromEntries((await api("GET", "/places")).map((p) => [p.id, p]));
+  const shapes = {
+    "ગૌશાળાની મુખ્ય જમીન": [0, 0, [[-80, -70], [75, -75], [85, 60], [-10, 85], [-85, 55]]],
+    "નદી કાંઠાનું ખેતર": [-300, 250, [[-76, -51], [76, -69], [88, 51], [-69, 63]]],
+    "નંદીશાળાની જમીન": [0, 0, [[-52, -47], [52, -42], [47, 47], [-47, 52]]],
+    "ભાડાનું ગોચર": [250, 180, [[-93, -52], [83, -62], [98, 31], [21, 72], [-88, 57]]],
+  };
+  const manager = client();
+  await manager("POST", "/auth/login", { phone: "9000000004", pin: DEMO_PIN });
+  let drawn = 0;
+  for (const land of await manager("GET", "/land")) {
+    const pin = pins[land.placeId];
+    const shape = shapes[land.name];
+    if (land.boundary || !shape || pin?.lat == null || pin?.lng == null) continue;
+    const [east, north, corners] = shape;
+    // About 111,320 metres to a degree of latitude; a degree of longitude is shorter by cos(latitude).
+    const perLat = 111_320;
+    const perLng = perLat * Math.cos((pin.lat * Math.PI) / 180);
+    const boundary = corners.map(([x, y]) => [
+      Math.round((pin.lat + (north + y) / perLat) * 1e6) / 1e6,
+      Math.round((pin.lng + (east + x) / perLng) * 1e6) / 1e6,
+    ]);
+    await manager("PATCH", `/land/${land.id}`, { boundary });
+    drawn++;
+  }
+  if (drawn) console.log(`  + land boundaries: ${drawn} rough made-up shapes near the demo pins`);
 }
 
 /** Two aid claims worked out from the register: the older one paid, the newer one awaited. */

@@ -92,6 +92,13 @@
       "when": 1797497884220,
       "tag": "0012_money_pay_things",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1797606582738,
+      "tag": "0013_land_boundary",
+      "breakpoints": true
     }
   ]
 }

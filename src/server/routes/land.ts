@@ -39,6 +39,7 @@ const toParcel = (r: Parcel, files: { id: string; entity: string | null; entityI
     fromWhom: r.fromWhom,
     note: r.note,
     uses: r.uses,
+    boundary: r.boundary ?? null,
     isActive: r.isActive,
     attachmentIds: seesPapers ? papers : [],
     paperCount: papers.length,

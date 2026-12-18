@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isDay } from "./dates";
+import { crossesItself, INDIA, MAX_CORNERS, MAX_DRAWN_SQM, polygonSqm } from "./land";
 import { normalizePhone } from "./phone";
 import { isCycle } from "./slips";
 import { isValidPin, isWeakPin } from "./pin";
@@ -481,6 +482,23 @@ const landUse = z.object({
   areaUnit: z.enum(AREA_UNITS),
   note: z.string().trim().max(120).nullable().default(null),
 });
+/**
+ * The boundary drawn on the map: corners in order, as [latitude, longitude]. It must be a real
+ * shape (three corners or more, not crossing itself) inside India and not absurdly big.
+ */
+export const boundarySchema = z
+  .array(
+    z.tuple([
+      z.number().min(INDIA.minLat, "boundary_outside").max(INDIA.maxLat, "boundary_outside"),
+      z.number().min(INDIA.minLng, "boundary_outside").max(INDIA.maxLng, "boundary_outside"),
+    ]),
+  )
+  .min(3, "boundary_too_few")
+  .max(MAX_CORNERS, "boundary_too_many")
+  .refine((c) => !crossesItself(c), "boundary_crosses")
+  // Corners in one straight line enclose nothing.
+  .refine((c) => polygonSqm(c) >= 1, "boundary_too_small")
+  .refine((c) => polygonSqm(c) <= MAX_DRAWN_SQM, "boundary_too_big");
 const landFields = z.object({
   placeId: z.string().min(1, "place_required"),
   name,
@@ -495,6 +513,8 @@ const landFields = z.object({
   isActive: z.boolean(),
   /** Photos of the papers (7/12, 8-A, lease or gift deed). */
   attachmentIds: z.array(z.string()).max(8),
+  /** Empty until someone draws it. */
+  boundary: boundarySchema.nullable(),
 });
 export const landSchema = landFields.extend({
   surveyNo: landFields.shape.surveyNo.default(null),
@@ -505,6 +525,7 @@ export const landSchema = landFields.extend({
   uses: landFields.shape.uses.default([]),
   isActive: z.boolean().default(true),
   attachmentIds: landFields.shape.attachmentIds.default([]),
+  boundary: landFields.shape.boundary.default(null),
 });
 export const landPatchSchema = landFields.partial();
 

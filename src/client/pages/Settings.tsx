@@ -749,6 +749,7 @@ export function HistoryList() {
     if (key === "ownership") return word([`land.ownership.${v}`]);
     if (key === "areaUnit") return word([`land.units.${v}`]);
     if (key === "areaValue") return areaNumber(Number(v));
+    if (key === "boundary" && Array.isArray(v)) return t("land.shape.corners", { count: v.length });
     if (key === "uses" && Array.isArray(v)) {
       return (
         (v as LandUse[])

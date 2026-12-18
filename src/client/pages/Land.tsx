@@ -1,11 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { History, MapPin, Navigation, Pencil, Plus, X } from "lucide-react";
-import { Component, lazy, type ReactNode, Suspense, useState } from "react";
+import { History, MapPin, Navigation, Pencil, Plus, Spline, X } from "lucide-react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { areaNumber, fromSqm, numberTyping, overUsed, parseArea, toSqm, usedSqm } from "../../shared/land";
 import { AREA_UNITS, OWNERSHIPS } from "../../shared/schemas";
 import type { AreaUnit, LandParcel, Place } from "../../shared/types";
+import { type ColourBy, DrawnArea, Legend, OWNERSHIP_COLOUR, ParcelPeek, SafeMap, useLandColours } from "../components/LandMaps";
 import { PhotoPicker, PhotoRow } from "../components/Photos";
 import { Shell } from "../components/Shell";
 import {
@@ -27,31 +28,6 @@ import {
 } from "../components/ui";
 import { api } from "../lib/api";
 import { useCan, useCattleSummary, useErrorText, useItems, useLabel, useLand, useLists, usePeople, usePlaces } from "../lib/data";
-
-// The map library is big and only this part of the app needs it, so it is fetched when first shown.
-const PlaceMap = lazy(() => import("../components/PlaceMap"));
-
-/** If the map cannot be fetched (no internet on first use), the rest of the page must still work. */
-class MapGuard extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
-  static getDerivedStateFromError() {
-    return { failed: true };
-  }
-  render() {
-    return this.state.failed ? this.props.fallback : this.props.children;
-  }
-}
-
-function SafeMap(props: Parameters<typeof PlaceMap>[0]) {
-  const { t } = useTranslation();
-  return (
-    <MapGuard fallback={<Notice tone="info">{t("land.mapFailed")}</Notice>}>
-      <Suspense fallback={<Loading />}>
-        <PlaceMap {...props} />
-      </Suspense>
-    </MapGuard>
-  );
-}
 
 const BACK = "/land";
 const bigLinkClass = bigLink("bg-m-land border-m-land-deep");
@@ -85,6 +61,9 @@ export function LandHome() {
   const canManage = useCan("land.manage");
   const canPlace = useCan("places.manage");
   const [picked, setPicked] = useState<string | null>(null);
+  // A piece of land tapped on the map, and what the colours on the map stand for.
+  const [peek, setPeek] = useState<string | null>(null);
+  const [colourBy, setColourBy] = useState<ColourBy>("ownership");
 
   const all = land.data ?? [];
   const active = all.filter((p) => p.isActive);
@@ -94,6 +73,21 @@ export function LandHome() {
   const points = open.flatMap((p) => (p.lat !== null && p.lng !== null ? [{ id: p.id, name: label(p), lat: p.lat, lng: p.lng }] : []));
   const offMap = open.filter((p) => p.lat === null || p.lng === null);
   const chosen = open.find((p) => p.id === (picked ?? points[0]?.id));
+  // Land still with the Gavshala at a place in use, with its boundary drawn.
+  const drawn = active.filter((p) => p.boundary && open.some((x) => x.id === p.placeId));
+  const colours = useLandColours(drawn, colourBy, lists.data);
+  const shapes = drawn.map((p) => ({ id: p.id, name: p.name, corners: p.boundary!, colour: colours.colourOf(p) }));
+  // Once a place is chosen, the map shows that place and its land; before that, everything.
+  const fitTo: [number, number][] = [
+    ...points.filter((p) => !picked || p.id === picked).map((p): [number, number] => [p.lat, p.lng]),
+    ...drawn.filter((p) => !picked || p.placeId === picked).flatMap((p) => p.boundary!),
+  ];
+  const peeked = drawn.find((p) => p.id === peek);
+  const notDrawn = active.filter((p) => !p.boundary && open.some((x) => x.id === p.placeId));
+  const choosePlace = (id: string | null) => {
+    setPicked(id);
+    setPeek(null);
+  };
 
   // Area by use, over every parcel, biggest first.
   const used = new Map<string, number>();
@@ -161,7 +155,35 @@ export function LandHome() {
             </div>
           ) : (
             <>
-              <SafeMap points={points} selected={chosen?.id} onSelect={setPicked} />
+              <SafeMap
+                points={points}
+                selected={peeked ? null : chosen?.id}
+                onSelect={choosePlace}
+                shapes={shapes}
+                selectedShape={peek}
+                onShape={setPeek}
+                fitTo={fitTo}
+                className="h-72 lg:h-96"
+              />
+              {/* Right under the map, so the person sees what they tapped without scrolling. */}
+              {peeked && <ParcelPeek p={peeked} lists={lists.data} onClose={() => setPeek(null)} />}
+              {shapes.length > 0 && (
+                <div className="mt-3">
+                  <p className="mb-1.5 font-semibold">{t("land.shape.colourBy")}</p>
+                  <Choices
+                    value={colourBy}
+                    onChange={setColourBy}
+                    options={[
+                      { value: "ownership" as ColourBy, label: t("land.shape.byOwnership") },
+                      { value: "use" as ColourBy, label: t("land.shape.byUse") },
+                    ]}
+                  />
+                  <Legend items={colours.legend} />
+                </div>
+              )}
+              {shapes.length > 0 && notDrawn.length > 0 && (
+                <p className="mt-2 text-ink-soft">{t("land.shape.notDrawn", { names: notDrawn.map((p) => p.name).join(", ") })}</p>
+              )}
               {offMap.length > 0 && (
                 <p className="mt-2 text-ink-soft">
                   {t("land.notOnMap", { names: offMap.map((p) => label(p)).join(", ") })}
@@ -177,7 +199,7 @@ export function LandHome() {
               )}
               {points.length > 1 && (
                 <div className="mt-3">
-                  <Choices value={chosen?.id ?? null} onChange={setPicked} options={points.map((p) => ({ value: p.id as string | null, label: p.name }))} />
+                  <Choices value={chosen?.id ?? null} onChange={choosePlace} options={points.map((p) => ({ value: p.id as string | null, label: p.name }))} />
                 </div>
               )}
               {chosen && (
@@ -307,6 +329,7 @@ export function ParcelView() {
 
   const sqm = toSqm(p.areaValue, p.areaUnit);
   const left = sqm - sqmOf(p.uses);
+  const place = places.data?.find((x) => x.id === p.placeId);
   const facts = (
     [
       [t("land.place"), label(places.data?.find((x) => x.id === p.placeId))],
@@ -335,6 +358,26 @@ export function ParcelView() {
           </div>
         ))}
       </dl>
+
+      <SectionTitle>{t("land.shape.title")}</SectionTitle>
+      {p.boundary ? (
+        <div className="space-y-3">
+          <SafeMap
+            points={place?.lat != null && place.lng != null ? [{ id: place.id, name: label(place), lat: place.lat, lng: place.lng }] : []}
+            shapes={[{ id: p.id, name: p.name, corners: p.boundary, colour: OWNERSHIP_COLOUR[p.ownership] }]}
+            fitTo={p.boundary}
+          />
+          <DrawnArea p={p} />
+        </div>
+      ) : (
+        <p className="text-ink-soft">{t("land.shape.none")}</p>
+      )}
+      {canManage && (
+        <Link to={`/land/${p.id}/boundary`} className={`${p.boundary ? plainLink : bigLink("bg-m-land border-m-land-deep")} mt-3`}>
+          <Spline className="size-6" aria-hidden />
+          {t(p.boundary ? "land.shape.change" : "land.shape.draw")}
+        </Link>
+      )}
 
       <SectionTitle>{t("land.uses")}</SectionTitle>
       {p.uses.length === 0 ? (

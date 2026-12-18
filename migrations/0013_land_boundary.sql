@@ -1,0 +1,1 @@
+ALTER TABLE `land_parcels` ADD `boundary` text;

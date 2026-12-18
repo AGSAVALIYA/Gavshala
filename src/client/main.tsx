@@ -33,6 +33,7 @@ const parts = {
   Expenses: () => import("./pages/Expenses"),
   Payback: () => import("./pages/Payback"),
   Land: () => import("./pages/Land"),
+  LandBoundary: () => import("./pages/LandBoundary"),
   Me: () => import("./pages/Me"),
   People: () => import("./pages/People"),
   Settings: () => import("./pages/Settings"),
@@ -87,6 +88,7 @@ const PaybackPerson = lazyPage(parts.Payback, "PaybackPerson");
 const LandHome = lazyPage(parts.Land, "LandHome");
 const ParcelForm = lazyPage(parts.Land, "ParcelForm");
 const ParcelView = lazyPage(parts.Land, "ParcelView");
+const ParcelBoundary = lazyPage(parts.LandBoundary, "ParcelBoundary");
 const MePage = lazyPage(parts.Me, "MePage");
 const PeopleList = lazyPage(parts.People, "PeopleList");
 const PersonForm = lazyPage(parts.People, "PersonForm");
@@ -279,6 +281,7 @@ function App() {
           <Route path="/land/new" element={<ParcelForm />} />
           <Route path="/land/:id" element={<ParcelView />} />
           <Route path="/land/:id/edit" element={<ParcelForm />} />
+          <Route path="/land/:id/boundary" element={<ParcelBoundary />} />
           <Route path="/expenses" element={<ExpensesHome />} />
           <Route path="/expenses/new" element={<ExpenseForm />} />
           <Route path="/expenses/report" element={<ExpenseReport />} />
