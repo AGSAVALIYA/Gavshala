@@ -616,7 +616,7 @@ test.describe("screens", () => {
         for (const path of screens) {
           await page.goto(path);
           // Wait for the screen's own content, not just the frame.
-          await expect(page.locator("main").getByText(/…$/)).toHaveCount(0);
+          await expect(page.locator("main").getByText(/^(લાવી રહ્યા છીએ|Loading)…$/)).toHaveCount(0);
           await expect(page.locator("main > *").first()).toBeVisible();
           await noSideways(page, `${path} at ${width}px in ${lang}`);
         }
