@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="gu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ગૌ સેતુ ડેમો: લૉગિન / Gau Setu demo logins</title>
+<style>
+  :root {
+    --maroon: #8a1c1c;
+    --maroon-dark: #6b1414;
+    --saffron: #f2a33a;
+    --cream: #fffaf0;
+    --line: #eadfc8;
+    --ink: #2b1d14;
+    --muted: #6d5a4a;
+    --green: #1f7a3a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--cream);
+    color: var(--ink);
+    font: 17px/1.55 "Anek Gujarati", "Noto Sans Gujarati", "Shruti", system-ui, sans-serif;
+  }
+  header {
+    background: var(--maroon);
+    color: #fff;
+    padding: 28px 20px 34px;
+    border-bottom: 8px solid var(--saffron);
+  }
+  .wrap { max-width: 980px; margin: 0 auto; }
+  h1 { margin: 0; font-size: 2rem; line-height: 1.2; }
+  header p { margin: 6px 0 0; opacity: .92; }
+  .open {
+    display: inline-flex; align-items: center; gap: 10px;
+    margin-top: 20px; padding: 14px 22px; border-radius: 14px;
+    background: #fff; color: var(--maroon); font-weight: 700; text-decoration: none; font-size: 1.1rem;
+    box-shadow: 0 4px 0 var(--maroon-dark);
+  }
+  .open:focus-visible, button:focus-visible { outline: 3px solid var(--saffron); outline-offset: 3px; }
+  .url { display: block; margin-top: 10px; font-size: .95rem; opacity: .9; word-break: break-all; }
+  main { padding: 26px 20px 40px; }
+  .pin {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px;
+    background: #fff; border: 2px solid var(--saffron); border-radius: 16px; padding: 16px 20px; margin-bottom: 26px;
+  }
+  .pin strong { font-size: 2rem; letter-spacing: .18em; font-variant-numeric: tabular-nums; }
+  h2 { font-size: 1.35rem; margin: 30px 0 12px; }
+  .grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); }
+  .card {
+    background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 16px 18px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .role { display: inline-block; align-self: flex-start; padding: 2px 12px; border-radius: 999px; color: #fff; font-weight: 700; font-size: .92rem; }
+  .name { font-size: 1.2rem; font-weight: 700; margin: 0; }
+  .phone { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .phone span { font-size: 1.3rem; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: .04em; }
+  button {
+    min-height: 44px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--line);
+    background: var(--cream); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer;
+  }
+  button.done { background: var(--green); color: #fff; border-color: var(--green); }
+  .try { margin: 0; color: var(--muted); font-size: .97rem; }
+  .notes { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 6px 22px; }
+  .notes li { margin: 10px 0; }
+  .en { color: var(--muted); font-size: .93em; }
+  footer { color: var(--muted); font-size: .9rem; padding: 0 20px 30px; }
+  @media (max-width: 480px) { h1 { font-size: 1.6rem; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>ગૌ સેતુ: ડેમો</h1>
+    <p>સીતારામ ગૌશાળા, વીરડી · બધી માહિતી ડેમો માટે બનાવેલી છે, સાચી નથી.</p>
+    <p class="en">Gau Setu demo. Every name, number and amount in it is made up.</p>
+    <a class="open" href="https://gau-setu-demo.akshitsoftwares.workers.dev" target="_blank" rel="noopener">ડેમો ખોલો / Open the demo</a>
+    <span class="url">https://gau-setu-demo.akshitsoftwares.workers.dev</span>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="pin">
+    <div>બધા લૉગિન માટે એક જ PIN<br><span class="en">One PIN for every login</span></div>
+    <strong>246810</strong>
+    <button type="button" data-copy="246810">PIN કૉપી / Copy</button>
+  </div>
+
+  <h2>કોણ શું જુએ છે / Who sees what</h2>
+  <p class="try">મોબાઇલ નંબર લખો, પછી PIN. દરેક ભૂમિકાથી એપ જુદી દેખાય છે.<br>
+    <span class="en">Type the mobile number, then the PIN. Each role sees the app differently.</span></p>
+
+  <div class="grid" id="logins"></div>
+
+  <h2>ધ્યાનમાં રાખો / Good to know</h2>
+  <ul class="notes">
+    <li>લિંક ધરાવતું કોઈ પણ આ લૉગિનથી અંદર જઈ શકે અને ફેરફાર કરી શકે. સાચી માહિતી અહીં ન નાખો.
+      <br><span class="en">Anyone with the link can log in with these and change things. Do not enter real information here.</span></li>
+    <li>પાંચ વાર ખોટો PIN નાખવાથી એ લૉગિન 15 મિનિટ બંધ થાય છે; ત્યારે બીજી ભૂમિકાથી જુઓ.
+      <br><span class="en">Five wrong PINs lock that login for 15 minutes; use another role meanwhile.</span></li>
+    <li>કોઈએ PIN બદલ્યો હોય તો એડમિન (9000000001) એને "સભ્યો" માંથી ફરી સેટ કરી શકે.
+      <br><span class="en">If someone changed a PIN, the admin (9000000001) can set it again from Members.</span></li>
+    <li>ડેમો આખો કાઢવો હોય તો: <code>node scripts/demo.mjs remove</code>. એ ફક્ત gau-setu-demo નામની ત્રણ વસ્તુઓ કાઢે છે.
+      <br><span class="en">To remove the whole demo: <code>node scripts/demo.mjs remove</code>. It deletes only the three things named gau-setu-demo.</span></li>
+  </ul>
+</main>
+<footer class="wrap">ગૌ સેતુ (Gau Setu) · Sitaram Gavshala, Virdi</footer>
+
+<script>
+  const LOGINS = [
+    { phone: "9000000001", name: "મહેશ પટેલભાઈ", role: "એડમિન", en: "Admin", color: "#8a1c1c",
+      gu: "બધું જુએ અને બદલે: સભ્યો, ભૂમિકા, સેટિંગ, ઇતિહાસ.", tryEn: "Sees and changes everything: members, roles, settings, history." },
+    { phone: "9000000002", name: "ગીતા જાનીબેન", role: "ટ્રસ્ટી", en: "Trustee", color: "#6b3fa0",
+      gu: "બેંક અને FD, પગાર, બધા ખર્ચ; મોટા ખર્ચ ચેક કરે.", tryEn: "Bank and FDs, salaries, all expenses; checks large expenses." },
+    { phone: "9000000003", name: "કિશોર ગોહિલભાઈ", role: "ખજાનચી", en: "Treasurer", color: "#1f5f99",
+      gu: "રોકડ સ્વીકારે, પૈસા પાછા આપે, બેંક, પગાર, સહાય, જમીન.", tryEn: "Confirms cash, pays members back, bank, salaries, aid, land." },
+    { phone: "9000000004", name: "ભરત ડાભીભાઈ", role: "વ્યવસ્થાપક", en: "Manager", color: "#1f7a3a",
+      gu: "સભ્યો, મંડળ, પશુ ગણતરી, ફરજ, કાર્યક્રમ, પાવતી બુક.", tryEn: "Members, mandals, cattle count, duties, events, receipt books." },
+    { phone: "9000000005", name: "ડૉ. હિતેશ ભટ્ટભાઈ", role: "ડૉક્ટર", en: "Doctor", color: "#0f7480",
+      gu: "પશુ આવ્યા-ગયા નોંધે, દવાનો ખર્ચ ઉમેરે.", tryEn: "Records animals in and out, adds medicine expenses." },
+    { phone: "9000000006", name: "જયેશ વાઘેલાભાઈ", role: "મંડળ આગેવાન", en: "Mandal lead (Dhun Mandal 1)", color: "#a4561a",
+      gu: "પોતાના મંડળના કાર્યક્રમ, સાધન અને ખર્ચ.", tryEn: "Their own mandal's programs, equipment and expenses." },
+    { phone: "9000000007", name: "રેખા સોલંકીબેન", role: "મંડળ આગેવાન", en: "Mandal lead (Dhun Mandal 2)", color: "#a4561a",
+      gu: "પોતાના મંડળના કાર્યક્રમ, સાધન અને ખર્ચ.", tryEn: "Their own mandal's programs, equipment and expenses." },
+    { phone: "9000000008", name: "વિપુલ ચૌહાણભાઈ", role: "મંડળ આગેવાન", en: "Mandal lead (Dhun Mandal 3)", color: "#a4561a",
+      gu: "પોતાના મંડળના કાર્યક્રમ, સાધન અને ખર્ચ.", tryEn: "Their own mandal's programs, equipment and expenses." },
+    { phone: "9000000009", name: "સંજય પરમારભાઈ", role: "સ્વયંસેવક", en: "Volunteer", color: "#5b6b2a",
+      gu: "પોતાની પાવતી બુક ભરે, ખર્ચ ઉમેરે, પોતાની ફરજ જુએ.", tryEn: "Fills their receipt book, adds expenses, sees their duty." },
+  ];
+  const grid = document.getElementById("logins");
+  for (const l of LOGINS) {
+    const card = document.createElement("article");
+    card.className = "card";
+    card.innerHTML = `
+      <span class="role" style="background:${l.color}">${l.role} · ${l.en}</span>
+      <p class="name">${l.name}</p>
+      <div class="phone"><span>${l.phone.slice(0, 5)} ${l.phone.slice(5)}</span>
+        <button type="button" data-copy="${l.phone}">નંબર કૉપી / Copy</button></div>
+      <p class="try">${l.gu}<br><span class="en">${l.tryEn}</span></p>`;
+    grid.append(card);
+  }
+  document.addEventListener("click", async (e) => {
+    const b = e.target.closest("button[data-copy]");
+    if (!b) return;
+    try { await navigator.clipboard.writeText(b.dataset.copy); } catch { return; }
+    const text = b.textContent;
+    b.textContent = "કૉપી થયું / Copied";
+    b.classList.add("done");
+    setTimeout(() => { b.textContent = text; b.classList.remove("done"); }, 1500);
+  });
+</script>
+</body>
+</html>

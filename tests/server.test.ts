@@ -18,6 +18,20 @@ describe("PIN storage", () => {
     expect(a).not.toContain("482913");
     expect(a).not.toBe(b);
   });
+
+  it("still accepts a PIN stored before the rounds were kept with it", async () => {
+    const salt = newSalt();
+    // How a PIN was stored before: 100,000 rounds, no prefix.
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode("482913:pepper"), "PBKDF2", false, ["deriveBits"]);
+    const raw = new Uint8Array(await crypto.subtle.deriveBits(
+      { name: "PBKDF2", hash: "SHA-256", salt: Uint8Array.from(atob(salt), (ch) => ch.charCodeAt(0)), iterations: 100_000 }, key, 256));
+    const old = btoa(String.fromCharCode(...raw));
+    expect(await verifyPin("482913", salt, "pepper", old)).toBe(true);
+    expect(await verifyPin("482914", salt, "pepper", old)).toBe(false);
+    expect(await hashPin("482913", salt, "pepper")).toMatch(/^pbkdf2\$20000\$/);
+    // A stored value asking for absurd work is refused rather than run.
+    expect(await verifyPin("482913", salt, "pepper", "pbkdf2$99999999$abc")).toBe(false);
+  });
 });
 
 describe("history of a change", () => {

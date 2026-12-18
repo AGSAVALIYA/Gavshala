@@ -7,8 +7,11 @@
 import { readFileSync } from "node:fs";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:5173";
-if (!["localhost", "127.0.0.1"].includes(new URL(BASE).hostname)) {
-  console.error("Demo data is only for a local copy of the app. Stopping.");
+// The only place on the internet it may fill is the public demo, whose name starts with gau-setu-demo.
+const host = new URL(BASE).hostname;
+const isDemoSite = host.startsWith("gau-setu-demo.") && host.endsWith(".workers.dev");
+if (!["localhost", "127.0.0.1"].includes(host) && !isDemoSite) {
+  console.error("Demo data is only for a local copy of the app or the public demo. Stopping.");
   process.exit(1);
 }
 
@@ -16,7 +19,8 @@ export const DEMO_PIN = "246810";
 const FIRST_PIN = "135790";
 const ADMIN = { name: "મહેશ પટેલ", phone: "9000000001" };
 
-const devVars = Object.fromEntries(
+// The public demo's setup code comes from the environment (SETUP_TOKEN); a local copy reads .dev.vars.
+const devVars = process.env.SETUP_TOKEN ? { SETUP_TOKEN: process.env.SETUP_TOKEN } : Object.fromEntries(
   readFileSync(new URL("../.dev.vars", import.meta.url), "utf8")
     .split("\n")
     .filter((l) => l.includes("=") && !l.startsWith("#"))
