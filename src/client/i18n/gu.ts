@@ -275,6 +275,8 @@ export const gu = {
     cashTotal: "બધા મળીને",
   },
   events: {
+    pledgeSearch: "નામ, ગામ, રકમ કે વસ્તુથી શોધો",
+    pledgeShow: { all: "બધી" },
     title: "કાર્યક્રમ",
     add: "નવો કાર્યક્રમ ઉમેરો",
     editTitle: "કાર્યક્રમ સુધારો",

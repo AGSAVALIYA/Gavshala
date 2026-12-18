@@ -32,6 +32,7 @@ import {
   Fold,
   inputClass,
   Loading,
+  matches,
   Notice,
   plainLink,
   SearchBox,
@@ -40,6 +41,7 @@ import {
   ShowMore,
   Stats,
   TextInput,
+  usePaged,
   useToast,
 } from "../components/ui";
 import { api } from "../lib/api";
@@ -789,6 +791,16 @@ export function PledgeList() {
   const list = pledges.data ?? [];
   const totals = pledgeTotals(list);
   const canEdit = !!e?.canManage && e.status === "open";
+  const [query, setQuery] = useState("");
+  const [show, setShow] = useState<"all" | "pending" | "received" | "item">("all");
+  const shown = list.filter((p) => {
+    const due = p.amountPaise - p.receivedPaise;
+    if (show === "pending" && (p.status === "cancelled" || p.kind !== "money" || due <= 0)) return false;
+    if (show === "received" && (p.status === "cancelled" || p.kind !== "money" || due > 0)) return false;
+    if (show === "item" && p.kind !== "item") return false;
+    return matches(query, p.donorName, p.village, p.phone, p.item, p.quantity, p.note, p.amountPaise / 100);
+  });
+  const paged = usePaged(shown, `${query}|${show}`);
 
   return (
     <Shell title={t("events.pledges")} back={`/events/${id}`}>
@@ -811,8 +823,24 @@ export function PledgeList() {
               { label: t("events.pending"), value: formatRupees(totals.pending), tone: "text-bad" },
             ]}
           />
+          {list.length > 8 && (
+            <div className="mt-4 space-y-3">
+              <SearchBox value={query} onChange={setQuery} label={t("events.pledgeSearch")} />
+              <Choices
+                value={show}
+                onChange={setShow}
+                options={[
+                  { value: "all", label: t("events.pledgeShow.all") },
+                  { value: "pending", label: t("events.pending") },
+                  { value: "received", label: t("events.received") },
+                  { value: "item", label: t("events.pledgeKind.item") },
+                ]}
+              />
+            </div>
+          )}
+          {shown.length === 0 && <div className="mt-4"><Empty>{t("common.noMatch")}</Empty></div>}
           <ul className="mt-4 space-y-2">
-            {list.map((p) => {
+            {paged.shown.map((p) => {
               const cancelled = p.status === "cancelled";
               const due = p.amountPaise - p.receivedPaise;
               const inner = (
@@ -863,6 +891,7 @@ export function PledgeList() {
               );
             })}
           </ul>
+          <ShowMore left={paged.left} onMore={paged.more} />
         </>
       )}
     </Shell>

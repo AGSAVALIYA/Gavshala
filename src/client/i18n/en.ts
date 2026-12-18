@@ -277,6 +277,8 @@ export const en: Strings = {
     cashTotal: "Everyone together",
   },
   events: {
+    pledgeSearch: "Search by name, village, amount or thing",
+    pledgeShow: { all: "All" },
     title: "Programs and events",
     add: "Add a program or event",
     editTitle: "Edit event",
