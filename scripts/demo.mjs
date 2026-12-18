@@ -14,7 +14,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
 const WORKER = "gau-setu-demo";
 const BUCKET = "gau-setu-demo-files";
-const database = JSON.parse(readFileSync(new URL("../database.demo.json", import.meta.url), "utf8"));
+const DATABASE_FILE = new URL("../database.demo.json", import.meta.url);
+const database = JSON.parse(readFileSync(DATABASE_FILE, "utf8"));
 const SECRETS = new URL("../.cloudflare/demo-secrets.json", import.meta.url);
 const API = "https://api.cloudflare.com/client/v4";
 const env = { ...process.env, GS_TARGET: "demo" };
@@ -57,6 +58,32 @@ async function demoUrl() {
   return `https://${WORKER}.${json.result.subdomain}.workers.dev`;
 }
 
+/**
+ * The demo's database and bucket, made if they are missing (a first deploy, or a deploy after "remove").
+ * A new database gets a new id, which is written to database.demo.json for the build and the migrations.
+ */
+async function ensureStorage() {
+  const account = await accountId();
+  const found = await cf("GET", `/accounts/${account}/d1/database?name=${database.name}`);
+  let db = found.json.result?.find((d) => d.name === database.name);
+  if (!db) {
+    const made = await cf("POST", `/accounts/${account}/d1/database`, { name: database.name });
+    if (!made.json.success) throw new Error(`Could not make the database: ${JSON.stringify(made.json.errors)}`);
+    db = made.json.result;
+    console.log(`Database ${database.name}: made`);
+  }
+  if (db.uuid !== database.id) {
+    database.id = db.uuid;
+    writeFileSync(DATABASE_FILE, JSON.stringify({ name: database.name, id: db.uuid }, null, 2) + "\n");
+  }
+  const bucket = await cf("GET", `/accounts/${account}/r2/buckets/${BUCKET}`);
+  if (bucket.status === 404) {
+    const made = await cf("POST", `/accounts/${account}/r2/buckets`, { name: BUCKET });
+    if (!made.json.success) throw new Error(`Could not make the bucket: ${JSON.stringify(made.json.errors)}`);
+    console.log(`Bucket ${BUCKET}: made`);
+  }
+}
+
 /** The secrets go up only with the first deploy; later uploads keep the ones Cloudflare already holds. */
 function upload(withSecrets) {
   run("npx", ["vite", "build"]);
@@ -66,6 +93,7 @@ function upload(withSecrets) {
 
 const command = process.argv[2];
 if (command === "deploy") {
+  await ensureStorage();
   run("node", ["scripts/migrate.mjs"]);
   upload(true);
   env.BASE_URL = await demoUrl();
