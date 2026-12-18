@@ -55,6 +55,12 @@ const PIN = "246810";
 
   // After login, as the admin
   await shot("03-home");
+  // The phone menu (☰ in the header)
+  await page.getByRole("button", { name: "મેનુ ખોલો" }).click();
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(OUT, "03b-phone-menu.png") });
+  console.log("saved", "03b-phone-menu");
+  await page.keyboard.press("Escape");
   await go("/people");
   await shot("04-members");
   await openRow("સંજય");
@@ -131,6 +137,8 @@ const PIN = "246810";
   await shot("36-duty-add");
   await go("/people/chart");
   await shot("37-org-chart");
+  await page.getByRole("button", { name: "બધું ખોલો" }).click();
+  await shot("37b-org-chart-open");
 
   // Receipt books, as the admin sees them: every book, the month's donations, everyone's cash
   await go("/slips/books");
@@ -412,6 +420,7 @@ const PIN = "246810";
     // Long lists are tables on a computer: headers that sort, numbered pages.
     ["desktop-8-people", "/people"],
     ["desktop-9-donations", "/slips/month"],
+    ["desktop-10-org-chart", "/people/chart"],
   ]) {
     await wide.goto(BASE + to);
     if (to === "/land") await mapReady(wide);

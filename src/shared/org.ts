@@ -43,3 +43,59 @@ export function orgTree<P extends ChartPerson>(people: P[]): OrgTree<P> {
   const top = active.filter((p) => !boss.get(p.id));
   return { under, heads: top.filter((p) => under.has(p.id)), alone: top.filter((p) => !under.has(p.id)) };
 }
+
+/**
+ * How many people work under each person, counting everyone further down too, so a folded box can
+ * say how big its branch is. Only people with someone under them are in the map.
+ */
+export function branchSizes<P extends ChartPerson>(tree: OrgTree<P>): Map<string, number> {
+  const sizes = new Map<string, number>();
+  // orgTree has already cut loops, but a guard keeps a bad map from walking forever.
+  const size = (id: string, seen: Set<string>): number => {
+    const known = sizes.get(id);
+    if (known !== undefined) return known;
+    if (seen.has(id)) return 0;
+    seen.add(id);
+    const below = tree.under.get(id) ?? [];
+    const n = below.reduce((sum, p) => sum + 1 + size(p.id, seen), 0);
+    if (below.length) sizes.set(id, n);
+    return n;
+  };
+  for (const id of tree.under.keys()) size(id, new Set());
+  return sizes;
+}
+
+/** The people above someone in the chart, from the top down (not the person themselves). */
+export function pathTo<P extends ChartPerson>(tree: OrgTree<P>, id: string): string[] {
+  const bossOf = new Map<string, string>();
+  for (const [boss, list] of tree.under) for (const p of list) bossOf.set(p.id, boss);
+  const path: string[] = [];
+  let at = bossOf.get(id);
+  while (at && !path.includes(at)) {
+    path.unshift(at);
+    at = bossOf.get(at);
+  }
+  return path;
+}
+
+/**
+ * How many boxes stand side by side in a top-down drawing of this tree, with only the `open` branches
+ * unfolded. Under each open box, the people with nobody under them share one column (stacked one below
+ * the other), so a boss with many helpers stays narrow; everyone with people under them gets a column of
+ * their own. The screen uses this to tell whether the drawing fits, or is better shown as an indented list.
+ */
+export function shownWidth<P extends ChartPerson>(tree: OrgTree<P>, open: ReadonlySet<string>, top: readonly P[] = tree.heads): number {
+  const width = (id: string, seen: Set<string>): number => {
+    const below = open.has(id) && !seen.has(id) ? (tree.under.get(id) ?? []) : [];
+    if (!below.length) return 1;
+    seen.add(id);
+    const { leaves, branches } = splitLeaves(tree, below);
+    return (leaves.length ? 1 : 0) + branches.reduce((sum, p) => sum + width(p.id, seen), 0);
+  };
+  return top.reduce((most, p) => Math.max(most, width(p.id, new Set())), 0);
+}
+
+/** The people under someone, split into those with nobody under them and those with people under them. */
+export function splitLeaves<P extends ChartPerson>(tree: OrgTree<P>, below: readonly P[]): { leaves: P[]; branches: P[] } {
+  return { leaves: below.filter((p) => !tree.under.has(p.id)), branches: below.filter((p) => tree.under.has(p.id)) };
+}

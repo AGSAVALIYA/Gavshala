@@ -3,7 +3,6 @@ import { MapPin, Plus } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import { orgTree } from "../../shared/org";
 import type { Duty, Person } from "../../shared/types";
 import { PeoplePicker } from "../components/PeoplePicker";
 import { Shell } from "../components/Shell";
@@ -296,76 +295,6 @@ function DutyFormInner({ existing, eventId }: { existing?: Duty; eventId: string
           {t("common.save")}
         </Button>
       </form>
-    </Shell>
-  );
-}
-
-// ---- The organisation as a tree, drawn from "works under"
-
-function Branch({ person, children, seen }: { person: Person; children: Map<string, Person[]>; seen: Set<string> }) {
-  const { t } = useTranslation();
-  const label = useLabel();
-  const places = usePlaces();
-  // A loop in the data (A under B, B under A) must not draw forever.
-  if (seen.has(person.id)) return null;
-  const below = children.get(person.id) ?? [];
-  const next = new Set(seen).add(person.id);
-  const sub = [person.designation || t(`kinds.${person.kind}`), label(places.data?.find((p) => p.id === person.placeId))]
-    .filter(Boolean)
-    .join(", ");
-  return (
-    <li>
-      <Link
-        to={`/people/${person.id}`}
-        className="flex min-h-14 items-center gap-3 rounded-2xl border border-line bg-card px-3 py-2"
-      >
-        <Avatar name={person.name} id={person.id} />
-        <span className="min-w-0">
-          <span className="block text-lg font-semibold leading-tight">{fullName(person.name, person.honorific)}</span>
-          <span className="block text-sm leading-snug text-ink-soft">{sub}</span>
-        </span>
-      </Link>
-      {below.length > 0 && (
-        <ul className="ml-6 mt-2 space-y-2 border-l-[3px] border-saffron pl-3">
-          {below.map((p) => (
-            <Branch key={p.id} person={p} children={children} seen={next} />
-          ))}
-        </ul>
-      )}
-    </li>
-  );
-}
-
-export function OrgChart() {
-  const { t } = useTranslation();
-  const people = usePeople();
-  const { under: children, heads, alone } = orgTree(people.data ?? []);
-
-  return (
-    <Shell wide title={t("chart.title")} back="/people">
-      {people.isLoading ? (
-        <Loading />
-      ) : !heads.length ? (
-        <Empty>{t("chart.empty")}</Empty>
-      ) : (
-        <>
-          <ul className="space-y-3">
-            {heads.map((p) => (
-              <Branch key={p.id} person={p} children={children} seen={new Set()} />
-            ))}
-          </ul>
-          {alone.length > 0 && (
-            <>
-              <h2 className="mb-2 mt-6 text-base font-bold text-ink-soft">{t("chart.others")}</h2>
-              <ul className="space-y-2">
-                {alone.map((p) => (
-                  <Branch key={p.id} person={p} children={children} seen={new Set()} />
-                ))}
-              </ul>
-            </>
-          )}
-        </>
-      )}
     </Shell>
   );
 }
