@@ -20,11 +20,15 @@ import {
   Field,
   inputClass,
   Loading,
+  matches,
   MonthNav,
   Notice,
   plainLink,
+  SearchBox,
   SectionTitle,
+  ShowMore,
   TextInput,
+  usePaged,
   useToast,
 } from "../components/ui";
 import { api } from "../lib/api";
@@ -98,13 +102,22 @@ export function PayHome() {
   const canManage = useCan("salary.manage");
   const [params, setParams] = useSearchParams();
   const month = params.get("month") ?? todayIST().slice(0, 7);
-  if (salary.isLoading) return <Shell title={t("pay.title")} back="/"><Loading /></Shell>;
-
+  const q = params.get("q") ?? "";
+  const setQ = (value: string) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set("q", value);
+    else next.delete("q");
+    setParams(next, { replace: true });
+  };
   const payments = salary.data?.payments ?? [];
   const rows = (salary.data?.staff ?? [])
     .map((pay) => ({ pay, m: monthPay(pay, payments, month), ...names(pay.personId) }))
     // A month before someone started, or after they left and were settled, has nothing to show for them.
     .filter(({ m }) => m.duePaise > 0 || m.paidPaise + m.bonusPaise > 0 || m.leftPaise > 0);
+  const found = rows.filter((r) => matches(q, r.name, r.person?.designation, r.person?.phone));
+  const { shown, left, more } = usePaged(found, `${month}|${q}`);
+  if (salary.isLoading) return <Shell title={t("pay.title")} back="/"><Loading /></Shell>;
+
   const total = (key: "duePaise" | "paidPaise" | "leftPaise" | "bonusPaise") => rows.reduce((s, r) => s + r.m[key], 0);
 
   const side = (
@@ -134,6 +147,12 @@ export function PayHome() {
         </Link>
       )}
       <p className="mt-3 text-sm text-ink-soft">{t("pay.privacy")}</p>
+      {/* A handful of workers are seen at a glance; a long list gets a search. */}
+      {(rows.length > 10 || q) && (
+        <div className="mt-4">
+          <SearchBox value={q} onChange={setQ} label={t("pay.search")} />
+        </div>
+      )}
     </>
   );
 
@@ -142,37 +161,42 @@ export function PayHome() {
       <SectionTitle>{t("pay.staff")}</SectionTitle>
       {rows.length === 0 ? (
         <Empty hint={canManage ? t("common.emptyAddHint", { button: t("pay.setNew") }) : undefined}>{t("pay.empty")}</Empty>
+      ) : found.length === 0 ? (
+        <Empty>{t("common.noMatch")}</Empty>
       ) : (
-        <ul className="space-y-2">
-          {rows.map((r) => (
-            <li key={r.pay.personId}>
-              <Link
-                to={`/pay/${r.pay.personId}?month=${month}`}
-                className={`flex min-h-16 items-center gap-3 rounded-2xl border border-line bg-card px-3 py-2.5 hover:border-ink-soft/40 ${r.pay.isActive ? "" : "opacity-60"}`}
-              >
-                {r.person && <Avatar name={r.person.name} id={r.person.id} />}
-                <span className="min-w-0 flex-1">
-                  <span className="block text-lg font-semibold leading-tight">{r.name}</span>
-                  <span className="block text-sm text-ink-soft">
-                    {[r.person?.designation, t("pay.perMonth", { amount: formatRupees(rateFor(r.pay, month)) })].filter(Boolean).join(", ")}
-                  </span>
-                  {r.pay.leftOn && r.pay.leftOn.slice(0, 7) <= month && (
-                    <span className="block text-sm text-ink-soft">{t("pay.leftOnShort", { day: dayText(r.pay.leftOn, true) })}</span>
-                  )}
-                  {r.m.carriedPaise !== 0 && (
-                    <span className="block text-sm font-semibold text-m-slips">
-                      <Carried m={r.m} />
+        <>
+          <ul className="space-y-2" data-testid="pay-list">
+            {shown.map((r) => (
+              <li key={r.pay.personId}>
+                <Link
+                  to={`/pay/${r.pay.personId}?month=${month}`}
+                  className={`flex min-h-16 items-center gap-3 rounded-2xl border border-line bg-card px-3 py-2.5 hover:border-ink-soft/40 ${r.pay.isActive ? "" : "opacity-60"}`}
+                >
+                  {r.person && <Avatar name={r.person.name} id={r.person.id} />}
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-lg font-semibold leading-tight">{r.name}</span>
+                    <span className="block text-sm text-ink-soft">
+                      {[r.person?.designation, t("pay.perMonth", { amount: formatRupees(rateFor(r.pay, month)) })].filter(Boolean).join(", ")}
                     </span>
-                  )}
-                  <span className="mt-1 flex">
-                    <PayTag m={r.m} />
+                    {r.pay.leftOn && r.pay.leftOn.slice(0, 7) <= month && (
+                      <span className="block text-sm text-ink-soft">{t("pay.leftOnShort", { day: dayText(r.pay.leftOn, true) })}</span>
+                    )}
+                    {r.m.carriedPaise !== 0 && (
+                      <span className="block text-sm font-semibold text-m-slips">
+                        <Carried m={r.m} />
+                      </span>
+                    )}
+                    <span className="mt-1 flex">
+                      <PayTag m={r.m} />
+                    </span>
                   </span>
-                </span>
-                <ChevronRight className="size-5 shrink-0 text-ink-soft" aria-hidden />
-              </Link>
-            </li>
-          ))}
-        </ul>
+                  <ChevronRight className="size-5 shrink-0 text-ink-soft" aria-hidden />
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <ShowMore left={left} onMore={more} />
+        </>
       )}
     </Shell>
   );
@@ -263,6 +287,10 @@ export function PersonPay({ myPersonId }: { myPersonId: string }) {
   const [params, setParams] = useSearchParams();
   const today = todayIST();
   const month = params.get("month") ?? today.slice(0, 7);
+  const payments = (salary.data?.payments ?? []).filter((p) => p.personId === personId);
+  const months = [...new Set(payments.map((p) => p.month))].sort().reverse();
+  // Years of pay add up: a year of months at a time, newest first.
+  const history = usePaged(months, personId, 12);
   // Someone looking at their own pay came from "my details", not from the salary list.
   const back = canSee ? `${BACK}?month=${month}` : "/me";
   const title = personId === myPersonId && !canSee ? t("pay.mine") : t("pay.onePerson");
@@ -271,9 +299,7 @@ export function PersonPay({ myPersonId }: { myPersonId: string }) {
   if (!pay) return <Shell title={title} back={back}><Empty>{t("errors.not_found")}</Empty></Shell>;
 
   const { person, name } = names(personId);
-  const payments = (salary.data?.payments ?? []).filter((p) => p.personId === personId);
   const now = monthPay(pay, payments, month);
-  const months = [...new Set(payments.map((p) => p.month))].sort().reverse();
 
   return (
     <Shell title={title} back={back}>
@@ -320,8 +346,8 @@ export function PersonPay({ myPersonId }: { myPersonId: string }) {
           <Empty>{t("pay.noPayments")}</Empty>
         </div>
       ) : (
-        months.map((m) => (
-          <section key={m}>
+        history.shown.map((m) => (
+          <section key={m} data-testid="pay-month">
             <SectionTitle>{monthText(m)}</SectionTitle>
             <ul className="space-y-2">
               {payments
@@ -333,6 +359,7 @@ export function PersonPay({ myPersonId }: { myPersonId: string }) {
           </section>
         ))
       )}
+      <ShowMore left={history.left} onMore={history.more} />
 
       {pay.rates.length > 1 && (
         <>

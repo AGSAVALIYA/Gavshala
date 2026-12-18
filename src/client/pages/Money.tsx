@@ -15,12 +15,15 @@ import {
   DayChoice,
   Empty,
   Field,
+  Fold,
   inputClass,
   Loading,
   Notice,
   plainLink,
   SectionTitle,
+  ShowMore,
   TextInput,
+  usePaged,
   useToast,
 } from "../components/ui";
 import { api } from "../lib/api";
@@ -152,6 +155,7 @@ export function MoneyHome() {
   const accounts = finance.data?.accounts ?? [];
   const deposits = finance.data?.deposits ?? [];
   const open = accounts.filter((a) => a.isActive);
+  const shut = accounts.filter((a) => !a.isActive);
   const active = deposits.filter((d) => d.status === "active");
   const closed = deposits.filter((d) => d.status === "closed");
   const inBank = sum(open.map((a) => a.balancePaise));
@@ -202,11 +206,11 @@ export function MoneyHome() {
   return (
     <Shell title={t("money.title")} back="/" side={side}>
       <SectionTitle>{t("money.accounts")}</SectionTitle>
-      {accounts.length === 0 ? (
+      {open.length === 0 ? (
         <Empty hint={canManage ? t("common.emptyAddHint", { button: t("money.addAccount") }) : undefined}>{t("money.noAccounts")}</Empty>
       ) : (
         <ul className="space-y-2">
-          {accounts.map((a) => (
+          {open.map((a) => (
             <li key={a.id}>
               <AccountCard a={a} />
             </li>
@@ -239,19 +243,49 @@ export function MoneyHome() {
         </Link>
       )}
 
-      {closed.length > 0 && (
-        <>
-          <SectionTitle>{t("money.closedDeposits")}</SectionTitle>
+      {/* What is closed only matters now and then, so it folds away below what is in use. */}
+      {(shut.length > 0 || closed.length > 0) && <div className="mt-6" />}
+      {shut.length > 0 && (
+        <Fold
+          title={t("money.closedAccounts")}
+          count={shut.length}
+          icon={<Landmark className="size-7 shrink-0 text-ink-soft" aria-hidden />}
+        >
           <ul className="space-y-2">
-            {closed.map((d) => (
-              <li key={d.id}>
-                <DepositCard d={d} />
+            {shut.map((a) => (
+              <li key={a.id}>
+                <AccountCard a={a} />
               </li>
             ))}
           </ul>
-        </>
+        </Fold>
       )}
+      {closed.length > 0 && <ClosedDeposits list={closed} />}
     </Shell>
+  );
+}
+
+/** FDs already closed, newest first, folded away and shown a part at a time: they add up over the years. */
+function ClosedDeposits({ list }: { list: FixedDeposit[] }) {
+  const { t } = useTranslation();
+  const sorted = [...list].sort((a, b) => (b.closedOn ?? b.maturityDate).localeCompare(a.closedOn ?? a.maturityDate));
+  const { shown, left, more } = usePaged(sorted);
+  return (
+    <Fold
+      title={t("money.closedDeposits")}
+      count={list.length}
+      summary={t("money.closedDepositsHelp", { amount: formatRupees(sum(list.map((d) => d.closedPaise ?? 0))) })}
+      icon={<PiggyBank className="size-7 shrink-0 text-ink-soft" aria-hidden />}
+    >
+      <ul className="space-y-2">
+        {shown.map((d) => (
+          <li key={d.id}>
+            <DepositCard d={d} />
+          </li>
+        ))}
+      </ul>
+      <ShowMore left={left} onMore={more} />
+    </Fold>
   );
 }
 

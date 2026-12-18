@@ -7,11 +7,13 @@ import { cancelSchema, expensePatchSchema, expenseSchema, reimbursementSchema } 
 import type { Expense, PaybackRow, Reimbursement } from "../../shared/types";
 import { requirePermission } from "../auth/middleware";
 import { audit, changed } from "../db/audit";
+import { chunks } from "../db/chunks";
 import { fileChange, filesOf, linkFiles } from "../db/files";
 import { personOfLogin } from "../db/lookup";
 import { attachments, auditLog, expenses, masterItems, people, places, reimbursements, teams } from "../db/schema";
 import type { AppEnv, Auth, DB } from "../env";
 import { ApiError, notFound } from "../errors";
+import { after, decodeCursor, pageLimit, pageOf } from "../paging";
 import { body } from "../validate";
 import { assertOpenEvent, closedEventIds } from "./events";
 import { assertSeesDeposits } from "./finance";
@@ -119,6 +121,53 @@ async function describe(db: DB, auth: Auth, row: Row) {
   ]);
   const [expense] = await toExpenses(db, auth, [row], files, edits);
   return expense!;
+}
+
+/** One page of pay-backs made, as the person asking may see them: everyone's, or only their own. */
+async function givenPage(db: DB, auth: Auth, opts: { personId?: string; limit: number; cursor?: string }) {
+  const keys = [reimbursements.date, reimbursements.createdAt, reimbursements.id];
+  const rows = await db
+    .select()
+    .from(reimbursements)
+    .where(
+      and(
+        seesPayback(auth) ? undefined : eq(reimbursements.personId, auth.personId),
+        opts.personId ? eq(reimbursements.personId, opts.personId) : undefined,
+        after(keys, decodeCursor(opts.cursor, keys.length)),
+      ),
+    )
+    .orderBy(desc(reimbursements.date), desc(reimbursements.createdAt), desc(reimbursements.id))
+    .limit(opts.limit + 1);
+  const page = pageOf(rows, opts.limit, (r) => [r.date, r.createdAt, r.id]);
+  // Only the expenses and proof photos of the pay-backs on this page are read.
+  const parts = await Promise.all(
+    chunks(page.items.map((r) => r.id), 1).map((ids) =>
+      Promise.all([
+        db.select({ id: expenses.id, reimbursementId: expenses.reimbursementId }).from(expenses).where(inArray(expenses.reimbursementId, ids)),
+        db
+          .select({ id: attachments.id, entity: attachments.entity, entityId: attachments.entityId })
+          .from(attachments)
+          .where(and(eq(attachments.entity, "reimbursement"), inArray(attachments.entityId, ids))),
+      ]),
+    ),
+  );
+  const covered = parts.flatMap(([e]) => e);
+  const files = parts.flatMap(([, f]) => f);
+  const personOf = await personOfLogin(db);
+  const items: Reimbursement[] = page.items.map((r) => ({
+    id: r.id,
+    personId: r.personId,
+    date: r.date,
+    amountPaise: r.amountPaise,
+    mode: r.mode,
+    note: r.note,
+    status: r.status,
+    cancelReason: r.cancelReason,
+    paidByPersonId: personOf(r.createdBy),
+    expenseIds: covered.filter((e) => e.reimbursementId === r.id).map((e) => e.id),
+    attachmentIds: filesOf(files, "reimbursement", r.id),
+  }));
+  return { items, next: page.next };
 }
 
 /** Checks the things an expense points at really exist and are in use. */
@@ -378,12 +427,12 @@ export const expenseRoutes = new Hono<AppEnv>()
 
   // ---- Giving back money a member spent from their own pocket
 
-  // Who is owed how much, and the pay-backs made. A member without the right sees only their own.
+  // Who is owed how much, and the latest pay-backs made. A member without the right sees only their own.
   .get("/payback", async (c) => {
     const db = c.get("db");
     const auth = c.get("auth");
     const all = seesPayback(auth);
-    const [owed, paid, files, personOf] = await Promise.all([
+    const [owed, given] = await Promise.all([
       db
         .select({ id: expenses.id, spentBy: expenses.spentBy, amountPaise: expenses.amountPaise, status: expenses.status })
         .from(expenses)
@@ -395,22 +444,8 @@ export const expenseRoutes = new Hono<AppEnv>()
             all ? undefined : eq(expenses.spentBy, auth.personId),
           ),
         ),
-      db
-        .select()
-        .from(reimbursements)
-        .where(all ? undefined : eq(reimbursements.personId, auth.personId))
-        .orderBy(desc(reimbursements.date), desc(reimbursements.createdAt))
-        .limit(200),
-      db
-        .select({ id: attachments.id, entity: attachments.entity, entityId: attachments.entityId })
-        .from(attachments)
-        .where(eq(attachments.entity, "reimbursement")),
-      personOfLogin(db),
+      givenPage(db, auth, { limit: pageLimit(c.req.query("limit")) }),
     ]);
-    const covered = await db
-      .select({ id: expenses.id, reimbursementId: expenses.reimbursementId })
-      .from(expenses)
-      .where(and(eq(expenses.paidFrom, "own"), all ? undefined : eq(expenses.spentBy, auth.personId)));
     const byPerson = new Map<string, PaybackRow>();
     for (const e of owed) {
       const row = byPerson.get(e.spentBy) ?? { personId: e.spentBy, readyPaise: 0, readyCount: 0, waitingPaise: 0 };
@@ -420,20 +455,16 @@ export const expenseRoutes = new Hono<AppEnv>()
       } else row.waitingPaise += e.amountPaise;
       byPerson.set(e.spentBy, row);
     }
-    const list: Reimbursement[] = paid.map((r) => ({
-      id: r.id,
-      personId: r.personId,
-      date: r.date,
-      amountPaise: r.amountPaise,
-      mode: r.mode,
-      note: r.note,
-      status: r.status,
-      cancelReason: r.cancelReason,
-      paidByPersonId: personOf(r.createdBy),
-      expenseIds: covered.filter((e) => e.reimbursementId === r.id).map((e) => e.id),
-      attachmentIds: filesOf(files, "reimbursement", r.id),
-    }));
-    return c.json({ rows: [...byPerson.values()], reimbursements: list });
+    return c.json({ rows: [...byPerson.values()], reimbursements: given.items, next: given.next });
+  })
+
+  // Pay-backs made, newest first, a page at a time; `personId` for one member's only.
+  .get("/payback/given", async (c) => {
+    const db = c.get("db");
+    const auth = c.get("auth");
+    const personId = c.req.query("personId") || undefined;
+    if (personId && !seesPayback(auth) && personId !== auth.personId) throw new ApiError(403, "forbidden");
+    return c.json(await givenPage(db, auth, { personId, limit: pageLimit(c.req.query("limit")), cursor: c.req.query("cursor") }));
   })
 
   // The checked own-pocket expenses of one member that are still to be paid back.

@@ -22,10 +22,14 @@ import {
   Loading,
   MonthNav,
   Notice,
+  matches,
   plainLink,
+  SearchBox,
   sectionTitle,
   SectionTitle,
+  ShowMore,
   TextInput,
+  usePaged,
   useToast,
 } from "../components/ui";
 import { api } from "../lib/api";
@@ -102,6 +106,7 @@ export function ExpensesHome() {
   const month = params.get("month") ?? todayIST().slice(0, 7);
   const scope = seesAll && params.get("scope") !== "mine" ? "all" : "mine";
   const onlyOpen = params.get("open") === "1";
+  const q = params.get("q") ?? "";
   const set = (key: string, value: string | null) => {
     const next = new URLSearchParams(params);
     if (value === null) next.delete(key);
@@ -120,7 +125,10 @@ export function ExpensesHome() {
   const mineOwed = (mine?.readyPaise ?? 0) + (mine?.waitingPaise ?? 0);
   const toGive = owed.filter((r) => r.readyPaise > 0);
   const all = expenses.data ?? [];
-  const shown = onlyOpen ? all.filter((e) => e.status === "open") : all;
+  const filtered = (onlyOpen ? all.filter((e) => e.status === "open") : all).filter((e) =>
+    matches(q, names.category(e), names.where(e), names.person(e.spentBy), e.amountPaise / 100, formatRupees(e.amountPaise), e.vendor, e.note, dayText(e.date)),
+  );
+  const { shown, left, more } = usePaged(filtered, `${month}|${scope}|${onlyOpen}|${q}`);
   const open = all.filter((e) => e.status === "open").length;
 
   const side = (
@@ -211,6 +219,8 @@ export function ExpensesHome() {
               {open > 0 && (
                 <Check checked={onlyOpen} onChange={(on) => set("open", on ? "1" : null)} label={t("expenses.onlyToCheck")} />
               )}
+              {/* A short month needs no search; one that is long, or already searched, gets it. */}
+              {(all.length > 10 || q) && <SearchBox value={q} onChange={(v) => set("q", v || null)} label={t("expenses.search")} />}
             </div>
           )}
 
@@ -225,35 +235,42 @@ export function ExpensesHome() {
         <Loading />
       ) : (
         <>
-          {shown.length === 0 ? (
-            <Empty hint={canAdd && !onlyOpen ? t("common.emptyAddHint", { button: t("expenses.add") }) : undefined}>{t("expenses.empty")}</Empty>
+          {filtered.length === 0 ? (
+            q ? (
+              <Empty>{t("common.noMatch")}</Empty>
+            ) : (
+              <Empty hint={canAdd && !onlyOpen ? t("common.emptyAddHint", { button: t("expenses.add") }) : undefined}>{t("expenses.empty")}</Empty>
+            )
           ) : (
-            <ul className="space-y-2">
-              {shown.map((e) => (
-                <li key={e.id}>
-                  <Link
-                    to={`/expenses/${e.id}`}
-                    className={`flex min-h-16 items-center gap-3 rounded-2xl border border-line bg-card px-4 py-2.5 ${e.status === "rejected" ? "opacity-60" : ""}`}
-                  >
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-baseline justify-between gap-2">
-                        <span className={`text-2xl font-bold tabular-nums ${e.status === "rejected" ? "line-through" : ""}`}>
-                          {formatRupees(e.amountPaise)}
+            <>
+              <ul className="space-y-2" data-testid="expense-list">
+                {shown.map((e) => (
+                  <li key={e.id}>
+                    <Link
+                      to={`/expenses/${e.id}`}
+                      className={`flex min-h-16 items-center gap-3 rounded-2xl border border-line bg-card px-4 py-2.5 ${e.status === "rejected" ? "opacity-60" : ""}`}
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-baseline justify-between gap-2">
+                          <span className={`text-2xl font-bold tabular-nums ${e.status === "rejected" ? "line-through" : ""}`}>
+                            {formatRupees(e.amountPaise)}
+                          </span>
+                          <StatusBadge status={e.status} />
                         </span>
-                        <StatusBadge status={e.status} />
+                        <span className="block text-lg font-semibold leading-tight">{names.category(e)}</span>
+                        <span className="block text-sm leading-snug text-ink-soft">
+                          {names.where(e)}, {dayText(e.date)}
+                          {(scope === "all" || e.spentBy !== me.data?.personId) && `, ${names.person(e.spentBy)}`}
+                          {e.attachmentIds.length > 0 && <Paperclip className="ml-1.5 inline size-4" aria-label={t("expenses.bill")} />}
+                        </span>
                       </span>
-                      <span className="block text-lg font-semibold leading-tight">{names.category(e)}</span>
-                      <span className="block text-sm leading-snug text-ink-soft">
-                        {names.where(e)}, {dayText(e.date)}
-                        {(scope === "all" || e.spentBy !== me.data?.personId) && `, ${names.person(e.spentBy)}`}
-                        {e.attachmentIds.length > 0 && <Paperclip className="ml-1.5 inline size-4" aria-label={t("expenses.bill")} />}
-                      </span>
-                    </span>
-                    <ChevronRight className="size-5 shrink-0 text-ink-soft" aria-hidden />
-                  </Link>
-                </li>
-              ))}
-            </ul>
+                      <ChevronRight className="size-5 shrink-0 text-ink-soft" aria-hidden />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+              <ShowMore left={left} onMore={more} />
+            </>
           )}
         </>
       )}

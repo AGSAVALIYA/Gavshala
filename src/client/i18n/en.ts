@@ -138,6 +138,11 @@ export const en: Strings = {
     others: "Other members",
   },
   slips: {
+    searchBooks: "Book no., slip no. or name",
+    searchDonations: "Donor, village, phone, slip no.",
+    searchAllMonths: "Found in every month, newest first",
+    onlyNoBook: "Only donations without a book",
+    searchPeople: "Find a person by name",
     title: "Receipt books",
     myCash: "Cash with you",
     waiting: "Handed over, waiting to be confirmed: {{amount}}",
@@ -557,6 +562,7 @@ export const en: Strings = {
     inactivePlace: "{{name}} (no longer in use)",
   },
   expenses: {
+    search: "Kind, name, place or amount",
     title: "Expenses",
     add: "Add an expense",
     editTitle: "Edit expense",
@@ -619,6 +625,7 @@ export const en: Strings = {
     lockedPaid: "The money for this expense was given back, so it cannot be changed or rejected. If needed, first cancel the pay-back.",
   },
   payback: {
+    search: "Find a member by name",
     title: "Money to give back",
     section: "Own-pocket money",
     toGive: "Still to give back",
@@ -662,6 +669,9 @@ export const en: Strings = {
     cancelled: "Entry cancelled",
   },
   cattle: {
+    allEntries: "All",
+    cameOnly: "Came",
+    leftOnly: "Left",
     title: "Cattle count",
     total: "Total animals",
     asOf: "As of today",
@@ -737,6 +747,10 @@ export const en: Strings = {
     notYours: "You do not have this right, so you cannot change it.",
   },
   money: {
+    searchTxns: "Details, cheque/UTR no. or amount",
+    searchAllMonths: "Lines found in every month, newest first",
+    closedAccounts: "Closed accounts",
+    closedDepositsHelp: "{{amount}} came back in all",
     title: "Bank and FDs",
     total: "Total the trust has in banks",
     totalHelp: "Each account balance is as of the day it was written. Cash from receipt books is not included.",
@@ -897,6 +911,7 @@ export const en: Strings = {
     chooseMandal: "Choose which mandal it belongs to.",
   },
   pay: {
+    search: "Name or work",
     title: "Salaries",
     mine: "My salary",
     onePerson: "Salary details",

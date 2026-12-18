@@ -18,9 +18,11 @@ import { requirePermission } from "../auth/middleware";
 import { audit, changed } from "../db/audit";
 import { fileChange, filesOf, linkFiles } from "../db/files";
 import { personOfLogin } from "../db/lookup";
+import { chunks } from "../db/chunks";
 import { attachments, cashHandovers, donations, masterItems, people, slipBooks } from "../db/schema";
 import type { AppEnv, Auth, DB } from "../env";
 import { ApiError, forbidden, notFound } from "../errors";
+import { after, decodeCursor, numberWord, pageLimit, pageOf, rupeesWord, searchWhere, searchWords } from "../paging";
 import { body } from "../validate";
 import { assertOpenEvent, closedEventIds } from "./events";
 
@@ -214,6 +216,47 @@ function assertMoney(d: Parameters<typeof donationProblem>[0]) {
   if (problem) throw new ApiError(400, problem);
 }
 
+/** The month asked for ("2026-12"), this month when none is given. */
+function monthOf(raw: string | undefined) {
+  const month = raw ?? todayIST().slice(0, 7);
+  if (!isDay(`${month}-01`)) throw new ApiError(400, "invalid_date");
+  return monthRange(month);
+}
+
+/** Everyone's donations for those who see all and asked for all; otherwise only what this person collected or wrote. */
+const donationsOf = (auth: Auth, all: boolean) =>
+  all ? undefined : or(eq(donations.collectedBy, auth.personId), eq(donations.createdBy, auth.userId));
+
+/** Handovers as the screens want them, with their photos and whether this person may confirm them. */
+async function toHandovers(db: DB, auth: Auth, rows: HandoverRow[]): Promise<Handover[]> {
+  const [personOf, files] = await Promise.all([
+    personOfLogin(db),
+    Promise.all(
+      chunks(rows.map((h) => h.id), 1).map((ids) =>
+        db
+          .select({ id: attachments.id, entityId: attachments.entityId })
+          .from(attachments)
+          .where(and(eq(attachments.entity, "handover"), inArray(attachments.entityId, ids))),
+      ),
+    ).then((parts) => parts.flat()),
+  ]);
+  return rows.map((h) => ({
+    id: h.id,
+    date: h.date,
+    personId: h.personId,
+    amountPaise: h.amountPaise,
+    to: h.to,
+    status: h.status,
+    decidedAt: h.decidedAt,
+    decidedByPersonId: personOf(h.decidedBy),
+    rejectReason: h.rejectReason,
+    note: h.note,
+    createdAt: h.createdAt,
+    attachmentIds: files.filter((f) => f.entityId === h.id).map((f) => f.id),
+    canDecide: h.status === "open" && h.personId !== auth.personId && can(auth.permissions, "cash.confirm"),
+  }));
+}
+
 export const slipRoutes = new Hono<AppEnv>()
   // ---- Books
   .get("/slips/books", async (c) => {
@@ -350,15 +393,9 @@ export const slipRoutes = new Hono<AppEnv>()
   .get("/donations", async (c) => {
     const db = c.get("db");
     const auth = c.get("auth");
-    const month = c.req.query("month") ?? todayIST().slice(0, 7);
-    if (!isDay(`${month}-01`)) throw new ApiError(400, "invalid_date");
-    const { from, to } = monthRange(month);
+    const { from, to } = monthOf(c.req.query("month"));
     const all = c.req.query("scope") === "all" && seesAll(auth);
-    const where = and(
-      gte(donations.date, from),
-      lte(donations.date, to),
-      all ? undefined : or(eq(donations.collectedBy, auth.personId), eq(donations.createdBy, auth.userId)),
-    );
+    const where = and(gte(donations.date, from), lte(donations.date, to), donationsOf(auth, all));
     const rows = await db
       .select()
       .from(donations)
@@ -366,6 +403,73 @@ export const slipRoutes = new Hono<AppEnv>()
       .orderBy(desc(donations.date), desc(donations.createdAt))
       .limit(3000);
     return c.json(await toDonations(db, auth, rows, where));
+  })
+
+  // A page of donations, newest first: one month's, or, when something is searched, those of every month
+  // that match (donor, village, phone, reference, slip number or amount). `book=none`: only those without a book.
+  .get("/donations/page", async (c) => {
+    const db = c.get("db");
+    const auth = c.get("auth");
+    const { from, to } = monthOf(c.req.query("month"));
+    const all = c.req.query("scope") === "all" && seesAll(auth);
+    const words = searchWords(c.req.query("q"));
+    const limit = pageLimit(c.req.query("limit"));
+    const keys = [donations.date, donations.createdAt, donations.id];
+    const rows = await db
+      .select()
+      .from(donations)
+      .where(
+        and(
+          words.length ? undefined : and(gte(donations.date, from), lte(donations.date, to)),
+          c.req.query("book") === "none" ? isNull(donations.bookId) : undefined,
+          donationsOf(auth, all),
+          searchWhere(words, [donations.donorName, donations.village, donations.phone, donations.reference], (w) => {
+            const no = numberWord(w);
+            const paise = rupeesWord(w);
+            return [no === null ? undefined : eq(donations.slipNo, no), paise === null ? undefined : eq(donations.amountPaise, paise)];
+          }),
+          after(keys, decodeCursor(c.req.query("cursor"), keys.length)),
+        ),
+      )
+      .orderBy(desc(donations.date), desc(donations.createdAt), desc(donations.id))
+      .limit(limit + 1);
+    const page = pageOf(rows, limit, (r) => [r.date, r.createdAt, r.id]);
+    const parts = await Promise.all(
+      chunks(page.items, 1).map((part) => toDonations(db, auth, part, inArray(donations.id, part.map((r) => r.id)))),
+    );
+    return c.json({ items: parts.flat(), next: page.next });
+  })
+
+  // A month's totals, worked out here so the screen need not load every slip of the month.
+  .get("/donations/summary", async (c) => {
+    const db = c.get("db");
+    const auth = c.get("auth");
+    const { from, to } = monthOf(c.req.query("month"));
+    const all = c.req.query("scope") === "all" && seesAll(auth);
+    const where = and(gte(donations.date, from), lte(donations.date, to), donationsOf(auth, all));
+    const ok = and(where, eq(donations.status, "ok"));
+    const paise = total(donations.amountPaise);
+    const [[counts], byMode, byPurpose, byPerson] = await Promise.all([
+      db
+        .select({
+          rows: sql<number>`count(*)`,
+          count: sql<number>`coalesce(sum(case when ${donations.status} = 'ok' then 1 else 0 end), 0)`,
+          totalPaise: sql<number>`coalesce(sum(case when ${donations.status} = 'ok' then ${donations.amountPaise} else 0 end), 0)`,
+        })
+        .from(donations)
+        .where(where),
+      db.select({ key: donations.mode, paise }).from(donations).where(ok).groupBy(donations.mode),
+      db.select({ key: donations.purposeId, paise }).from(donations).where(ok).groupBy(donations.purposeId),
+      db.select({ key: donations.collectedBy, paise }).from(donations).where(ok).groupBy(donations.collectedBy),
+    ]);
+    return c.json({
+      rows: counts?.rows ?? 0,
+      count: counts?.count ?? 0,
+      totalPaise: counts?.totalPaise ?? 0,
+      byMode,
+      byPurpose,
+      byPerson: all ? byPerson : [],
+    });
   })
 
   .get("/donations/:id", async (c) => {
@@ -519,7 +623,7 @@ export const slipRoutes = new Hono<AppEnv>()
     const db = c.get("db");
     const auth = c.get("auth");
     const all = seesCash(auth);
-    const [rows, handed, personOf, files] = await Promise.all([
+    const [rows, handed] = await Promise.all([
       cashRows(db, all ? undefined : auth.personId),
       db
         .select()
@@ -527,25 +631,30 @@ export const slipRoutes = new Hono<AppEnv>()
         .where(all ? undefined : eq(cashHandovers.personId, auth.personId))
         .orderBy(desc(cashHandovers.createdAt))
         .limit(200),
-      personOfLogin(db),
-      db.select({ id: attachments.id, entityId: attachments.entityId }).from(attachments).where(eq(attachments.entity, "handover")),
     ]);
-    const handovers: Handover[] = handed.map((h) => ({
-      id: h.id,
-      date: h.date,
-      personId: h.personId,
-      amountPaise: h.amountPaise,
-      to: h.to,
-      status: h.status,
-      decidedAt: h.decidedAt,
-      decidedByPersonId: personOf(h.decidedBy),
-      rejectReason: h.rejectReason,
-      note: h.note,
-      createdAt: h.createdAt,
-      attachmentIds: files.filter((f) => f.entityId === h.id).map((f) => f.id),
-      canDecide: h.status === "open" && h.personId !== auth.personId && can(auth.permissions, "cash.confirm"),
-    }));
-    return c.json({ rows, handovers });
+    return c.json({ rows, handovers: await toHandovers(db, auth, handed) });
+  })
+
+  // Handovers already confirmed or refused, newest first, a page at a time.
+  .get("/cash/handovers", async (c) => {
+    const db = c.get("db");
+    const auth = c.get("auth");
+    const limit = pageLimit(c.req.query("limit"));
+    const keys = [cashHandovers.createdAt, cashHandovers.id];
+    const rows = await db
+      .select()
+      .from(cashHandovers)
+      .where(
+        and(
+          ne(cashHandovers.status, "open"),
+          seesCash(auth) ? undefined : eq(cashHandovers.personId, auth.personId),
+          after(keys, decodeCursor(c.req.query("cursor"), keys.length)),
+        ),
+      )
+      .orderBy(desc(cashHandovers.createdAt), desc(cashHandovers.id))
+      .limit(limit + 1);
+    const page = pageOf(rows, limit, (h) => [h.createdAt, h.id]);
+    return c.json({ items: await toHandovers(db, auth, page.items), next: page.next });
   })
 
   .post("/cash/handovers", requirePermission("slips.fill"), body(handoverSchema), async (c) => {

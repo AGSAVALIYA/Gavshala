@@ -136,6 +136,11 @@ export const gu = {
     others: "બીજા સભ્યો",
   },
   slips: {
+    searchBooks: "બુક નં., પાવતી નં. કે નામ",
+    searchDonations: "દાતા, ગામ, ફોન, પાવતી નં.",
+    searchAllMonths: "બધા મહિનામાંથી મળેલું, નવું પહેલાં",
+    onlyNoBook: "ફક્ત બુક વગરનું દાન",
+    searchPeople: "વ્યક્તિનું નામ લખીને શોધો",
     title: "પાવતી બુક",
     myCash: "તમારી પાસે રોકડ",
     waiting: "જમા કરાવ્યા, ખાતરી બાકી: {{amount}}",
@@ -555,6 +560,7 @@ export const gu = {
     inactivePlace: "{{name}} (હવે વપરાતી નથી)",
   },
   expenses: {
+    search: "પ્રકાર, નામ, જગ્યા કે રકમ",
     title: "ખર્ચ",
     add: "ખર્ચ ઉમેરો",
     editTitle: "ખર્ચ સુધારો",
@@ -617,6 +623,7 @@ export const gu = {
     lockedPaid: "આ ખર્ચના પૈસા પાછા અપાઈ ગયા છે, એટલે તે સુધારી કે રદ કરી શકાતો નથી. જરૂર હોય તો પહેલાં પાછા આપ્યાની નોંધ રદ કરો.",
   },
   payback: {
+    search: "સભ્યનું નામ લખીને શોધો",
     title: "પાછા આપવાના પૈસા",
     section: "ખિસ્સાના પૈસા પાછા",
     toGive: "પાછા આપવાના બાકી",
@@ -660,6 +667,9 @@ export const gu = {
     cancelled: "નોંધ રદ થઈ",
   },
   cattle: {
+    allEntries: "બધી",
+    cameOnly: "આવેલાં",
+    leftOnly: "ગયેલાં",
     title: "પશુ ગણતરી",
     total: "કુલ પશુ",
     asOf: "આજની સ્થિતિ",
@@ -735,6 +745,10 @@ export const gu = {
     notYours: "આ અધિકાર તમારી પાસે નથી, એટલે તમે તે બદલી ન શકો.",
   },
   money: {
+    searchTxns: "વિગત, ચેક/UTR નંબર કે રકમ",
+    searchAllMonths: "બધા મહિનામાંથી મળેલી લીટીઓ, નવી પહેલાં",
+    closedAccounts: "બંધ ખાતાં",
+    closedDepositsHelp: "કુલ {{amount}} પાછા આવ્યા",
     title: "બેંક અને FD",
     total: "ટ્રસ્ટ પાસે બેંકમાં કુલ",
     totalHelp: "ખાતાનું બેલેન્સ જે તારીખે લખાયું તે તારીખનું છે. પાવતી બુકની રોકડ આમાં નથી.",
@@ -895,6 +909,7 @@ export const gu = {
     chooseMandal: "કયા મંડળનું છે તે પસંદ કરો.",
   },
   pay: {
+    search: "નામ કે કામ લખીને શોધો",
     title: "પગાર",
     mine: "મારો પગાર",
     onePerson: "પગારની વિગત",

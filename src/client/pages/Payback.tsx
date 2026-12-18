@@ -18,14 +18,19 @@ import {
   Empty,
   Field,
   Loading,
+  matches,
   Notice,
   RowLink,
+  SearchBox,
   SectionTitle,
+  ShowMore,
   TextInput,
+  usePaged,
   useToast,
 } from "../components/ui";
 import { api } from "../lib/api";
 import { fullName, useCan, useDayText, useErrorText, useItems, useLabel, useMe, usePayback, usePaybackOf, usePeople } from "../lib/data";
+import { useServerPages } from "../lib/paging";
 
 type RefundMode = (typeof REFUND_MODES)[number];
 
@@ -127,14 +132,36 @@ function GivenCard({ r, showPerson }: { r: Reimbursement; showPerson: boolean })
   );
 }
 
+/** Pay-backs made, newest first, a page at a time: everyone's, or one member's. Nothing when there are none. */
+function GivenList({ personId, title }: { personId?: string; title: string }) {
+  const given = useServerPages<Reimbursement>(
+    ["expenses", "payback", "given", personId ?? "all"],
+    `/payback/given?${personId ? `personId=${personId}` : ""}`,
+  );
+  if (given.items.length === 0) return null;
+  return (
+    <>
+      <SectionTitle>{title}</SectionTitle>
+      <ul className="space-y-2" data-testid="given-list">
+        {given.items.map((r) => (
+          <GivenCard key={r.id} r={r} showPerson={!personId} />
+        ))}
+      </ul>
+      <ShowMore left={given.hasMore ? Infinity : 0} onMore={given.more} busy={given.busy} />
+    </>
+  );
+}
+
 // ---- Who is owed money, and what was given back
 
 export function PaybackHome() {
   const { t } = useTranslation();
   const payback = usePayback();
   const personName = usePersonName();
+  const [q, setQ] = useState("");
   const rows = [...(payback.data?.rows ?? [])].sort((a, b) => b.readyPaise - a.readyPaise);
-  const given = payback.data?.reimbursements ?? [];
+  const found = rows.filter((r) => matches(q, personName(r.personId)));
+  const { shown, left, more } = usePaged(found, q);
   const total = rows.reduce((s, r) => s + r.readyPaise, 0);
   const waiting = rows.reduce((s, r) => s + r.waitingPaise, 0);
 
@@ -159,11 +186,18 @@ export function PaybackHome() {
         <Loading />
       ) : (
         <>
+          {rows.length > 10 && (
+            <div className="mb-3">
+              <SearchBox value={q} onChange={setQ} label={t("payback.search")} />
+            </div>
+          )}
           {rows.length === 0 ? (
             <Empty>{t("payback.none")}</Empty>
+          ) : found.length === 0 ? (
+            <Empty>{t("common.noMatch")}</Empty>
           ) : (
             <ul className="space-y-2">
-              {rows.map((r) => (
+              {shown.map((r) => (
                 <li key={r.personId}>
                   <RowLink
                     to={`/expenses/payback/${r.personId}`}
@@ -186,17 +220,9 @@ export function PaybackHome() {
               ))}
             </ul>
           )}
+          <ShowMore left={left} onMore={more} />
 
-          {given.length > 0 && (
-            <>
-              <SectionTitle>{t("payback.given")}</SectionTitle>
-              <ul className="space-y-2">
-                {given.map((r) => (
-                  <GivenCard key={r.id} r={r} showPerson />
-                ))}
-              </ul>
-            </>
-          )}
+          <GivenList title={t("payback.given")} />
         </>
       )}
     </Shell>
@@ -218,7 +244,6 @@ export function PaybackPerson() {
   const categories = useItems("expense_category");
   const canRefund = useCan("expenses.refund");
   const owed = usePaybackOf(personId);
-  const payback = usePayback();
 
   const [skipped, setSkipped] = useState<string[]>([]);
   const [mode, setMode] = useState<RefundMode | null>(null);
@@ -234,7 +259,6 @@ export function PaybackPerson() {
   const waiting = (owed.data ?? []).filter((e) => e.status === "open");
   const chosen = ready.filter((e) => !skipped.includes(e.id));
   const total = chosen.reduce((s, e) => s + e.amountPaise, 0);
-  const given = (payback.data?.reimbursements ?? []).filter((r) => r.personId === personId);
   const canGive = canRefund && !isMe;
   const kind = (id: string) => label(categories.find((c) => c.id === id));
 
@@ -267,7 +291,7 @@ export function PaybackPerson() {
 
   return (
     <Shell title={isMe ? t("payback.mine") : personName(personId)} back={canRefund ? "/expenses/payback" : "/expenses"}>
-      {owed.isLoading || payback.isLoading ? (
+      {owed.isLoading ? (
         <Loading />
       ) : owed.isError ? (
         <Empty>{errorText(owed.error)}</Empty>
@@ -381,16 +405,7 @@ export function PaybackPerson() {
             </>
           )}
 
-          {given.length > 0 && (
-            <>
-              <SectionTitle>{t(isMe ? "payback.received" : "payback.given")}</SectionTitle>
-              <ul className="space-y-2">
-                {given.map((r) => (
-                  <GivenCard key={r.id} r={r} showPerson={false} />
-                ))}
-              </ul>
-            </>
-          )}
+          <GivenList personId={personId} title={t(isMe ? "payback.received" : "payback.given")} />
         </>
       )}
     </Shell>

@@ -56,7 +56,7 @@ const gu = {
     "prevMonth": "આગલો મહિનો",
     "save": "સાચવો",
     "saved": "સચવાઈ ગયું",
-    "showMore": "વધુ જૂની બતાવો",
+    "showMoreAll": "વધુ બતાવો",
     "yesterday": "ગઈકાલે"
   },
   "errors": {
@@ -562,7 +562,7 @@ test("screen: the manager reads an entry, cancels one with a reason, sees a move
   await page.goto("/cattle/entries");
   const rows = page.locator('main a[href^="/cattle/entries/"]');
   await expect(rows).toHaveCount(30);
-  await page.getByRole("button", { name: gu.common.showMore }).click();
+  await page.getByRole("button", { name: gu.common.showMoreAll }).click();
   await expect.poll(() => rows.count()).toBeGreaterThan(30);
   expect(errors).toEqual([]);
 });
