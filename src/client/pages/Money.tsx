@@ -582,7 +582,7 @@ export function DepositView() {
           <SectionTitle>{t("money.receipt")}</SectionTitle>
           <div className="flex flex-wrap gap-2">
             {d.attachmentIds.map((f) => (
-              <PhotoThumb key={f} id={f} />
+              <PhotoThumb key={f} id={f} group={d.attachmentIds} name={t("money.receipt")} />
             ))}
           </div>
         </>

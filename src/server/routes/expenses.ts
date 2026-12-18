@@ -2,6 +2,7 @@ import { type SQL, and, desc, eq, gte, inArray, isNull, lte, ne, or, sql } from 
 import { Hono } from "hono";
 import { isDay, monthRange, todayIST } from "../../shared/dates";
 import { expenseRights, oldestExpenseDay } from "../../shared/expenses";
+import { FILE_KINDS, checkUpload, isFileType } from "../../shared/files";
 import { type Permission, can } from "../../shared/permissions";
 import { cancelSchema, expensePatchSchema, expenseSchema, reimbursementSchema } from "../../shared/schemas";
 import type { Expense, PaybackRow, Reimbursement } from "../../shared/types";
@@ -23,13 +24,6 @@ import { loadDonation, loadHandover } from "./slips";
 
 type Row = typeof expenses.$inferSelect;
 
-const FILE_TYPES: Record<string, string> = {
-  "image/jpeg": "jpg",
-  "image/png": "png",
-  "image/webp": "webp",
-  "application/pdf": "pdf",
-};
-const MAX_FILE_BYTES = 5 * 1024 * 1024;
 
 const isOwn = (auth: Auth, row: Row) => row.spentBy === auth.personId || row.createdBy === auth.userId;
 const seesAll = (auth: Auth) => can(auth.permissions, "expenses.view_all");
@@ -207,11 +201,15 @@ export const expenseRoutes = new Hono<AppEnv>()
     if (!UPLOADERS.some((p) => can(held, p))) {
       throw new ApiError(403, "forbidden");
     }
-    const contentType = (c.req.header("content-type") ?? "").split(";")[0]!.trim();
-    const ext = FILE_TYPES[contentType];
-    if (!ext) throw new ApiError(400, "file_type");
+    const contentType = (c.req.header("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
+    if (!isFileType(contentType)) throw new ApiError(400, "file_type");
+    // The size is known before the body is read; a file too big is refused without reading it.
+    if (Number(c.req.header("content-length") ?? 0) > FILE_KINDS[contentType].maxBytes) throw new ApiError(400, "file_too_big");
     const data = await c.req.arrayBuffer();
-    if (data.byteLength === 0 || data.byteLength > MAX_FILE_BYTES) throw new ApiError(400, "file_too_big");
+    // Photos and PDFs only, each within its size, and really what it says it is (a PDF starts with "%PDF").
+    const check = checkUpload(contentType, new Uint8Array(data));
+    if (!check.ok) throw new ApiError(400, check.error);
+    const { ext } = check;
 
     const id = crypto.randomUUID();
     const key = `${todayIST().slice(0, 7)}/${id}.${ext}`;

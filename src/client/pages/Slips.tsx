@@ -1011,7 +1011,7 @@ export function DonationView() {
         <ul className="flex flex-wrap gap-2">
           {d.attachmentIds.map((fileId) => (
             <li key={fileId}>
-              <PhotoThumb id={fileId} />
+              <PhotoThumb id={fileId} group={d.attachmentIds} />
             </li>
           ))}
         </ul>
@@ -1021,7 +1021,7 @@ export function DonationView() {
       {d.payPhotoIds.length > 0 && (
         <>
           <SectionTitle>{t("slips.payPhotoTitle")}</SectionTitle>
-          <PhotoRow ids={d.payPhotoIds} />
+          <PhotoRow ids={d.payPhotoIds} name={t("slips.payPhotoTitle")} />
         </>
       )}
 
@@ -1345,7 +1345,7 @@ function HandoverCard({ h, showPerson }: { h: Handover; showPerson: boolean }) {
         <ul className="mt-2 flex flex-wrap gap-2">
           {h.attachmentIds.map((fileId) => (
             <li key={fileId}>
-              <PhotoThumb id={fileId} />
+              <PhotoThumb id={fileId} group={h.attachmentIds} />
             </li>
           ))}
         </ul>

@@ -369,7 +369,7 @@ export function ParcelView() {
 
       <SectionTitle>{t("land.papers")}</SectionTitle>
       {p.attachmentIds.length ? (
-        <PhotoRow ids={p.attachmentIds} />
+        <PhotoRow ids={p.attachmentIds} name={t("land.papers")} />
       ) : (
         <p className="text-ink-soft">{p.paperCount ? t("land.paperHidden", { count: p.paperCount }) : t("land.noPapers")}</p>
       )}

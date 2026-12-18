@@ -288,7 +288,8 @@ const PIN = "246810";
   };
   const attach = async (file, nth = 0) => {
     const before = await page.locator('img[src^="/api/files/"]').count();
-    await page.locator('input[type="file"]').nth(nth).setInputFiles(path.join(__dirname, file));
+    // Each picker has one input for a photo or PDF; on a touch screen a second one opens the camera.
+    await page.locator('input[type="file"]:not([capture])').nth(nth).setInputFiles(path.join(__dirname, file));
     await page.locator('img[src^="/api/files/"]').nth(before).waitFor();
   };
   await loginAs("9000000003");
@@ -367,6 +368,25 @@ const PIN = "246810";
   const thanked = (await api(`/donations?month=${month}&scope=all`)).find((d) => d.phone && d.donorName && d.status === "ok");
   await go(`/slips/d/${thanked.id}`);
   await shot("81-slip-thank-on-whatsapp");
+
+  // Bills full screen inside the app: a PDF drawn page by page, and a photo of a paper slip
+  const lastMonth = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 2, 1)).toISOString().slice(0, 7);
+  const spent = [...(await api(`/expenses?scope=all&month=${month}`)), ...(await api(`/expenses?scope=all&month=${lastMonth}`))];
+  const pdfBill = spent.find((e) => e.vendor === "જય અંબે હાર્ડવેર" && e.attachmentIds.length);
+  await go(`/expenses/${pdfBill.id}`);
+  await page.getByRole("link", { name: "બિલ", exact: true }).first().click();
+  await page.locator("canvas[data-drawn]").first().waitFor();
+  await page.screenshot({ path: path.join(OUT, "82-bill-pdf-viewer.png") });
+  console.log("saved", "82-bill-pdf-viewer");
+  await page.goBack();
+  const book7 = (await api("/slips/books")).find((b) => b.bookNo === "7");
+  const slip = (await api(`/slips/books/${book7.id}`)).slips.find((d) => d.attachmentIds.length);
+  await go(`/slips/d/${slip.id}`);
+  await page.getByRole("link", { name: "પાવતીનો ફોટો" }).first().click();
+  await page.getByTestId("file-viewer-image").waitFor();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: path.join(OUT, "83-slip-photo-viewer.png") });
+  console.log("saved", "83-slip-photo-viewer");
 
   // The same app on a computer screen: menu down the left, totals beside the list
   const desk = await browser.newContext({ viewport: { width: 1366, height: 800 }, deviceScaleFactor: SCALE, locale: "gu-IN" });

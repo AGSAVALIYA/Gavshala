@@ -217,8 +217,22 @@ async function seedSlips() {
   };
   const people = await api("GET", "/people");
   const who = (name) => people.find((p) => p.name === name).id;
-  const slipPhoto = readFileSync(new URL("./demo-slip.jpg", import.meta.url));
-  const photo = async (as) => [(await as("POST", "/files", new Blob([slipPhoto], { type: "image/jpeg" }))).id];
+  // Photos of paper slips (made up, marked DEMO). Each slip with a photo is filled with the details written on it.
+  const PAPER = {
+    62: ["demo-slip.jpg", "રમણીકભાઈ પટેલ", "પરવડી", 1001],
+    138: ["demo-slip-138.jpg", "કાંતાબેન શાહ", "ગારિયાધાર", 501],
+    217: ["demo-slip-217.jpg", "નટુભાઈ કાકડિયા", "રૂપાવટી", 251],
+    306: ["demo-slip-306.jpg", "ભાવનાબેન જોશી", "વીરડી", 101],
+    1120: ["demo-slip-1120.jpg", "ગોરધનભાઈ ધામેલિયા", "લુવારા", 1100],
+    601: ["demo-slip-601.jpg", "હસમુખભાઈ વાઘાણી", "વીરડી", 2100],
+    602: ["demo-slip-602.jpg", "જયાબેન ચોવટિયા", "પરવડી", 501],
+    603: ["demo-slip-603.jpg", "રસિકભાઈ બાબરીયા", "ગારિયાધાર", 1001],
+    604: ["demo-slip-604.jpg", "મધુબેન સોજીત્રા", "નાની વાવડી", 151],
+    605: ["demo-slip-605.jpg", "પ્રવીણભાઈ ઢોલા", "સુરનગર", 2501],
+  };
+  const photo = async (as, file) => [
+    (await as("POST", "/files", new Blob([readFileSync(new URL(`./${file}`, import.meta.url))], { type: "image/jpeg" }))).id,
+  ];
   // Made-up pictures of a UPI payment and a cheque, for slips where the money did not come as cash.
   const payPictures = {
     upi: readFileSync(new URL("./demo-upi.jpg", import.meta.url)),
@@ -259,19 +273,21 @@ async function seedSlips() {
       }
       const mode = pick(MODES);
       const purpose = pick(PURPOSES);
-      if (i === count - 1) {
-        // The newest slip matches the made-up photo in demo-slip.jpg.
+      const paper = PAPER[slipNo];
+      if (paper) {
+        // A slip with a photo of the paper: the details match what is written on it.
+        const [file, donorName, village, rupees] = paper;
         await as("POST", "/donations", {
           bookId,
           slipNo,
-          date: day(0),
-          amountPaise: 1001_00,
-          donorName: "રમણીકભાઈ પટેલ",
-          village: "પરવડી",
-          phone: "9000010001",
+          date: i === count - 1 ? day(0) : day(Math.round(givenAgo * (1 - i / count))),
+          amountPaise: rupees * 100,
+          donorName,
+          village,
+          phone: slipNo === 62 ? "9000010001" : null,
           mode: "cash",
           purposeId: "donation_purpose:general",
-          attachmentIds: await photo(as),
+          attachmentIds: await photo(as, file),
         });
         continue;
       }
@@ -310,6 +326,26 @@ async function seedSlips() {
     console.log(`  + book ${bookNo}: ${count} slips with ${name}`);
   }
   await book("5", 401, 500);
+
+  // A second book the trustee took to a gathering: every slip so far has a photo of the paper, and one came as a cheque.
+  // (Book 6 is the festival's donation counter; see seedEvents.)
+  const gathering = await book("7", 601, 700);
+  await api("POST", `/slips/books/${gathering}/give`, { personId: who("ગીતા જાની"), date: day(5) });
+  await fill(trustee, gathering, 601, 5, 5);
+  await trustee("POST", "/donations", {
+    bookId: gathering,
+    slipNo: 606,
+    date: day(0),
+    amountPaise: 5001_00,
+    donorName: "શ્રી રાધે કૃષ્ણ મિત્ર મંડળ",
+    village: "ગારિયાધાર",
+    mode: "cheque",
+    reference: "001234",
+    purposeId: "donation_purpose:fodder",
+    attachmentIds: [],
+    payPhotoIds: [(await trustee("POST", "/files", new Blob([payPictures.cheque], { type: "image/jpeg" }))).id],
+  });
+  console.log("  + book 7: 6 slips with ગીતા જાની, each with a photo of the paper or the cheque");
 
   // Last year's book: full, returned and closed.
   const old = await book("12", 1101, 1120, lastCycle);
@@ -784,30 +820,32 @@ async function seedExpenses() {
     ["02", "03", "04", "05", "06", "07", "09"].map((tail) => login(`90000000${tail}`)),
   );
   const teams = await api("GET", "/teams");
-  const bill = readFileSync(new URL("./demo-bill.jpg", import.meta.url));
-  const withBill = async (as) => [(await as("POST", "/files", new Blob([bill], { type: "image/jpeg" }))).id];
-  const upiShot = readFileSync(new URL("./demo-upi.jpg", import.meta.url));
-  const withPayShot = async (as) => [(await as("POST", "/files", new Blob([upiShot], { type: "image/jpeg" }))).id];
+  // Made-up bills and payment proofs (all marked DEMO): photos as a phone takes them, and PDFs as shops and banks send them.
+  const TYPES = { jpg: "image/jpeg", pdf: "application/pdf" };
+  const file = (name) => async (as) => [
+    (await as("POST", "/files", new Blob([readFileSync(new URL(`./${name}`, import.meta.url))], { type: TYPES[name.split(".").pop()] }))).id,
+  ];
 
-  // who, days ago, rupees, category, where, paid from, paid to, note, then: who checks it (or rejects it)
+  // who, days ago, rupees, category, where, paid from, paid to, note, then: who checks it (or rejects it),
+  // and last: the bill, and the proof of payment, where there is one.
   const rows = [
-    [manager, 25, 12400, "building", { placeId: virdi }, "upi", "જય અંબે હાર્ડવેર", "શેડના પતરા બદલ્યા", trustee],
-    [manager, 20, 42000, "fodder", { placeId: virdi }, "bank", "શ્રી રામ ઘાસ ભંડાર", null, trustee],
-    [doctor, 16, 3200, "medical", { placeId: virdi }, "own", "કિસાન મેડિકલ", "રસી", treasurer],
-    [manager, 14, 1100, "water", { placeId: nandi }, "cash", null, "ટેન્કર", treasurer],
-    [manager, 12, 6480, "electricity", { placeId: virdi }, "bank", "PGVCL", null, treasurer],
+    [manager, 25, 12400, "building", { placeId: virdi }, "upi", "જય અંબે હાર્ડવેર", "શેડના પતરા બદલ્યા", trustee, "demo-bill-hardware.pdf", "demo-upi-hardware.jpg"],
+    [manager, 20, 42000, "fodder", { placeId: virdi }, "bank", "શ્રી રામ ઘાસ ભંડાર", null, trustee, "demo-bill-fodder.pdf", "demo-bank-receipt.pdf"],
+    [doctor, 16, 3200, "medical", { placeId: virdi }, "own", "કિસાન મેડિકલ", "રસી", treasurer, "demo-bill-medical.pdf"],
+    [manager, 14, 1100, "water", { placeId: nandi }, "cash", null, "ટેન્કર", treasurer, "demo-bill-tanker.jpg"],
+    [manager, 12, 6480, "electricity", { placeId: virdi }, "bank", "વીજ કંપની", null, treasurer, "demo-bill-light.pdf"],
     [sanjay, 9, 1500, "food", {}, "cash", null, null, { reject: treasurer, reason: "આ ખર્ચ બે વાર નોંધાયો છે" }],
     [manager, 8, 9000, "wages", { placeId: virdi }, "cash", null, "સફાઈ, 6 દિવસ", treasurer],
-    [jayesh, 6, 2500, "sound", { teamId: teams[0]?.id }, "own", "ઓમ સાઉન્ડ", "માઈક રિપેર", treasurer],
+    [jayesh, 6, 2500, "sound", { teamId: teams[0]?.id }, "own", "ઓમ સાઉન્ડ", "માઈક રિપેર", treasurer, "demo-bill-sound.jpg"],
     [jayesh, 6, 1200, "travel", { teamId: teams[0]?.id }, "own", null, "ધૂન માટે ગાડી ભાડું", null],
-    [manager, 5, 7250, "feed", { placeId: nandi }, "cash", "પટેલ ખાણ-દાણ", null, null],
+    [manager, 5, 7250, "feed", { placeId: nandi }, "cash", "પટેલ ખાણ-દાણ", null, null, "demo-bill-feed.jpg"],
     [rekha, 4, 800, "travel", { teamId: teams[1]?.id }, "own", null, null, treasurer],
-    [doctor, 3, 1850, "medical", { placeId: virdi }, "own", "કિસાન મેડિકલ", null, null, true],
-    [manager, 2, 18500, "fodder", { placeId: virdi }, "cash", "શ્રી રામ ઘાસ ભંડાર", null, null, true],
-    [sanjay, 1, 900, "vehicle", { placeId: virdi }, "own", null, "ટ્રેક્ટરનું ડીઝલ", null],
+    [doctor, 3, 1850, "medical", { placeId: virdi }, "own", "કિસાન મેડિકલ", null, null, "demo-bill-medicine.jpg"],
+    [manager, 2, 18500, "fodder", { placeId: virdi }, "cash", "શ્રી રામ ઘાસ ભંડાર", null, null, "demo-bill.jpg"],
+    [sanjay, 1, 900, "vehicle", { placeId: virdi }, "own", null, "ટ્રેક્ટરનું ડીઝલ", null, "demo-bill-diesel.jpg"],
     [doctor, 0, 640, "medical", { placeId: nandi }, "own", null, "પાટા અને મલમ", null],
   ];
-  for (const [as, ago, rupees, category, where, paidFrom, vendor, note, then, hasBill] of rows) {
+  for (const [as, ago, rupees, category, where, paidFrom, vendor, note, then, bill, proof] of rows) {
     const { id } = await as("POST", "/expenses", {
       date: day(ago),
       amountPaise: rupees * 100,
@@ -816,14 +854,13 @@ async function seedExpenses() {
       paidFrom,
       vendor,
       note,
-      attachmentIds: hasBill ? await withBill(as) : [],
-      // The first UPI payment carries a screenshot of the payment.
-      payPhotoIds: paidFrom === "upi" ? await withPayShot(as) : [],
+      attachmentIds: bill ? await file(bill)(as) : [],
+      payPhotoIds: proof ? await file(proof)(as) : [],
     });
     if (then?.reject) await then.reject("POST", `/expenses/${id}/reject`, { reason: then.reason });
     else if (then) await then("POST", `/expenses/${id}/check`);
   }
-  console.log("  + expenses: 15 entries, some checked, one rejected, one waiting for a trustee");
+  console.log("  + expenses: 15 entries, most with a bill (photo or PDF), some checked, one rejected, one waiting for a trustee");
 }
 
 /** Own-pocket money: the doctor already got his back; two volunteers are still owed theirs. */
