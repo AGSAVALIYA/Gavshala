@@ -117,6 +117,17 @@ function latestParams() {
   return new URLSearchParams(window.location.search);
 }
 
+/**
+ * The link with one value changed (a month or a year picked), keeping the order and searches but starting
+ * every list again from its first page.
+ */
+export function withParam(key: string, value: string) {
+  const p = latestParams();
+  p.set(key, value);
+  for (const k of [...p.keys()]) if (k.endsWith("page")) p.delete(k);
+  return p;
+}
+
 /** The list's order as `?sort=…&dir=…` (with a prefix when a screen has two lists); the usual order leaves the link clean. */
 export function useSortParam<T>(columns: Column<T>[], fallback: Sort, name = ""): [Sort, (sort: Sort) => void] {
   const [params, setParams] = useSearchParams();

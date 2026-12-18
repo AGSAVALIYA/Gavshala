@@ -26,7 +26,7 @@ import type { BookStatus, Donation, Handover, PayMode, SlipBook } from "../../sh
 import { PhotoPicker, PhotoRow, PhotoThumb } from "../components/Photos";
 import { EventChoice } from "./Events";
 import { WhatsAppButton } from "../components/Share";
-import { type Column, TableList, useParamState, useServerTable, useTable } from "../components/DataView";
+import { type Column, TableList, useParamState, useServerTable, useTable, withParam } from "../components/DataView";
 import { Shell } from "../components/Shell";
 import {
   bigLink,
@@ -294,11 +294,11 @@ export function BookList() {
         <div className="mb-4">
           {/* A few years fit as buttons; after many years, one list to pick from takes less room. */}
           {cycles.length <= 4 ? (
-            <Choices value={cycle} onChange={(v) => setParams({ cycle: v }, { replace: true })} options={cycles.map((c) => ({ value: c, label: c }))} />
+            <Choices value={cycle} onChange={(v) => setParams(withParam("cycle", v), { replace: true })} options={cycles.map((c) => ({ value: c, label: c }))} />
           ) : (
             <label className="block">
               <span className="mb-1.5 block font-semibold">{t("slips.cycle")}</span>
-              <select className={inputClass} value={cycle} onChange={(e) => setParams({ cycle: e.target.value }, { replace: true })}>
+              <select className={inputClass} value={cycle} onChange={(e) => setParams(withParam("cycle", e.target.value), { replace: true })}>
                 {cycles.map((c) => (
                   <option key={c} value={c}>
                     {c}

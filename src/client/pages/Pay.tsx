@@ -8,7 +8,7 @@ import { formatRupees, rupeesToPaise } from "../../shared/money";
 import { monthPay, rateFor } from "../../shared/salary";
 import { SALARY_KINDS, SALARY_MODES } from "../../shared/schemas";
 import type { SalaryPayment, StaffPay } from "../../shared/types";
-import { type Column, MoreRows, SortChoice, TableList, useTable } from "../components/DataView";
+import { type Column, MoreRows, SortChoice, TableList, useTable, withParam } from "../components/DataView";
 import { Shell } from "../components/Shell";
 import {
   Avatar,
@@ -159,7 +159,7 @@ export function PayHome() {
 
   const side = (
     <>
-      <MonthNav month={month} onChange={(m) => setParams({ month: m }, { replace: true })} />
+      <MonthNav month={month} onChange={(m) => setParams(withParam("month", m), { replace: true })} />
       <div className="mt-3 rounded-3xl bg-m-pay px-5 py-4 text-white">
         <p className="text-base opacity-90">{t("pay.monthTotal")}</p>
         <p className="text-4xl font-bold tabular-nums">{formatRupees(total("duePaise"))}</p>
@@ -403,7 +403,7 @@ export function PersonPay({ myPersonId }: { myPersonId: string }) {
       {pay.note && <p className="mt-2 text-ink-soft">{pay.note}</p>}
 
       <div className="mt-4">
-        <MonthNav month={month} onChange={(m) => setParams({ month: m }, { replace: true })} />
+        <MonthNav month={month} onChange={(m) => setParams(withParam("month", m), { replace: true })} />
       </div>
       <div className="mt-3 rounded-2xl border-2 border-m-pay bg-card px-4 py-3">
         <p className="flex items-center justify-between gap-3">

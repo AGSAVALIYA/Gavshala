@@ -7,7 +7,7 @@ import { todayIST } from "../../shared/dates";
 import { formatRupees } from "../../shared/money";
 import { decodeStatement, fitsAccount, numberTwins, parseStatement, type ParsedStatement } from "../../shared/statement";
 import type { BankImport, BankTxn, ImportResult } from "../../shared/types";
-import { type Column, TableList, useServerTable } from "../components/DataView";
+import { type Column, TableList, useServerTable, withParam } from "../components/DataView";
 import { Shell } from "../components/Shell";
 import {
   bigLink,
@@ -138,7 +138,7 @@ export function TxnList() {
     <>
       {data.count > 0 && (
         <>
-          <MonthNav month={month} onChange={(m) => setParams({ month: m }, { replace: true })} />
+          <MonthNav month={month} onChange={(m) => setParams(withParam("month", m), { replace: true })} />
           <div className="mt-3">
             <InOut inPaise={data.inPaise} outPaise={data.outPaise} />
           </div>
@@ -190,7 +190,7 @@ export function TxnList() {
         <div className="space-y-2">
           <Empty>{t("money.noTxnsThisMonth")}</Empty>
           {data.last && data.last.slice(0, 7) !== month && (
-            <Button variant="plain" onClick={() => setParams({ month: (data.last ?? month).slice(0, 7) }, { replace: true })}>
+            <Button variant="plain" onClick={() => setParams(withParam("month", (data.last ?? month).slice(0, 7)), { replace: true })}>
               {t("money.goToLast", { day: dayText(data.last, true) })}
             </Button>
           )}
