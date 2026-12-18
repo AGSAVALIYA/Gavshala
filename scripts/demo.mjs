@@ -6,8 +6,8 @@
 //   node scripts/demo.mjs remove   deletes the demo Worker, its database and its bucket, and nothing else
 //
 // Needs a Cloudflare API token in CLOUDFLARE_API_TOKEN (Workers, D1 and R2 edit rights).
-// The demo's two secrets are kept in .cloudflare/demo-secrets.json (not committed), so a later update
-// keeps the same PINs working.
+// The first deploy makes the demo's two secrets and keeps a copy in .cloudflare/demo-secrets.json
+// (not committed); updates leave the secrets on Cloudflare as they are, so the PINs keep working.
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -57,23 +57,24 @@ async function demoUrl() {
   return `https://${WORKER}.${json.result.subdomain}.workers.dev`;
 }
 
-function upload() {
-  secrets();
+/** The secrets go up only with the first deploy; later uploads keep the ones Cloudflare already holds. */
+function upload(withSecrets) {
   run("npx", ["vite", "build"]);
-  run("npx", ["cf", "deploy", "--prebuilt", "--secrets-file", SECRETS.pathname, "--message", "Gau Setu demo"]);
+  const extra = withSecrets ? ["--secrets-file", (secrets(), SECRETS.pathname)] : [];
+  run("npx", ["cf", "deploy", "--prebuilt", ...extra, "--message", "Gau Setu demo"]);
 }
 
 const command = process.argv[2];
 if (command === "deploy") {
   run("node", ["scripts/migrate.mjs"]);
-  upload();
+  upload(true);
   env.BASE_URL = await demoUrl();
   env.SETUP_TOKEN = secrets().SETUP_TOKEN;
   run("node", ["scripts/seed-demo.mjs"]);
   console.log(`\nThe demo is live at ${env.BASE_URL}`);
 } else if (command === "update") {
   run("node", ["scripts/migrate.mjs"]);
-  upload();
+  upload(false);
   console.log(`\nUpdated: ${await demoUrl()}`);
 } else if (command === "seed") {
   env.BASE_URL = await demoUrl();

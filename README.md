@@ -120,6 +120,29 @@ Kept as they are, on purpose:
 - Two people confirming the same cash at the same moment is not guarded; the treasurer sees both.
 - Entries cannot be made with no network yet.
 
+## Public demo
+
+A demo with made-up data runs at https://gau-setu-demo.akshitsoftwares.workers.dev. Its logins, one card per
+role, are in [docs/demo-logins.html](docs/demo-logins.html) (open the file in a browser; every PIN is 246810).
+
+It is kept apart from the real app: its own Worker (`gau-setu-demo`), database (`gau-setu-demo-db`) and file
+bucket (`gau-setu-demo-files`). `GS_TARGET=demo` switches the build, the migrations and the seed to those names.
+
+```bash
+node scripts/demo.mjs update
+```
+
+builds and uploads the current code to the demo, keeping its data and PINs.
+
+```bash
+node scripts/demo.mjs remove
+```
+
+deletes the demo Worker, its database and its bucket, and nothing else in the account. Both need a
+Cloudflare API token with Workers, D1 and R2 edit rights in `CLOUDFLARE_API_TOKEN`.
+
+Anyone with the link can log in with the demo PINs and change things, so nothing real belongs there.
+
 ## Run it on your computer
 
 You need Node.js 22 or newer. Nothing has to be set up on Cloudflare for this: the
