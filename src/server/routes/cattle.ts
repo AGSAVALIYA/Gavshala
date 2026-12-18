@@ -13,6 +13,7 @@ import { personOfLogin } from "../db/lookup";
 import { attachments, cattleMovements, masterItems, places } from "../db/schema";
 import type { AppEnv, Auth, DB } from "../env";
 import { ApiError, notFound } from "../errors";
+import { sortOf, type SortWay } from "../paging";
 import { body } from "../validate";
 import { readSettings } from "./lists";
 
@@ -173,6 +174,16 @@ export async function cattleRegister(db: DB, placeId: string | null, from: strin
   };
 }
 
+type EntryRow = typeof cattleMovements.$inferSelect;
+/** Entries by day, or by how many animals they were about. These pages go by offset, so no cursor is made. */
+const ENTRY_SORTS: Record<"date" | "count", SortWay<EntryRow>> = {
+  date: { by: [cattleMovements.date, cattleMovements.createdAt, cattleMovements.id], key: (r) => [r.date, r.createdAt, r.id] },
+  count: {
+    by: [cattleMovements.count, cattleMovements.date, cattleMovements.createdAt, cattleMovements.id],
+    key: (r) => [r.count, r.date, r.createdAt, r.id],
+  },
+};
+
 export const cattleRoutes = new Hono<AppEnv>()
   // How many animals there are on a day, by place and type.
   .get("/cattle/summary", async (c) => {
@@ -209,7 +220,7 @@ export const cattleRoutes = new Hono<AppEnv>()
     return c.json({ have: Math.max(0, await lowestCount(db, placeId, typeId, date)) });
   })
 
-  // Newest first, a page at a time.
+  // Newest first, a page at a time; `sort=count` (and `dir`) for the biggest or smallest first.
   .get("/cattle/entries", async (c) => {
     const db = c.get("db");
     const limit = Math.min(Math.max(Number(c.req.query("limit")) || 30, 1), 100);
@@ -226,7 +237,7 @@ export const cattleRoutes = new Hono<AppEnv>()
           sign === "1" || sign === "-1" ? eq(cattleMovements.sign, Number(sign)) : undefined,
         ),
       )
-      .orderBy(desc(cattleMovements.date), desc(cattleMovements.createdAt), asc(cattleMovements.id))
+      .orderBy(...sortOf(ENTRY_SORTS, "date", { sort: c.req.query("sort"), dir: c.req.query("dir") }).orderBy)
       .limit(limit)
       .offset(offset);
     return c.json(await toEntries(db, c.get("auth"), rows));

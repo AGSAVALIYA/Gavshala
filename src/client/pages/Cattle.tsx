@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeftRight,
   ChevronRight,
@@ -20,6 +20,7 @@ import { formatRupees } from "../../shared/money";
 import type { CattleDaily, CattleEntry, CattleSummary, ListItem, Place } from "../../shared/types";
 import { PhotoPicker, PhotoRow } from "../components/Photos";
 import { WhatsAppButton } from "../components/Share";
+import { type Column, TableList, useServerTable } from "../components/DataView";
 import { Shell } from "../components/Shell";
 import {
   Button,
@@ -33,7 +34,6 @@ import {
   Notice,
   sectionTitle,
   SectionTitle,
-  ShowMore,
   Stepper,
   TextInput,
   useToast,
@@ -227,6 +227,16 @@ function useWhere() {
 }
 
 function EntryRows({ entries }: { entries: CattleEntry[] }) {
+  return (
+    <ul className="space-y-2">
+      {entries.map((e) => (
+        <EntryRow key={e.id} e={e} />
+      ))}
+    </ul>
+  );
+}
+
+function EntryRow({ e }: { e: CattleEntry }) {
   const { t } = useTranslation();
   const lists = useLists();
   const label = useLabel();
@@ -234,9 +244,7 @@ function EntryRows({ entries }: { entries: CattleEntry[] }) {
   const where = useWhere();
   const item = (id: string) => label(lists.data?.find((i) => i.id === id));
   return (
-    <ul className="space-y-2">
-      {entries.map((e) => (
-        <li key={e.id}>
+        <li>
           <Link
             to={`/cattle/entries/${e.id}`}
             className={`flex min-h-16 items-center gap-3 rounded-2xl border border-line bg-card px-3 py-2.5 ${e.cancelledAt ? "opacity-60" : ""}`}
@@ -261,12 +269,8 @@ function EntryRows({ entries }: { entries: CattleEntry[] }) {
             <ChevronRight className="size-5 shrink-0 text-ink-soft" aria-hidden />
           </Link>
         </li>
-      ))}
-    </ul>
   );
 }
-
-const PAGE = 30;
 
 export function CattleEntries() {
   const { t } = useTranslation();
@@ -281,15 +285,49 @@ export function CattleEntries() {
     else next.delete(key);
     setParams(next, { replace: true });
   };
+  const lists = useLists();
+  const label = useLabel();
+  const dayText = useDayText();
+  const where = useWhere();
+  const item = (id: string) => label(lists.data?.find((i) => i.id === id));
+  const columns: Column<CattleEntry>[] = [
+    { key: "date", label: t("table.col.date"), sort: "date", cell: (e) => dayText(e.date), className: "w-28" },
+    {
+      key: "count",
+      label: t("table.col.count"),
+      sort: "count",
+      end: true,
+      cell: (e) => (
+        <span className={`font-bold ${e.cancelledAt ? "text-ink-soft line-through" : e.sign === 1 ? "text-ok" : "text-bad"}`}>
+          {e.sign === 1 ? "+" : "−"}
+          {e.count}
+        </span>
+      ),
+    },
+    {
+      key: "what",
+      label: t("table.col.what"),
+      cell: (e) => (
+        <>
+          {item(e.typeId)}, {item(e.reasonId)}
+          {e.cancelledAt && <span className="block text-sm text-bad">{t("cattle.cancelled")}</span>}
+        </>
+      ),
+    },
+    { key: "where", label: t("table.col.place"), cell: (e) => where(e) },
+  ];
   // A page at a time, each starting where the last one ended, so even a long register can be read to the end.
-  const filter = `${placeId ? `&placeId=${placeId}` : ""}${sign ? `&sign=${sign}` : ""}`;
-  const entries = useInfiniteQuery({
-    queryKey: ["cattle", "entries", "pages", placeId, sign],
-    queryFn: ({ pageParam }) => api.get<CattleEntry[]>(`/cattle/entries?limit=${PAGE}&offset=${pageParam}${filter}`),
-    initialPageParam: 0,
-    getNextPageParam: (last, all) => (last.length < PAGE ? undefined : all.length * PAGE),
+  const filter = `${placeId ? `placeId=${placeId}` : ""}${sign ? `&sign=${sign}` : ""}`;
+  const entries = useServerTable<CattleEntry, CattleEntry[]>(["cattle", "entries", "pages", placeId, sign], `/cattle/entries?${filter}`, {
+    columns,
+    sort: { key: "date", dir: "desc" },
+    side: false,
+    itemsOf: (page) => page,
+    // These pages go by offset: the next one starts after every row already fetched.
+    nextOf: (last, size, all) => (last.length < size ? null : String(all.reduce((n, p) => n + p.length, 0))),
+    cursorOf: (offset) => `offset=${offset}`,
   });
-  const list = entries.data?.pages.flat() ?? [];
+  const list = entries.items;
   // Places that ever had animals, even one no longer in use, so its old entries can still be found.
   const placeList = places.data ?? [];
   const placeOptions = [{ value: "", label: t("cattle.allPlaces") }, ...placeList.map((p) => ({ value: p.id, label: placeName(p) }))];
@@ -325,8 +363,14 @@ export function CattleEntries() {
         <Empty>{t(filtered ? "common.noMatch" : "cattle.noEntries")}</Empty>
       ) : (
         <>
-          <EntryRows entries={list} />
-          <ShowMore left={entries.hasNextPage ? Infinity : 0} onMore={() => void entries.fetchNextPage()} busy={entries.isFetchingNextPage} />
+          <TableList
+            view={entries}
+            label={t("cattle.entries")}
+            rowKey={(e) => e.id}
+            href={(e) => `/cattle/entries/${e.id}`}
+            dim={(e) => !!e.cancelledAt}
+            card={(e) => <EntryRow key={e.id} e={e} />}
+          />
         </>
       )}
     </Shell>

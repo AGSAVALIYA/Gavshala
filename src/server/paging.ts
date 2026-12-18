@@ -92,3 +92,55 @@ export function searchWhere(words: string[], columns: AnyColumn[], extra?: (word
   if (!words.length) return undefined;
   return and(...words.map((w) => or(...columns.map((col) => contains(col, w)), ...(extra?.(w) ?? []))));
 }
+
+// ---- Sorting a paged list
+// A screen may ask for a list in another order (amount, name…) with `sort` and `dir`. Only the ways a
+// route lists are allowed; anything else falls back to the usual order, so nothing typed into a link
+// reaches the SQL. The cursor then carries the sort it was made for, and the values of every column
+// the rows are compared on, ending in columns that tell any two rows apart (the id last).
+
+export type Dir = "asc" | "desc";
+
+/** One way a list may be sorted: the columns compared, in order, and how to read their values off a row. */
+export type SortWay<R> = { by: (AnyColumn | SQL)[]; key: (row: R) => Key[] };
+
+export type Sorted<R, K extends string = string> = {
+  sort: K;
+  dir: Dir;
+  /** For `.orderBy(...)`. */
+  orderBy: SQL[];
+  /** The rows after this cursor in this order; nothing when the cursor is missing or was made for another order. */
+  after: (cursor: string | undefined) => SQL | undefined;
+  /** The page and the cursor of the next one (the rows were read with one extra, as with pageOf). */
+  page: (rows: R[], limit: number) => { items: R[]; next: string | null };
+};
+
+/**
+ * The order a list was asked for, checked against the ways it allows. `fallback` is the usual
+ * order and `dir` its usual direction; a way asked for without a direction is sorted biggest first.
+ */
+export function sortOf<R, K extends string>(
+  ways: Record<K, SortWay<R>>,
+  fallback: K,
+  raw: { sort?: string; dir?: string },
+  fallbackDir: Dir = "desc",
+): Sorted<R, K> {
+  const asked = raw.sort && Object.hasOwn(ways, raw.sort) ? (raw.sort as K) : null;
+  const sort = asked ?? fallback;
+  const dir: Dir = raw.dir === "asc" || raw.dir === "desc" ? raw.dir : asked ? "desc" : fallbackDir;
+  const way = ways[sort];
+  const tag = `${sort}.${dir}`;
+  return {
+    sort,
+    dir,
+    orderBy: way.by.map((col) => (dir === "asc" ? sql`${col} asc` : sql`${col} desc`)),
+    after: (raw) => {
+      const values = decodeCursor(raw, way.by.length + 1);
+      if (!values || values[0] !== tag) return undefined;
+      const cols = sql.join(way.by.map((col) => sql`${col}`), sql`, `);
+      const vals = sql.join(values.slice(1).map((v) => sql`${v}`), sql`, `);
+      return dir === "asc" ? sql`(${cols}) > (${vals})` : sql`(${cols}) < (${vals})`;
+    },
+    page: (rows, limit) => pageOf(rows, limit, (row) => [tag, ...way.key(row)]),
+  };
+}

@@ -7,6 +7,7 @@ import { dayDiff, todayIST } from "../../shared/dates";
 import { formatRupees, rupeesToPaise } from "../../shared/money";
 import type { BankAccount, FixedDeposit } from "../../shared/types";
 import { PhotoPicker, PhotoThumb } from "../components/Photos";
+import { type Column, TableList, useTable } from "../components/DataView";
 import { Shell } from "../components/Shell";
 import {
   Button,
@@ -21,9 +22,7 @@ import {
   Notice,
   plainLink,
   SectionTitle,
-  ShowMore,
   TextInput,
-  usePaged,
   useToast,
 } from "../components/ui";
 import { api } from "../lib/api";
@@ -225,17 +224,7 @@ export function MoneyHome() {
       )}
 
       <SectionTitle>{t("money.deposits")}</SectionTitle>
-      {active.length === 0 ? (
-        <Empty>{t("money.noDeposits")}</Empty>
-      ) : (
-        <ul className="space-y-2">
-          {active.map((d) => (
-            <li key={d.id}>
-              <DepositCard d={d} />
-            </li>
-          ))}
-        </ul>
-      )}
+      {active.length === 0 ? <Empty>{t("money.noDeposits")}</Empty> : <DepositTable list={active} name="fd" />}
       {canManage && (
         <Link to="/money/fd/new" className={`${plainLink} mt-2`}>
           <Plus className="size-5" aria-hidden />
@@ -265,11 +254,77 @@ export function MoneyHome() {
   );
 }
 
-/** FDs already closed, newest first, folded away and shown a part at a time: they add up over the years. */
+/**
+ * FDs as cards on a phone and a table on a computer. Those in use come soonest-to-mature first;
+ * closed ones newest-closed first.
+ */
+function DepositTable({ list, name }: { list: FixedDeposit[]; name: string }) {
+  const { t } = useTranslation();
+  const dayText = useDayText();
+  const closed = list[0]?.status === "closed";
+  const ended = (d: FixedDeposit) => d.closedOn ?? d.maturityDate;
+  const columns: Column<FixedDeposit>[] = [
+    {
+      key: "bank",
+      label: t("table.col.bank"),
+      sort: "text",
+      value: (d) => d.bankName,
+      cell: (d) => (
+        <>
+          <span className="block">{d.bankName}</span>
+          <span className="block text-sm font-normal text-ink-soft">
+            {[d.rateBp === null ? null : percent(d.rateBp), d.fdNo && t("money.fdNoShort", { no: d.fdNo })].filter(Boolean).join(" · ")}
+          </span>
+        </>
+      ),
+    },
+    // Shown under the bank's name, so six columns fit beside the side column; it can still be the order.
+    { key: "rate", label: t("table.col.rate"), sort: "amount", value: (d) => d.rateBp },
+    { key: "start", label: t("table.col.start"), sort: "date", value: (d) => d.startDate, cell: (d) => dayText(d.startDate, true) },
+    closed
+      ? { key: "end", label: t("table.col.closedOn"), sort: "date", value: ended, cell: (d) => dayText(ended(d), true) }
+      : {
+          key: "end",
+          label: t("table.col.matures"),
+          sort: "date",
+          value: (d) => d.maturityDate,
+          cell: (d) => {
+            const left = dayDiff(todayIST(), d.maturityDate);
+            return (
+              <>
+                <span className="block">{dayText(d.maturityDate, true)}</span>
+                <span className={`block text-sm ${left < 0 ? "font-semibold text-bad" : left <= SOON_DAYS ? "font-semibold text-m-slips" : "text-ink-soft"}`}>
+                  {left < 0 ? t("money.notClosed") : left === 0 ? t("common.today") : t("money.daysLeft", { count: left })}
+                </span>
+              </>
+            );
+          },
+        },
+    { key: "amount", label: t("table.col.principal"), sort: "amount", end: true, value: (d) => d.principalPaise, cell: (d) => <span className="font-bold">{formatRupees(d.principalPaise)}</span> },
+    closed
+      ? { key: "back", label: t("table.col.cameBack"), sort: "amount", end: true, value: (d) => d.closedPaise, cell: (d) => formatRupees(d.closedPaise ?? 0) }
+      : { key: "back", label: t("table.col.atMaturity"), sort: "amount", end: true, value: (d) => d.maturityPaise, cell: (d) => (d.maturityPaise === null ? "—" : formatRupees(d.maturityPaise)) },
+  ];
+  const view = useTable(list, { columns, sort: closed ? { key: "end", dir: "desc" } : { key: "end", dir: "asc" }, name });
+  return (
+    <TableList
+      view={view}
+      label={t(closed ? "money.closedDeposits" : "money.deposits")}
+      rowKey={(d) => d.id}
+      href={(d) => `/money/fd/${d.id}`}
+      dim={(d) => d.status === "closed"}
+      card={(d) => (
+        <li key={d.id}>
+          <DepositCard d={d} />
+        </li>
+      )}
+    />
+  );
+}
+
+/** FDs already closed, folded away and shown a part at a time: they add up over the years. */
 function ClosedDeposits({ list }: { list: FixedDeposit[] }) {
   const { t } = useTranslation();
-  const sorted = [...list].sort((a, b) => (b.closedOn ?? b.maturityDate).localeCompare(a.closedOn ?? a.maturityDate));
-  const { shown, left, more } = usePaged(sorted);
   return (
     <Fold
       title={t("money.closedDeposits")}
@@ -277,14 +332,7 @@ function ClosedDeposits({ list }: { list: FixedDeposit[] }) {
       summary={t("money.closedDepositsHelp", { amount: formatRupees(sum(list.map((d) => d.closedPaise ?? 0))) })}
       icon={<PiggyBank className="size-7 shrink-0 text-ink-soft" aria-hidden />}
     >
-      <ul className="space-y-2">
-        {shown.map((d) => (
-          <li key={d.id}>
-            <DepositCard d={d} />
-          </li>
-        ))}
-      </ul>
-      <ShowMore left={left} onMore={more} />
+      <DepositTable list={list} name="cfd" />
     </Fold>
   );
 }

@@ -26,6 +26,7 @@ import type { BookStatus, Donation, Handover, PayMode, SlipBook } from "../../sh
 import { PhotoPicker, PhotoRow, PhotoThumb } from "../components/Photos";
 import { EventChoice } from "./Events";
 import { WhatsAppButton } from "../components/Share";
+import { type Column, TableList, useParamState, useServerTable, useTable } from "../components/DataView";
 import { Shell } from "../components/Shell";
 import {
   bigLink,
@@ -44,13 +45,11 @@ import {
   SearchBox,
   sectionTitle,
   SectionTitle,
-  ShowMore,
   TextInput,
-  usePaged,
   useToast,
 } from "../components/ui";
 import { api } from "../lib/api";
-import { useDebounced, useServerPages } from "../lib/paging";
+import { useDebounced } from "../lib/paging";
 import {
   fullName,
   useBook,
@@ -118,7 +117,7 @@ function BookCard({ book, showHolder }: { book: SlipBook; showHolder?: boolean }
           {showHolder && book.holderId && `, ${names.person(book.holderId)}`}
         </span>
         {showHolder && (
-          <span className={`shrink-0 rounded-full px-3 py-0.5 text-sm font-semibold ${bookBadge[book.status]}`}>
+          <span className={`shrink-0 whitespace-nowrap rounded-full px-3 py-0.5 text-sm font-semibold ${bookBadge[book.status]}`}>
             {t(`slips.status.${book.status}`)}
           </span>
         )}
@@ -253,7 +252,35 @@ export function BookList() {
       (typedNo !== null && typedNo >= b.fromNo && typedNo <= b.toNo) ||
       matches(q, t("slips.book", { no: b.bookNo }), b.holderId ? names.person(b.holderId) : "", t(`slips.status.${b.status}`)),
   );
-  const { shown, left, more } = usePaged(found, `${cycle}|${q}`);
+  const bookColumns: Column<SlipBook>[] = [
+    { key: "book", label: t("table.col.book"), sort: "text", value: (b) => b.bookNo, cell: (b) => t("slips.book", { no: b.bookNo }) },
+    {
+      key: "from",
+      label: t("table.col.slipNos"),
+      sort: "number",
+      value: (b) => b.fromNo,
+      cell: (b) => <span className="whitespace-nowrap tabular-nums">{t("slips.range", { from: b.fromNo, to: b.toNo })}</span>,
+    },
+    { key: "holder", label: t("table.col.holder"), sort: "text", value: (b) => (b.holderId ? names.person(b.holderId) : null), cell: (b) => (b.holderId ? names.person(b.holderId) : "—") },
+    {
+      key: "used",
+      label: t("table.col.used"),
+      sort: "count",
+      end: true,
+      value: (b) => (b.filled + b.cancelled) / slipCount(b),
+      cell: (b) => `${b.filled + b.cancelled} / ${slipCount(b)}`,
+    },
+    {
+      key: "status",
+      label: t("table.col.status"),
+      sort: "group",
+      value: (b) => order.indexOf(b.status),
+      cell: (b) => <span className={`whitespace-nowrap rounded-full px-3 py-0.5 text-sm font-semibold ${bookBadge[b.status]}`}>{t(`slips.status.${b.status}`)}</span>,
+    },
+    { key: "amount", label: t("table.col.amount"), sort: "amount", end: true, value: (b) => b.amountPaise, cell: (b) => <span className="font-bold">{formatRupees(b.amountPaise)}</span> },
+  ];
+  // The usual order: books out with someone first, then by their first slip number.
+  const view = useTable(found, { columns: bookColumns, sort: { key: "status", dir: "asc" }, resetKey: `${cycle}|${q}` });
 
   const side = (
     <>
@@ -309,14 +336,20 @@ export function BookList() {
         <Empty>{t("common.noMatch")}</Empty>
       ) : (
         <>
-          <ul className="space-y-3" data-testid="book-list">
-            {shown.map((b) => (
+          <TableList
+            view={view}
+            label={t("slips.allBooks")}
+            listClass="space-y-3"
+            testId="book-list"
+            rowKey={(b) => b.id}
+            href={(b) => `/slips/books/${b.id}`}
+            dim={(b) => b.status === "archived"}
+            card={(b) => (
               <li key={b.id}>
                 <BookCard book={b} showHolder />
               </li>
-            ))}
-          </ul>
-          <ShowMore left={left} onMore={more} />
+            )}
+          />
         </>
       )}
     </Shell>
@@ -482,7 +515,7 @@ export function BookView() {
       <div className="rounded-3xl bg-m-slips px-5 py-4 text-white">
         <div className="flex items-start justify-between gap-3">
           <p className="text-lg opacity-90">{t("slips.range", { from: book.fromNo, to: book.toNo })}</p>
-          <span className={`shrink-0 rounded-full px-3 py-0.5 text-sm font-semibold ${bookBadge[book.status]}`}>
+          <span className={`shrink-0 whitespace-nowrap rounded-full px-3 py-0.5 text-sm font-semibold ${bookBadge[book.status]}`}>
             {t(`slips.status.${book.status}`)}
           </span>
         </div>
@@ -1140,12 +1173,53 @@ export function DonationMonth() {
     queryFn: () => api.get<DonationSummary>(`/donations/summary?month=${month}&scope=${scope}`),
   });
   // The slips come a page at a time: a busy month, or a search over every month, can be long.
-  const slips = useServerPages<Donation>(
-    ["slips", "donations", "page", month, scope, search, noBook],
-    `/donations/page?month=${month}&scope=${scope}${search ? `&q=${encodeURIComponent(search)}` : ""}${noBook ? "&book=none" : ""}`,
-  );
   const names = useNames();
   const dayText = useDayText();
+  const donationColumns: Column<Donation>[] = [
+    { key: "date", label: t("table.col.date"), sort: "date", cell: (d) => dayText(d.date), className: "w-28" },
+    {
+      key: "name",
+      label: t("table.col.donor"),
+      sort: "text",
+      cell: (d) => (
+        <>
+          <span className="block font-semibold">
+            {d.donorName ?? (d.amountPaise ? t("slips.unnamed") : t("slips.spoiledDone"))}
+            {d.attachmentIds.length > 0 && <Paperclip className="ml-1.5 inline size-4" aria-label={t("slips.photo")} />}
+          </span>
+          {d.village && <span className="block text-sm text-ink-soft">{d.village}</span>}
+        </>
+      ),
+    },
+    {
+      key: "slip",
+      label: t("table.col.slip"),
+      sort: "number",
+      cell: (d) =>
+        d.bookId ? (
+          <span className="whitespace-nowrap">
+            {t("slips.book", { no: d.bookNo ?? "" })}, {t("slips.slipNo", { no: d.slipNo })}
+          </span>
+        ) : (
+          t("slips.noBook")
+        ),
+    },
+    ...(scope === "all" ? [{ key: "who", label: t("table.col.collectedBy"), cell: (d: Donation) => names.person(d.collectedBy) }] : []),
+    { key: "mode", label: t("table.col.mode"), cell: (d) => (d.status === "cancelled" ? t("slips.cancelled") : t(`slips.modes.${d.mode}`)) },
+    {
+      key: "amount",
+      label: t("table.col.amount"),
+      sort: "amount",
+      end: true,
+      cell: (d) => <span className={`font-bold ${d.status === "cancelled" ? "line-through" : ""}`}>{formatRupees(d.amountPaise)}</span>,
+    },
+  ];
+  // The slips come a page at a time: a busy month, or a search over every month, can be long.
+  const slips = useServerTable<Donation>(
+    ["slips", "donations", "page", month, scope, search, noBook],
+    `/donations/page?month=${month}&scope=${scope}${search ? `&q=${encodeURIComponent(search)}` : ""}${noBook ? "&book=none" : ""}`,
+    { columns: donationColumns, sort: { key: "date", dir: "desc" } },
+  );
   const errorText = useErrorText();
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1246,8 +1320,16 @@ export function DonationMonth() {
             </div>
           ) : (
             <>
-              <ul className={`mt-5 space-y-2 ${slips.isStale ? "opacity-60" : ""}`} data-testid="donation-list">
-                {slips.items.map((d) => (
+              <div className="mt-5">
+              <TableList
+                view={slips}
+                label={t("slips.monthTitle")}
+                testId="donation-list"
+                stale={slips.isStale}
+                rowKey={(d) => d.id}
+                href={(d) => `/slips/d/${d.id}`}
+                dim={(d) => d.status === "cancelled"}
+                card={(d) => (
                   <li key={d.id}>
                     <Link
                       to={`/slips/d/${d.id}`}
@@ -1276,9 +1358,9 @@ export function DonationMonth() {
                       <ChevronRight className="size-5 shrink-0 text-ink-soft" aria-hidden />
                     </Link>
                   </li>
-                ))}
-              </ul>
-              <ShowMore left={slips.hasMore ? Infinity : 0} onMore={slips.more} busy={slips.busy} />
+                )}
+              />
+              </div>
             </>
           )}
         </>
@@ -1330,7 +1412,7 @@ function HandoverCard({ h, showPerson }: { h: Handover; showPerson: boolean }) {
         <span className={`text-2xl font-bold tabular-nums ${h.status === "rejected" ? "line-through" : ""}`}>
           {formatRupees(h.amountPaise)}
         </span>
-        <span className={`shrink-0 rounded-full px-3 py-0.5 text-sm font-semibold ${handoverBadge[h.status]}`}>
+        <span className={`shrink-0 whitespace-nowrap rounded-full px-3 py-0.5 text-sm font-semibold ${handoverBadge[h.status]}`}>
           {t(`slips.hStatus.${h.status}`)}
         </span>
       </div>
@@ -1406,21 +1488,85 @@ export function CashPage() {
   const mine = rows.find((r) => r.personId === myId);
   const holding = cashWith(mine);
   const canGive = cashFree(mine);
+  // My own cash at the side, for those who collect it.
+  const side0 = !cash.isLoading && canFill && (mine || !seesAll);
   const holders = rows
     .map((r) => ({ ...r, holding: cashWith(r) }))
     .filter((r) => r.holding !== 0 || r.waitingPaise > 0)
     .sort((a, b) => b.holding - a.holding);
   const allHolding = holders.reduce((s, r) => s + r.holding, 0);
   const allWaiting = holders.reduce((s, r) => s + r.waitingPaise, 0);
-  const [q, setQ] = useState("");
+  const [q, setQ] = useParamState("q");
   const found = holders.filter((r) => matches(q, names.person(r.personId)));
-  const { shown, left, more } = usePaged(found, q);
+  const dayText = useDayText();
+  type Holder = (typeof holders)[number];
+  const holderColumns: Column<Holder>[] = [
+    { key: "name", label: t("table.col.member"), sort: "text", value: (r) => names.person(r.personId), cell: (r) => names.person(r.personId) },
+    {
+      key: "waiting",
+      label: t("table.col.waiting"),
+      sort: "amount",
+      end: true,
+      value: (r) => r.waitingPaise,
+      cell: (r) => (r.waitingPaise > 0 ? formatRupees(r.waitingPaise) : "—"),
+    },
+    { key: "holding", label: t("table.col.holding"), sort: "amount", end: true, value: (r) => r.holding, cell: (r) => <span className="font-bold">{formatRupees(r.holding)}</span> },
+  ];
+  const holderView = useTable(found, { columns: holderColumns, sort: { key: "holding", dir: "desc" }, resetKey: q, side: !!side0 });
   const handovers = cash.data?.handovers ?? [];
   const waiting = handovers.filter((h) => h.status === "open");
+  const handoverColumns: Column<Handover>[] = [
+    { key: "date", label: t("table.col.date"), sort: "date", cell: (h) => dayText(h.date), className: "w-28" },
+    ...(seesAll ? [{ key: "who", label: t("table.col.member"), cell: (h: Handover) => names.person(h.personId) }] : []),
+    {
+      key: "to",
+      label: t("table.col.to"),
+      cell: (h) => (
+        <>
+          <span className="block">{t(`slips.to.${h.to}`)}</span>
+          {h.note && <span className="block text-sm text-ink-soft">{h.note}</span>}
+          {h.status === "rejected" && h.rejectReason && (
+            <span className="block text-sm text-bad">
+              {t("common.reason")}: {h.rejectReason}
+            </span>
+          )}
+          {h.status === "confirmed" && h.decidedByPersonId && (
+            <span className="block text-sm text-ink-soft">
+              {t("slips.confirmed")}: {names.person(h.decidedByPersonId)}
+            </span>
+          )}
+          {h.attachmentIds.length > 0 && (
+            <span className="mt-2 flex flex-wrap gap-2">
+              {h.attachmentIds.map((fileId) => (
+                <PhotoThumb key={fileId} id={fileId} />
+              ))}
+            </span>
+          )}
+        </>
+      ),
+    },
+    {
+      key: "status",
+      label: t("table.col.status"),
+      cell: (h) => <span className={`whitespace-nowrap rounded-full px-3 py-0.5 text-sm font-semibold ${handoverBadge[h.status]}`}>{t(`slips.hStatus.${h.status}`)}</span>,
+    },
+    {
+      key: "amount",
+      label: t("table.col.amount"),
+      sort: "amount",
+      end: true,
+      cell: (h) => <span className={`font-bold ${h.status === "rejected" ? "line-through" : ""}`}>{formatRupees(h.amountPaise)}</span>,
+    },
+  ];
   // Handovers already settled grow every week, so older ones come a page at a time.
-  const rest = useServerPages<Handover>(["slips", "handovers"], "/cash/handovers?");
+  const rest = useServerTable<Handover>(["slips", "handovers"], "/cash/handovers?", {
+    columns: handoverColumns,
+    sort: { key: "date", dir: "desc" },
+    name: "h",
+    side: !!side0,
+  });
 
-  const side = !cash.isLoading && canFill && (mine || !seesAll) && (
+  const side = side0 && (
             <>
               <div className="rounded-3xl bg-m-slips px-5 py-4 text-white">
                 <p className="text-lg opacity-90">{t("slips.myCash")}</p>
@@ -1466,21 +1612,39 @@ export function CashPage() {
               {holders.length === 0 ? (
                 <Empty>{t("slips.nobodyHolds")}</Empty>
               ) : (
-                <>
-                  <ul className="overflow-hidden rounded-2xl border border-line bg-card" data-testid="cash-list">
-                    <li className="bg-m-slips/10 px-4 py-3" data-testid="cash-total">
-                      <div className="flex items-baseline justify-between gap-3 text-lg">
-                        <span className="font-bold">{t("slips.cashTotal")}</span>
-                        <span className="text-2xl font-bold tabular-nums">{formatRupees(allHolding)}</span>
-                      </div>
-                      {allWaiting > 0 && (
-                        <p className="text-sm text-ink-soft">{t("slips.waiting", { amount: formatRupees(allWaiting) })}</p>
+                <TableList
+                  view={holderView}
+                  label={t("slips.cashAll")}
+                  listClass="overflow-hidden rounded-2xl border border-line bg-card"
+                  testId="cash-list"
+                  rowKey={(r) => r.personId}
+                  href={(r) => `/people/${r.personId}`}
+                  summary={
+                    holderView.wide && (
+                      <span className="text-lg text-ink" data-testid="cash-total-wide">
+                        <span className="font-bold">{t("slips.cashTotal")}: </span>
+                        <span className="font-bold tabular-nums">{formatRupees(allHolding)}</span>
+                        {allWaiting > 0 && <span className="text-ink-soft">, {t("slips.waiting", { amount: formatRupees(allWaiting) })}</span>}
+                      </span>
+                    )
+                  }
+                  head={
+                    <>
+                      <li className="bg-m-slips/10 px-4 py-3" data-testid="cash-total">
+                        <div className="flex items-baseline justify-between gap-3 text-lg">
+                          <span className="font-bold">{t("slips.cashTotal")}</span>
+                          <span className="text-2xl font-bold tabular-nums">{formatRupees(allHolding)}</span>
+                        </div>
+                        {allWaiting > 0 && (
+                          <p className="text-sm text-ink-soft">{t("slips.waiting", { amount: formatRupees(allWaiting) })}</p>
+                        )}
+                      </li>
+                      {found.length === 0 && (
+                        <li className="border-t border-line px-4 py-3 text-ink-soft">{t("common.noMatch")}</li>
                       )}
-                    </li>
-                    {found.length === 0 && (
-                      <li className="border-t border-line px-4 py-3 text-ink-soft">{t("common.noMatch")}</li>
-                    )}
-                    {shown.map((r) => (
+                    </>
+                  }
+                  card={(r) => (
                       <li key={r.personId} className="border-t border-line px-4 py-3">
                         <div className="flex items-baseline justify-between gap-3 text-lg">
                           <Link to={`/people/${r.personId}`} className="font-semibold">
@@ -1492,10 +1656,8 @@ export function CashPage() {
                           <p className="text-sm text-ink-soft">{t("slips.waiting", { amount: formatRupees(r.waitingPaise) })}</p>
                         )}
                       </li>
-                    ))}
-                  </ul>
-                  <ShowMore left={left} onMore={more} />
-                </>
+                  )}
+                />
               )}
             </>
           )}
@@ -1503,12 +1665,14 @@ export function CashPage() {
           {rest.items.length > 0 && (
             <>
               <SectionTitle>{t("slips.recent")}</SectionTitle>
-              <ul className="space-y-3">
-                {rest.items.map((h) => (
-                  <HandoverCard key={h.id} h={h} showPerson={seesAll} />
-                ))}
-              </ul>
-              <ShowMore left={rest.hasMore ? Infinity : 0} onMore={rest.more} busy={rest.busy} />
+              <TableList
+                view={rest}
+                label={t("slips.recent")}
+                listClass="space-y-3"
+                rowKey={(h) => h.id}
+                dim={(h) => h.status === "rejected"}
+                card={(h) => <HandoverCard key={h.id} h={h} showPerson={seesAll} />}
+              />
             </>
           )}
         </>

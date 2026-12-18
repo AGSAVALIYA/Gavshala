@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { Component, lazy, StrictMode, Suspense, useEffect, type ComponentType, type ReactNode } from "react";
+import { Component, lazy, StrictMode, Suspense, useEffect, useRef, type ComponentType, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { useTranslation } from "react-i18next";
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router";
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigationType } from "react-router";
 import { Shell } from "./components/Shell";
 import { Button, Loading, Notice, ToastProvider } from "./components/ui";
 import { langReady, setLang } from "./i18n";
@@ -164,12 +164,56 @@ onLoggedOut(() => {
   queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== "me" });
 });
 
-/** Every screen opens at its top, like turning to a new page. */
+/**
+ * Every screen opens at its top, like turning to a new page. Going back opens the screen where it was
+ * left, so after looking at one row of a long list the person is at that row again, not at the top.
+ */
 function ScrollToTop() {
-  const { pathname } = useLocation();
+  const { pathname, key } = useLocation();
+  const how = useNavigationType();
+  const last = useRef(pathname);
+  // Where this screen is scrolled to, noted as it moves (by the time it is left, the next screen is already drawn).
   useEffect(() => {
-    window.scrollTo(0, 0);
-  }, [pathname]);
+    let frame = 0;
+    const note = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        try {
+          sessionStorage.setItem(`gs_scroll:${key}`, String(Math.round(window.scrollY)));
+        } catch {
+          // Private mode: going back opens at the top.
+        }
+      });
+    };
+    window.addEventListener("scroll", note, { passive: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", note);
+    };
+  }, [key]);
+  useEffect(() => {
+    const moved = last.current !== pathname;
+    last.current = pathname;
+    let saved = 0;
+    try {
+      saved = how === "POP" ? Number(sessionStorage.getItem(`gs_scroll:${key}`)) || 0 : 0;
+    } catch {
+      saved = 0;
+    }
+    if (!saved) {
+      if (moved) window.scrollTo(0, 0);
+      return;
+    }
+    // The list may still be growing to its old length; try for a moment until the page is long enough.
+    let frame = 0;
+    let tries = 0;
+    const go = () => {
+      window.scrollTo(0, saved);
+      if (Math.abs(window.scrollY - saved) > 2 && ++tries < 40) frame = requestAnimationFrame(go);
+    };
+    go();
+    return () => cancelAnimationFrame(frame);
+  }, [pathname, key, how]);
   return null;
 }
 

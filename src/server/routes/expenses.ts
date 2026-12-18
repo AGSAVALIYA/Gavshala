@@ -13,7 +13,7 @@ import { personOfLogin } from "../db/lookup";
 import { attachments, auditLog, expenses, masterItems, people, places, reimbursements, teams } from "../db/schema";
 import type { AppEnv, Auth, DB } from "../env";
 import { ApiError, notFound } from "../errors";
-import { after, decodeCursor, pageLimit, pageOf } from "../paging";
+import { pageLimit, sortOf, type SortWay } from "../paging";
 import { body } from "../validate";
 import { assertOpenEvent, closedEventIds } from "./events";
 import { assertSeesDeposits } from "./finance";
@@ -124,8 +124,22 @@ async function describe(db: DB, auth: Auth, row: Row) {
 }
 
 /** One page of pay-backs made, as the person asking may see them: everyone's, or only their own. */
-async function givenPage(db: DB, auth: Auth, opts: { personId?: string; limit: number; cursor?: string }) {
-  const keys = [reimbursements.date, reimbursements.createdAt, reimbursements.id];
+type GivenRow = typeof reimbursements.$inferSelect;
+/** Pay-backs by day, or by how much was given. */
+const GIVEN_SORTS: Record<"date" | "amount", SortWay<GivenRow>> = {
+  date: { by: [reimbursements.date, reimbursements.createdAt, reimbursements.id], key: (r) => [r.date, r.createdAt, r.id] },
+  amount: {
+    by: [reimbursements.amountPaise, reimbursements.date, reimbursements.createdAt, reimbursements.id],
+    key: (r) => [r.amountPaise, r.date, r.createdAt, r.id],
+  },
+};
+
+async function givenPage(
+  db: DB,
+  auth: Auth,
+  opts: { personId?: string; limit: number; cursor?: string; sort?: string; dir?: string },
+) {
+  const order = sortOf(GIVEN_SORTS, "date", opts);
   const rows = await db
     .select()
     .from(reimbursements)
@@ -133,12 +147,12 @@ async function givenPage(db: DB, auth: Auth, opts: { personId?: string; limit: n
       and(
         seesPayback(auth) ? undefined : eq(reimbursements.personId, auth.personId),
         opts.personId ? eq(reimbursements.personId, opts.personId) : undefined,
-        after(keys, decodeCursor(opts.cursor, keys.length)),
+        order.after(opts.cursor),
       ),
     )
-    .orderBy(desc(reimbursements.date), desc(reimbursements.createdAt), desc(reimbursements.id))
+    .orderBy(...order.orderBy)
     .limit(opts.limit + 1);
-  const page = pageOf(rows, opts.limit, (r) => [r.date, r.createdAt, r.id]);
+  const page = order.page(rows, opts.limit);
   // Only the expenses and proof photos of the pay-backs on this page are read.
   const parts = await Promise.all(
     chunks(page.items.map((r) => r.id), 1).map((ids) =>
@@ -464,7 +478,15 @@ export const expenseRoutes = new Hono<AppEnv>()
     const auth = c.get("auth");
     const personId = c.req.query("personId") || undefined;
     if (personId && !seesPayback(auth) && personId !== auth.personId) throw new ApiError(403, "forbidden");
-    return c.json(await givenPage(db, auth, { personId, limit: pageLimit(c.req.query("limit")), cursor: c.req.query("cursor") }));
+    return c.json(
+      await givenPage(db, auth, {
+        personId,
+        limit: pageLimit(c.req.query("limit")),
+        cursor: c.req.query("cursor"),
+        sort: c.req.query("sort"),
+        dir: c.req.query("dir"),
+      }),
+    );
   })
 
   // The checked own-pocket expenses of one member that are still to be paid back.

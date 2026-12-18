@@ -1,4 +1,4 @@
-import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ChevronRight,
   ClipboardList,
@@ -21,6 +21,7 @@ import { formatRupees, rupeesToPaise } from "../../shared/money";
 import { pledgeTotals } from "../../shared/slips";
 import type { EventPage, GsEvent, Pledge } from "../../shared/types";
 import { WhatsAppButton } from "../components/Share";
+import { type Column, MoreRows, SortChoice, TableList, useParamState, useServerTable, useTable } from "../components/DataView";
 import { Shell } from "../components/Shell";
 import {
   bigLink,
@@ -38,10 +39,8 @@ import {
   SearchBox,
   SectionTitle,
   sectionTitle,
-  ShowMore,
   Stats,
   TextInput,
-  usePaged,
   useToast,
 } from "../components/ui";
 import { api } from "../lib/api";
@@ -70,22 +69,6 @@ const useEvent = (id: string) =>
 
 /** How many events one page of the list brings. */
 const EVENT_PAGE = 50;
-
-/** The list of events a page at a time, newest first, found by what was typed (on the server). */
-function useEventPages(q: string) {
-  return useInfiniteQuery({
-    queryKey: ["events", "page", q],
-    initialPageParam: 0,
-    queryFn: ({ pageParam }) => {
-      const query = new URLSearchParams({ limit: String(EVENT_PAGE), offset: String(pageParam) });
-      if (q) query.set("q", q);
-      return api.get<EventPage>(`/events?${query}`);
-    },
-    getNextPageParam: (last) => last.next ?? undefined,
-    // While a new search is on its way, the old list stays instead of a blank screen.
-    placeholderData: keepPreviousData,
-  });
-}
 
 /** The value once it has stopped changing for a moment, so a search is not sent at every letter. */
 function useSettled<T>(value: T, ms = 300) {
@@ -177,11 +160,51 @@ export function EventList() {
   const { t } = useTranslation();
   const plannable = usePlannable();
   const canManage = plannable.all || plannable.teams.length > 0;
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useParamState("q");
   const q = useSettled(query.trim());
-  const pages = useEventPages(q);
   const today = todayIST();
-  const all = pages.data?.pages.flatMap((p) => p.items) ?? [];
+  const whose = useWhose();
+  const dates = useDates();
+  const columns: Column<GsEvent>[] = [
+    {
+      key: "name",
+      label: t("table.col.event"),
+      sort: "text",
+      cell: (e) => (
+        <>
+          <span className="block">{e.name}</span>
+          {e.venue && <span className="block text-sm font-normal text-ink-soft">{e.venue}</span>}
+        </>
+      ),
+    },
+    { key: "date", label: t("table.col.date"), sort: "date", cell: (e) => dates(e) },
+    { key: "whose", label: t("table.col.whose"), cell: (e) => whose(e) },
+    {
+      key: "status",
+      label: t("table.col.status"),
+      cell: (e) =>
+        e.status === "closed" ? (
+          <span className="whitespace-nowrap rounded-full bg-ink-soft px-2.5 py-0.5 text-sm font-semibold text-white">{t("events.status.closed")}</span>
+        ) : e.toDate >= today ? (
+          t("events.upcoming")
+        ) : (
+          ""
+        ),
+    },
+    { key: "in", label: t("events.moneyIn"), sort: "amount", end: true, cell: (e) => formatRupees(e.inPaise) },
+    { key: "out", label: t("events.moneyOut"), sort: "amount", end: true, cell: (e) => formatRupees(e.outPaise) },
+  ];
+  // Offset pages: `next` is where the next page starts.
+  const view = useServerTable<GsEvent, EventPage>(["events", "page", q], `/events?${q ? `q=${encodeURIComponent(q)}` : ""}`, {
+    columns,
+    sort: { key: "date", dir: "desc" },
+    phoneSize: EVENT_PAGE,
+    nextOf: (p) => (p.next === null ? null : String(p.next)),
+    cursorOf: (offset) => `offset=${offset}`,
+  });
+  const all = view.items;
+  // By date, the programs to come are shown first, then the finished ones by year; any other order is one list.
+  const grouped = view.sort.key === "date" && view.sort.dir === "desc";
   const upcoming = all.filter((e) => e.toDate >= today).reverse();
   // Finished ones by year, newest year first, so years of programs stay easy to look through.
   const years = new Map<string, GsEvent[]>();
@@ -190,7 +213,7 @@ export function EventList() {
     years.set(year, [...(years.get(year) ?? []), e]);
   }
   // A search box only once there is enough to look through.
-  const searchable = !!query || all.length > 8 || !!pages.hasNextPage;
+  const searchable = !!query || all.length > 8 || view.phone.left > 0;
 
   const side = (
     <>
@@ -210,7 +233,7 @@ export function EventList() {
 
   return (
     <Shell title={t("events.title")} back="/" side={side}>
-      {pages.isLoading ? (
+      {view.isLoading ? (
         <Loading />
       ) : all.length === 0 ? (
         q ? (
@@ -218,8 +241,25 @@ export function EventList() {
         ) : (
           <Empty hint={canManage ? t("common.emptyAddHint", { button: t("events.add") }) : undefined}>{t("events.empty")}</Empty>
         )
+      ) : view.wide || !grouped ? (
+        <TableList
+          view={view}
+          label={t("events.title")}
+          stale={view.isStale}
+          listClass="space-y-3"
+          rowKey={(e) => e.id}
+          href={(e) => `/events/${e.id}`}
+          card={(e) => (
+            <li key={e.id}>
+              <EventCard e={e} />
+            </li>
+          )}
+        />
       ) : (
-        <div className={pages.isPlaceholderData ? "opacity-60" : ""}>
+        <div className={view.isStale ? "opacity-60" : ""}>
+          <div className="mb-2">
+            <SortChoice columns={columns} sort={view.sort} onChange={view.setSort} />
+          </div>
           {[
             { title: t("events.upcoming"), items: upcoming },
             ...[...years].map(([year, items]) => ({ title: t("events.pastYear", { year }), items })),
@@ -237,11 +277,7 @@ export function EventList() {
                 </ul>
               </section>
             ))}
-          <ShowMore
-            left={pages.hasNextPage ? Infinity : 0}
-            busy={pages.isFetchingNextPage}
-            onMore={() => void pages.fetchNextPage()}
-          />
+          <MoreRows left={view.phone.left} onMore={view.phone.more} busy={view.phone.busy} token={view.phone.token} />
         </div>
       )}
     </Shell>
@@ -791,8 +827,12 @@ export function PledgeList() {
   const list = pledges.data ?? [];
   const totals = pledgeTotals(list);
   const canEdit = !!e?.canManage && e.status === "open";
-  const [query, setQuery] = useState("");
-  const [show, setShow] = useState<"all" | "pending" | "received" | "item">("all");
+  // Kept in the link, so coming back from a pledge finds the list as it was.
+  const [query, setQuery] = useParamState("q");
+  const [showParam, setShowParam] = useParamState("show");
+  const SHOWS = ["all", "pending", "received", "item"] as const;
+  const show = SHOWS.find((x) => x === showParam) ?? "all";
+  const setShow = (v: (typeof SHOWS)[number]) => setShowParam(v === "all" ? "" : v);
   const shown = list.filter((p) => {
     const due = p.amountPaise - p.receivedPaise;
     if (show === "pending" && (p.status === "cancelled" || p.kind !== "money" || due <= 0)) return false;
@@ -800,7 +840,51 @@ export function PledgeList() {
     if (show === "item" && p.kind !== "item") return false;
     return matches(query, p.donorName, p.village, p.phone, p.item, p.quantity, p.note, p.amountPaise / 100);
   });
-  const paged = usePaged(shown, `${query}|${show}`);
+  // The server sends the newest first; that order can be chosen again after another.
+  const added = new Map(list.map((p, i) => [p.id, -i]));
+  const due = (p: Pledge) => (p.kind === "money" && p.status !== "cancelled" ? p.amountPaise - p.receivedPaise : null);
+  const what = (p: Pledge) => (p.kind === "money" ? formatRupees(p.amountPaise) : [p.item, p.quantity].filter(Boolean).join(", "));
+  const columns: Column<Pledge>[] = [
+    { key: "added", label: t("table.col.added"), sort: "date", value: (p) => added.get(p.id) },
+    {
+      key: "name",
+      label: t("table.col.donor"),
+      sort: "text",
+      value: (p) => p.donorName,
+      cell: (p) => (
+        <>
+          <span className="block">{p.donorName}</span>
+          {p.note && <span className="block text-sm font-normal text-ink-soft">{p.note}</span>}
+        </>
+      ),
+    },
+    { key: "village", label: t("table.col.village"), sort: "text", value: (p) => p.village, cell: (p) => p.village ?? "—" },
+    {
+      key: "amount",
+      label: t("table.col.pledged"),
+      sort: "amount",
+      end: true,
+      value: (p) => p.amountPaise,
+      cell: (p) => (
+        <span className={p.status === "cancelled" ? "line-through" : ""}>
+          {p.kind === "money" ? formatRupees(p.amountPaise) : <span className="whitespace-normal">{what(p)}</span>}
+        </span>
+      ),
+    },
+    { key: "received", label: t("events.received"), sort: "amount", end: true, value: (p) => (p.kind === "money" ? p.receivedPaise : null), cell: (p) => (p.kind === "money" ? formatRupees(p.receivedPaise) : "—") },
+    {
+      key: "due",
+      label: t("events.pending"),
+      sort: "amount",
+      end: true,
+      value: due,
+      cell: (p) => {
+        const left = due(p);
+        return p.status === "cancelled" ? t("events.cancelled") : left === null ? t("events.pledgeKind.item") : left <= 0 ? t("events.received") : <span className="font-bold text-bad">{formatRupees(left)}</span>;
+      },
+    },
+  ];
+  const view = useTable(shown, { columns, sort: { key: "added", dir: "desc" }, resetKey: `${query}|${show}`, side: false });
 
   return (
     <Shell title={t("events.pledges")} back={`/events/${id}`}>
@@ -839,8 +923,15 @@ export function PledgeList() {
             </div>
           )}
           {shown.length === 0 && <div className="mt-4"><Empty>{t("common.noMatch")}</Empty></div>}
-          <ul className="mt-4 space-y-2">
-            {paged.shown.map((p) => {
+          {shown.length > 0 && (
+          <div className="mt-4">
+          <TableList
+            view={view}
+            label={t("events.pledges")}
+            rowKey={(p) => p.id}
+            href={(p) => (canEdit && p.status !== "cancelled" ? `/events/${id}/pledges/${p.id}` : undefined)}
+            dim={(p) => p.status === "cancelled"}
+            card={(p) => {
               const cancelled = p.status === "cancelled";
               const due = p.amountPaise - p.receivedPaise;
               const inner = (
@@ -851,7 +942,7 @@ export function PledgeList() {
                         {p.kind === "money" ? formatRupees(p.amountPaise) : [p.item, p.quantity].filter(Boolean).join(", ")}
                       </span>
                       <span
-                        className={`shrink-0 rounded-full px-3 py-0.5 text-sm font-semibold ${
+                        className={`shrink-0 whitespace-nowrap rounded-full px-3 py-0.5 text-sm font-semibold ${
                           cancelled ? "bg-bad text-white" : p.kind === "item" || due <= 0 ? "bg-ok text-white" : "bg-saffron text-ink"
                         }`}
                       >
@@ -889,9 +980,10 @@ export function PledgeList() {
                   )}
                 </li>
               );
-            })}
-          </ul>
-          <ShowMore left={paged.left} onMore={paged.more} />
+            }}
+          />
+          </div>
+          )}
         </>
       )}
     </Shell>

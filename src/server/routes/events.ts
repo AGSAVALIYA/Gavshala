@@ -8,6 +8,7 @@ import { audit, changed } from "../db/audit";
 import { donations, events, expenses, people, pledges, teamMembers, teams } from "../db/schema";
 import type { AppEnv, Auth, DB } from "../env";
 import { ApiError, forbidden, notFound } from "../errors";
+import { sortOf, type SortWay } from "../paging";
 import { body } from "../validate";
 
 type EventRow = typeof events.$inferSelect;
@@ -133,6 +134,18 @@ const q = (name: string) => sql.identifier(name);
 const moneyIn = sql<number>`(select coalesce(sum(d.${q(donations.amountPaise.name)}), 0) from ${donations} d where d.${q(donations.eventId.name)} = ${events}.${q(events.id.name)} and d.${q(donations.status.name)} = 'ok')`;
 const moneyOut = sql<number>`(select coalesce(sum(x.${q(expenses.amountPaise.name)}), 0) from ${expenses} x where x.${q(expenses.eventId.name)} = ${events}.${q(events.id.name)} and x.${q(expenses.status.name)} != 'rejected')`;
 
+/**
+ * The orders a page of events may come in: by date, name, or the money that came in or went out.
+ * These pages go by offset, so only the order is used (no cursor); each ends in the id, so no event is on two pages.
+ */
+const EVENT_SORTS: Record<"date" | "name" | "in" | "out", SortWay<EventRow>> = {
+  date: { by: [events.fromDate, events.createdAt, events.id], key: (r) => [r.fromDate, r.createdAt, r.id] },
+  name: { by: [events.name, events.fromDate, events.id], key: (r) => [r.name, r.fromDate, r.id] },
+  // The money is worked out in the query, not kept on the row; with offset pages no cursor is made from it.
+  in: { by: [moneyIn, events.fromDate, events.id], key: () => [] },
+  out: { by: [moneyOut, events.fromDate, events.id], key: () => [] },
+};
+
 /** The most events one page may ask for, and how many come when the page does not say. */
 export const EVENT_PAGE = { size: 50, max: 200 };
 /** A search uses at most this many words, so a pasted paragraph cannot make a huge query. */
@@ -180,7 +193,7 @@ export const eventRoutes = new Hono<AppEnv>()
           .select({ e: events, inPaise: moneyIn, outPaise: moneyOut })
           .from(events)
           .where(eventSearch(words))
-          .orderBy(desc(events.fromDate), desc(events.createdAt), desc(events.id))
+          .orderBy(...sortOf(EVENT_SORTS, "date", { sort: c.req.query("sort"), dir: c.req.query("dir") }).orderBy)
           // One more than asked tells whether there is a next page without counting them all.
           .limit(limit + 1)
           .offset(offset),
