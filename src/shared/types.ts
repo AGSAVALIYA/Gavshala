@@ -338,6 +338,12 @@ export interface GsEvent {
   canManage: boolean;
 }
 
+/** One page of the list of events, newest first; `next` asks for the page after it (null at the end). */
+export interface EventPage {
+  items: GsEvent[];
+  next: number | null;
+}
+
 /** The event's account: money in and out added up, for everyone to see. */
 export interface EventAccount {
   inByMode: [PayMode, number][];

@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { History, Plus, Wrench } from "lucide-react";
+import { History, Package, Plus, Wrench } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
@@ -13,13 +13,17 @@ import {
   Choices,
   Empty,
   Field,
+  Fold,
   inputClass,
   Loading,
+  matches,
   Notice,
   plainLink,
-  SectionTitle,
+  SearchBox,
+  ShowMore,
   Stepper,
   TextInput,
+  usePaged,
   useToast,
 } from "../components/ui";
 import { api } from "../lib/api";
@@ -96,35 +100,84 @@ export function ThingRow({ a, canManage = a.canManage }: { a: Asset; canManage?:
   );
 }
 
+/** One owner's things, folded away under a heading that says how many and whether any need repair. */
+function OwnerFold({ name, items, open }: { name: string; items: Asset[]; open: boolean }) {
+  const { t } = useTranslation();
+  const { shown, left, more } = usePaged(items);
+  const toRepair = items.filter((a) => a.isActive && a.condition !== "good").length;
+  return (
+    <Fold
+      title={name}
+      count={items.length}
+      open={open}
+      icon={<Package className="size-6 shrink-0 text-m-things" aria-hidden />}
+      summary={
+        toRepair > 0 ? (
+          <span className="inline-flex items-center gap-1 font-semibold text-ink">
+            <Wrench className="size-4 shrink-0" aria-hidden />
+            {t("things.toRepair", { count: toRepair })}
+          </span>
+        ) : (
+          t("things.allGood")
+        )
+      }
+    >
+      <ul className="space-y-2">
+        {shown.map((a) => (
+          <li key={a.id}>
+            <ThingRow a={a} />
+          </li>
+        ))}
+      </ul>
+      <ShowMore left={left} onMore={more} />
+    </Fold>
+  );
+}
+
 export function ThingList() {
   const { t } = useTranslation();
   const assets = useAssets();
   const places = usePlaces();
   const teams = useTeams();
+  const people = usePeople();
+  const lists = useLists();
   const label = useLabel();
   const canManage = useCan("assets.manage");
   const led = useLedTeams();
   const canAdd = canManage || led.length > 0;
-  const [where, setWhere] = useState<string>("all");
+  const [repairOnly, setRepairOnly] = useState(false);
+  const [query, setQuery] = useState("");
   if (assets.isLoading) return <Shell title={t("things.title")} back="/"><Loading /></Shell>;
 
   // Things no longer owned stay visible to whoever may change them, so a mistake can be undone.
   const all = (assets.data ?? []).filter((a) => a.isActive || a.canManage);
+  const toRepair = all.filter((a) => a.isActive && a.condition !== "good").length;
+  const ownerName = (a: Asset) =>
+    a.placeId
+      ? label(places.data?.find((p) => p.id === a.placeId))
+      : a.teamId
+        ? label(teams.data?.find((x) => x.id === a.teamId))
+        : t("things.common");
+  // A search looks at what it is, its kind, who keeps it, the note and whose it is.
+  const found = all.filter((a) => {
+    if (repairOnly && !(a.isActive && a.condition !== "good")) return false;
+    const keeper = people.data?.find((p) => p.id === a.withPersonId);
+    return matches(
+      query,
+      a.name,
+      a.note,
+      label(lists.data?.find((i) => i.id === a.kindId)),
+      keeper && `${keeper.name} ${fullName(keeper.name, keeper.honorific)}`,
+      ownerName(a),
+    );
+  });
   // One group per place and mandal that owns something, then whatever belongs to the trust as a whole.
   const groups = [
-    ...(places.data ?? []).map((p) => ({ key: `p:${p.id}`, name: label(p), items: all.filter((a) => a.placeId === p.id) })),
-    ...(teams.data ?? []).map((x) => ({ key: `t:${x.id}`, name: label(x), items: all.filter((a) => !a.placeId && a.teamId === x.id) })),
-    { key: "none", name: t("things.common"), items: all.filter((a) => !a.placeId && !a.teamId) },
+    ...(places.data ?? []).map((p) => ({ key: `p:${p.id}`, name: label(p), items: found.filter((a) => a.placeId === p.id) })),
+    ...(teams.data ?? []).map((x) => ({ key: `t:${x.id}`, name: label(x), items: found.filter((a) => !a.placeId && a.teamId === x.id) })),
+    { key: "none", name: t("things.common"), items: found.filter((a) => !a.placeId && !a.teamId) },
   ].filter((g) => g.items.length > 0);
-  const toRepair = all.filter((a) => a.isActive && a.condition !== "good").length;
-  const shown =
-    where === "all"
-      ? groups
-      : where === "repair"
-        ? groups
-            .map((g) => ({ ...g, items: g.items.filter((a) => a.isActive && a.condition !== "good") }))
-            .filter((g) => g.items.length > 0)
-        : groups.filter((g) => g.key === where);
+  const narrowed = !!query || repairOnly;
 
   const side = (
     <>
@@ -140,15 +193,19 @@ export function ThingList() {
             {t("things.count", { count: all.filter((a) => a.isActive).length })}
             {toRepair > 0 && `, ${t("things.toRepair", { count: toRepair })}`}
           </p>
-          {(groups.length > 1 || toRepair > 0) && (
+          {all.length > 8 && (
+            <div className="mt-3">
+              <SearchBox value={query} onChange={setQuery} label={t("things.search")} />
+            </div>
+          )}
+          {(toRepair > 0 || repairOnly) && (
             <div className="mt-3">
               <Choices
-                value={where}
-                onChange={setWhere}
+                value={repairOnly ? "repair" : "all"}
+                onChange={(v) => setRepairOnly(v === "repair")}
                 options={[
                   { value: "all", label: t("things.all") },
-                  ...(toRepair > 0 ? [{ value: "repair", label: t("things.needRepair") }] : []),
-                  ...groups.map((g) => ({ value: g.key, label: g.name })),
+                  { value: "repair", label: t("things.needRepair"), icon: <Wrench className="size-5" aria-hidden /> },
                 ]}
               />
             </div>
@@ -162,23 +219,19 @@ export function ThingList() {
     <Shell title={t("things.title")} back="/" side={side}>
       {all.length === 0 ? (
         <Empty hint={canAdd ? t("common.emptyAddHint", { button: t("things.add") }) : undefined}>{t("things.empty")}</Empty>
+      ) : groups.length === 0 ? (
+        <Empty>{t("common.noMatch")}</Empty>
       ) : (
-        <>
-          {shown.map((g) => (
-            <section key={g.key}>
-              <SectionTitle>
-                {g.name} ({g.items.length})
-              </SectionTitle>
-              <ul className="space-y-2">
-                {g.items.map((a) => (
-                  <li key={a.id}>
-                    <ThingRow a={a} />
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
-        </>
+        groups.map((g) => (
+          <OwnerFold
+            // A new search or filter opens every group it found something in.
+            key={`${g.key}:${narrowed ? "found" : ""}:${led.length}`}
+            name={g.name}
+            items={g.items}
+            // Open: when looking for something, when there is one group, or the mandal the viewer leads.
+            open={narrowed || groups.length === 1 || led.some((x) => g.key === `t:${x.id}`)}
+          />
+        ))
       )}
     </Shell>
   );

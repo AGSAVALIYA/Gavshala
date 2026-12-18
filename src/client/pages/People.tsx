@@ -8,7 +8,6 @@ import {
   Network,
   Pencil,
   Phone,
-  Search,
   UserRoundPlus,
 } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -30,10 +29,14 @@ import {
   Field,
   inputClass,
   Loading,
+  matches,
   Notice,
   RowLink,
+  SearchBox,
   SectionTitle,
+  ShowMore,
   TextInput,
+  usePaged,
   useToast,
 } from "../components/ui";
 import { api } from "../lib/api";
@@ -60,18 +63,28 @@ export function PeopleList() {
   const label = useLabel();
   const canManage = useCan("people.manage");
   const [query, setQuery] = useState("");
+  const [placeId, setPlaceId] = useState<string | null>(null);
+  // A place to choose only where there is more than one; "all" is null.
+  const placeChoices = (places.data ?? []).filter((p) => p.isActive);
 
-  const shown = useMemo(() => {
-    const q = query.trim().toLowerCase();
+  const found = useMemo(() => {
     const list = (people.data ?? []).filter(
       (p) =>
-        !q ||
-        fullName(p.name, p.honorific).toLowerCase().includes(q) ||
-        (p.phone ?? "").includes(q.replace(/\s/g, "")),
+        (!placeId || p.placeId === placeId) &&
+        // Name, number (typed with or without spaces), what they do, and where.
+        matches(
+          query,
+          fullName(p.name, p.honorific),
+          p.name,
+          p.phone,
+          p.designation,
+          t(`kinds.${p.kind}`),
+        ),
     );
     // People not serving now go to the end.
     return list.sort((a, b) => Number(b.isActive) - Number(a.isActive));
-  }, [people.data, query]);
+  }, [people.data, query, placeId, t]);
+  const { shown, left, more } = usePaged(found, `${query}|${placeId}`);
 
   const side = (
     <>
@@ -94,17 +107,19 @@ export function PeopleList() {
           {t("chart.title")}
         </Link>
       </div>
-      <div className="relative">
-        <Search className="pointer-events-none absolute left-4 top-1/2 size-6 -translate-y-1/2 text-ink-soft" aria-hidden />
-        <TextInput
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder={t("people.search")}
-          aria-label={t("people.search")}
-          className="pl-12"
-        />
-      </div>
+      <SearchBox value={query} onChange={setQuery} label={t("people.search")} />
+      {placeChoices.length > 1 && (
+        <div className="mt-3">
+          <Choices<string | null>
+            value={placeId}
+            onChange={setPlaceId}
+            options={[
+              { value: null, label: t("people.all") },
+              ...placeChoices.map((p) => ({ value: p.id as string | null, label: label(p) })),
+            ]}
+          />
+        </div>
+      )}
     </>
   );
 
@@ -112,11 +127,11 @@ export function PeopleList() {
     <Shell title={t("people.title")} back="/" side={side}>
       {people.isLoading ? (
         <Loading />
-      ) : shown.length === 0 ? (
-        <Empty>{query ? t("people.noMatch") : t("people.empty")}</Empty>
+      ) : found.length === 0 ? (
+        <Empty>{query || placeId ? t("people.noMatch") : t("people.empty")}</Empty>
       ) : (
         <>
-          <p className="mb-2 text-sm text-ink-soft">{t("people.count", { count: shown.length })}</p>
+          <p className="mb-2 text-sm text-ink-soft">{t("people.count", { count: found.length })}</p>
           <ul className="space-y-2">
             {shown.map((p) => {
               const place = places.data?.find((x) => x.id === p.placeId);
@@ -135,6 +150,7 @@ export function PeopleList() {
               );
             })}
           </ul>
+          <ShowMore left={left} onMore={more} />
         </>
       )}
     </Shell>

@@ -1,13 +1,25 @@
-import { useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, History, Lock, Megaphone, NotebookTabs, Pencil, Plus, Printer, ReceiptIndianRupee, ScrollText } from "lucide-react";
-import { useState } from "react";
+import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  ChevronRight,
+  ClipboardList,
+  History,
+  Lock,
+  Megaphone,
+  NotebookTabs,
+  Pencil,
+  Plus,
+  Printer,
+  ReceiptIndianRupee,
+  ScrollText,
+} from "lucide-react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
 import { todayIST } from "../../shared/dates";
 import { asciiDigits } from "../../shared/digits";
 import { formatRupees, rupeesToPaise } from "../../shared/money";
 import { pledgeTotals } from "../../shared/slips";
-import type { GsEvent, Pledge } from "../../shared/types";
+import type { EventPage, GsEvent, Pledge } from "../../shared/types";
 import { WhatsAppButton } from "../components/Share";
 import { Shell } from "../components/Shell";
 import {
@@ -17,12 +29,15 @@ import {
   EditLink,
   Empty,
   Field,
+  Fold,
   inputClass,
   Loading,
   Notice,
   plainLink,
+  SearchBox,
   SectionTitle,
   sectionTitle,
+  ShowMore,
   Stats,
   TextInput,
   useToast,
@@ -46,6 +61,39 @@ import {
 import { Carer } from "./Duties";
 
 const bigLinkClass = bigLink("bg-m-events border-m-events-deep");
+
+/** One event, for its own screens, without loading every event there ever was. */
+const useEvent = (id: string) =>
+  useQuery({ queryKey: ["events", "one", id], queryFn: () => api.get<GsEvent>(`/events/${id}`), enabled: !!id });
+
+/** How many events one page of the list brings. */
+const EVENT_PAGE = 50;
+
+/** The list of events a page at a time, newest first, found by what was typed (on the server). */
+function useEventPages(q: string) {
+  return useInfiniteQuery({
+    queryKey: ["events", "page", q],
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => {
+      const query = new URLSearchParams({ limit: String(EVENT_PAGE), offset: String(pageParam) });
+      if (q) query.set("q", q);
+      return api.get<EventPage>(`/events?${query}`);
+    },
+    getNextPageParam: (last) => last.next ?? undefined,
+    // While a new search is on its way, the old list stays instead of a blank screen.
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** The value once it has stopped changing for a moment, so a search is not sent at every letter. */
+function useSettled<T>(value: T, ms = 300) {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), ms);
+    return () => clearTimeout(timer);
+  }, [value, ms]);
+  return settled;
+}
 
 /** "5 ડિસે, 2026" for one day, "5 – 7 ડિસે, 2026" style for several. */
 function useDates() {
@@ -125,45 +173,74 @@ function EventCard({ e }: { e: GsEvent }) {
 
 export function EventList() {
   const { t } = useTranslation();
-  const events = useEvents();
   const plannable = usePlannable();
   const canManage = plannable.all || plannable.teams.length > 0;
+  const [query, setQuery] = useState("");
+  const q = useSettled(query.trim());
+  const pages = useEventPages(q);
   const today = todayIST();
-  const all = events.data ?? [];
+  const all = pages.data?.pages.flatMap((p) => p.items) ?? [];
   const upcoming = all.filter((e) => e.toDate >= today).reverse();
-  const past = all.filter((e) => e.toDate < today);
+  // Finished ones by year, newest year first, so years of programs stay easy to look through.
+  const years = new Map<string, GsEvent[]>();
+  for (const e of all.filter((x) => x.toDate < today)) {
+    const year = e.fromDate.slice(0, 4);
+    years.set(year, [...(years.get(year) ?? []), e]);
+  }
+  // A search box only once there is enough to look through.
+  const searchable = !!query || all.length > 8 || !!pages.hasNextPage;
 
-  const side = canManage && (
-    <Link to="/events/new" className={bigLinkClass}>
-      <Plus className="size-7" aria-hidden />
-      {t("events.add")}
-    </Link>
+  const side = (
+    <>
+      {canManage && (
+        <Link to="/events/new" className={bigLinkClass}>
+          <Plus className="size-7" aria-hidden />
+          {t("events.add")}
+        </Link>
+      )}
+      {searchable && (
+        <div className="mt-4">
+          <SearchBox value={query} onChange={setQuery} label={t("events.search")} />
+        </div>
+      )}
+    </>
   );
 
   return (
     <Shell title={t("events.title")} back="/" side={side}>
-      {events.isLoading ? (
+      {pages.isLoading ? (
         <Loading />
       ) : all.length === 0 ? (
-        <Empty hint={canManage ? t("common.emptyAddHint", { button: t("events.add") }) : undefined}>{t("events.empty")}</Empty>
+        q ? (
+          <Empty>{t("common.noMatch")}</Empty>
+        ) : (
+          <Empty hint={canManage ? t("common.emptyAddHint", { button: t("events.add") }) : undefined}>{t("events.empty")}</Empty>
+        )
       ) : (
-        [
-          { title: t("events.upcoming"), items: upcoming },
-          { title: t("events.past"), items: past },
-        ]
-          .filter((g) => g.items.length)
-          .map((g) => (
-            <section key={g.title} className="mb-6">
-              <h2 className={sectionTitle}>{g.title}</h2>
-              <ul className="space-y-3">
-                {g.items.map((e) => (
-                  <li key={e.id}>
-                    <EventCard e={e} />
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))
+        <div className={pages.isPlaceholderData ? "opacity-60" : ""}>
+          {[
+            { title: t("events.upcoming"), items: upcoming },
+            ...[...years].map(([year, items]) => ({ title: t("events.pastYear", { year }), items })),
+          ]
+            .filter((g) => g.items.length)
+            .map((g) => (
+              <section key={g.title} className="mb-6">
+                <h2 className={sectionTitle}>{g.title}</h2>
+                <ul className="space-y-3">
+                  {g.items.map((e) => (
+                    <li key={e.id}>
+                      <EventCard e={e} />
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+          <ShowMore
+            left={pages.hasNextPage ? Infinity : 0}
+            busy={pages.isFetchingNextPage}
+            onMore={() => void pages.fetchNextPage()}
+          />
+        </div>
       )}
     </Shell>
   );
@@ -172,9 +249,9 @@ export function EventList() {
 export function EventForm() {
   const { id } = useParams();
   const { t } = useTranslation();
-  const events = useEvents();
+  const events = useEvent(id ?? "");
   const plannable = usePlannable();
-  const existing = id ? events.data?.find((e) => e.id === id) : undefined;
+  const existing = id ? events.data : undefined;
   const back = id ? `/events/${id}` : "/events";
   // The mandals offered depend on who is asking, so wait for that before showing the form.
   if (!plannable.ready) return <Shell title={t(id ? "events.editTitle" : "events.add")} back={back}><Loading /></Shell>;
@@ -323,9 +400,10 @@ export function EventView() {
   const qc = useQueryClient();
   const toast = useToast();
   const errorText = useErrorText();
-  const events = useEvents();
+  const event = useEvent(id);
   const duties = useDuties();
   const people = usePeople();
+  const me = useMe();
   const pledges = usePledges(id);
   const dates = useDates();
   const whose = useWhose();
@@ -338,13 +416,21 @@ export function EventView() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const e = events.data?.find((x) => x.id === id);
-  if (events.isLoading) return <Shell title={t("events.title")} back="/events"><Loading /></Shell>;
+  const e = event.data;
+  if (event.isLoading) return <Shell title={t("events.title")} back="/events"><Loading /></Shell>;
   if (!e) return <Shell title={t("events.title")} back="/events"><Empty>{t("errors.not_found")}</Empty></Shell>;
 
   const open = e.status === "open";
   const find = (pid: string | null) => people.data?.find((p) => p.id === pid);
   const mine = (duties.data ?? []).filter((d) => d.eventId === e.id && d.isActive);
+  // The duties fold away under one line, so the money, announcements and buttons are not pushed far down.
+  const myId = me.data?.personId;
+  const yours = mine.filter((d) => !!myId && (d.mainPersonId === myId || d.backupPersonId === myId || d.helperIds.includes(myId)));
+  const unassigned = mine.filter((d) => !d.mainPersonId && !d.backupPersonId && d.helperIds.length === 0).length;
+  // Open when there are only a few, or the viewer has work here.
+  const dutiesOpen = mine.length <= 3 || yours.length > 0;
+  // The viewer's own work comes first inside.
+  const ordered = [...yours, ...mine.filter((d) => !yours.includes(d))];
   const totals = pledgeTotals(pledges.data ?? []);
 
   const step = async (path: "close" | "reopen", done: string) => {
@@ -418,47 +504,67 @@ export function EventView() {
         </>
       )}
 
-      <SectionTitle>{t("events.duties")}</SectionTitle>
-      {mine.length === 0 ? (
-        <Empty>{t("events.noDuties")}</Empty>
-      ) : (
-        <ul className="space-y-3">
-          {mine.map((d) => (
-            <li key={d.id} className="overflow-hidden rounded-2xl border border-line bg-card">
-              <div className="flex items-start justify-between gap-3 px-4 py-2.5">
-                <div>
-                  <p className="text-xl font-bold leading-tight">{d.name}</p>
-                  {d.note && <p className="text-sm text-ink-soft">{d.note}</p>}
-                </div>
-                {e.canManage && open && (
-                  <EditLink to={`/duties/${d.id}`} />
-                )}
-              </div>
-              <Carer person={find(d.mainPersonId)} role={t("duties.main")} />
-              <Carer person={find(d.backupPersonId)} role={t("duties.backup")} />
-              {d.helperIds.length > 0 && (
-                <p className="border-t border-line px-4 py-2.5 leading-snug">
-                  <span className="text-ink-soft">{t("events.helpers")}: </span>
-                  {d.helperIds
-                    .map((pid) => find(pid))
-                    .filter((p) => !!p)
-                    .map((p) => fullName(p.name, p.honorific))
-                    .join(", ")}
-                </p>
-              )}
-              {!d.mainPersonId && !d.backupPersonId && d.helperIds.length === 0 && (
-                <p className="border-t border-line px-4 py-2.5 font-semibold text-bad">{t("duties.nobody")}</p>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      {e.canManage && open && (
-        <Link to={`/duties/new?event=${e.id}`} className={`${plainLink} mt-3`}>
-          <Plus className="size-6 shrink-0" aria-hidden />
-          {t("events.addDuty")}
-        </Link>
-      )}
+      <div className="mt-6">
+        <Fold
+          // How it starts depends on the duties and on who is looking, so it waits for both.
+          key={duties.isLoading || me.isLoading ? "waiting" : "ready"}
+          title={t("events.duties")}
+          count={mine.length}
+          icon={<ClipboardList className="size-6 shrink-0 text-m-events" aria-hidden />}
+          summary={
+            mine.length > 0 && (
+              <>
+                {unassigned > 0 && <span className="block font-semibold text-bad">{t("events.unassigned", { count: unassigned })}</span>}
+                {yours.length > 0 && <span className="block font-semibold text-ink">{t("duties.yours", { names: yours.map((d) => d.name).join(", ") })}</span>}
+                {/* Folded, it says which jobs are inside. */}
+                {!dutiesOpen && unassigned === 0 && <span className="line-clamp-2 block">{mine.map((d) => d.name).join(", ")}</span>}
+              </>
+            )
+          }
+          open={dutiesOpen}
+        >
+          {mine.length === 0 ? (
+            <Empty>{t("events.noDuties")}</Empty>
+          ) : (
+            <ul className="space-y-3">
+              {ordered.map((d) => (
+                <li key={d.id} className="overflow-hidden rounded-2xl border border-line bg-card">
+                  <div className="flex items-start justify-between gap-3 px-4 py-2.5">
+                    <div>
+                      <p className="text-xl font-bold leading-tight">{d.name}</p>
+                      {d.note && <p className="text-sm text-ink-soft">{d.note}</p>}
+                    </div>
+                    {e.canManage && open && (
+                      <EditLink to={`/duties/${d.id}`} />
+                    )}
+                  </div>
+                  <Carer person={find(d.mainPersonId)} role={t("duties.main")} />
+                  <Carer person={find(d.backupPersonId)} role={t("duties.backup")} />
+                  {d.helperIds.length > 0 && (
+                    <p className="border-t border-line px-4 py-2.5 leading-snug">
+                      <span className="text-ink-soft">{t("events.helpers")}: </span>
+                      {d.helperIds
+                        .map((pid) => find(pid))
+                        .filter((p) => !!p)
+                        .map((p) => fullName(p.name, p.honorific))
+                        .join(", ")}
+                    </p>
+                  )}
+                  {!d.mainPersonId && !d.backupPersonId && d.helperIds.length === 0 && (
+                    <p className="border-t border-line px-4 py-2.5 font-semibold text-bad">{t("duties.nobody")}</p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {e.canManage && open && (
+            <Link to={`/duties/new?event=${e.id}`} className={`${plainLink} mt-3`}>
+              <Plus className="size-6 shrink-0" aria-hidden />
+              {t("events.addDuty")}
+            </Link>
+          )}
+        </Fold>
+      </div>
 
       <SectionTitle>{t("events.pledges")}</SectionTitle>
       <Link to={`/events/${e.id}/pledges`} className="flex items-center gap-3 rounded-2xl border border-line bg-card px-4 py-3">
@@ -552,13 +658,13 @@ function Lines({ title, total, rows }: { title: string; total: number; rows: [st
 export function EventAccountPage() {
   const { id = "" } = useParams();
   const { t } = useTranslation();
-  const events = useEvents();
+  const events = useEvent(id);
   const account = useEventAccount(id);
   const pledges = usePledges(id);
   const lists = useLists();
   const label = useLabel();
   const dates = useDates();
-  const e = events.data?.find((x) => x.id === id);
+  const e = events.data;
   const back = `/events/${id}`;
   if (events.isLoading || account.isLoading) return <Shell title={t("events.accountTitle")} back={back}><Loading /></Shell>;
   if (!e || !account.data) return <Shell title={t("events.accountTitle")} back={back}><Empty>{t("errors.not_found")}</Empty></Shell>;
@@ -678,9 +784,8 @@ export function EventAccountPage() {
 export function PledgeList() {
   const { id = "" } = useParams();
   const { t } = useTranslation();
-  const events = useEvents();
   const pledges = usePledges(id);
-  const e = events.data?.find((x) => x.id === id);
+  const e = useEvent(id).data;
   const list = pledges.data ?? [];
   const totals = pledgeTotals(list);
   const canEdit = !!e?.canManage && e.status === "open";

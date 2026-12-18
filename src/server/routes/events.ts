@@ -1,8 +1,9 @@
-import { and, desc, eq, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, ne, or, sql, type SQL } from "drizzle-orm";
 import { Hono } from "hono";
+import { asciiDigits } from "../../shared/digits";
 import { can } from "../../shared/permissions";
 import { cancelSchema, eventPatchSchema, eventSchema, pledgePatchSchema, pledgeSchema } from "../../shared/schemas";
-import type { EventAccount, GsEvent, Pledge } from "../../shared/types";
+import type { EventAccount, EventPage, GsEvent, Pledge } from "../../shared/types";
 import { audit, changed } from "../db/audit";
 import { donations, events, expenses, people, pledges, teamMembers, teams } from "../db/schema";
 import type { AppEnv, Auth, DB } from "../env";
@@ -108,11 +109,90 @@ async function loadPledge(db: DB, auth: Auth, id: string) {
   return row;
 }
 
+const toEvent = (e: EventRow, inPaise: number, outPaise: number, canManage: boolean): GsEvent => ({
+  id: e.id,
+  name: e.name,
+  teamId: e.teamId,
+  fromDate: e.fromDate,
+  toDate: e.toDate,
+  venue: e.venue,
+  host: e.host,
+  leadPersonId: e.leadPersonId,
+  note: e.note,
+  status: e.status,
+  inPaise,
+  outPaise,
+  canManage,
+});
+
+/**
+ * One event's money in and out, worked out inside the query so a page of events needs no list of ids.
+ * The inner table gets its own short name: a bare "id" there would mean the donation's id, not the event's.
+ */
+const q = (name: string) => sql.identifier(name);
+const moneyIn = sql<number>`(select coalesce(sum(d.${q(donations.amountPaise.name)}), 0) from ${donations} d where d.${q(donations.eventId.name)} = ${events}.${q(events.id.name)} and d.${q(donations.status.name)} = 'ok')`;
+const moneyOut = sql<number>`(select coalesce(sum(x.${q(expenses.amountPaise.name)}), 0) from ${expenses} x where x.${q(expenses.eventId.name)} = ${events}.${q(events.id.name)} and x.${q(expenses.status.name)} != 'rejected')`;
+
+/** The most events one page may ask for, and how many come when the page does not say. */
+export const EVENT_PAGE = { size: 50, max: 200 };
+/** A search uses at most this many words, so a pasted paragraph cannot make a huge query. */
+const MAX_WORDS = 6;
+
+/**
+ * Reads ?limit, ?offset and ?q for a page of events. Anything odd falls back to something safe:
+ * a page of 1 to 200, never a negative start. The words are what was typed, Gujarati digits as 0-9.
+ */
+export function eventPageQuery(query: { limit?: string; offset?: string; q?: string }) {
+  const asked = Math.trunc(Number(query.limit));
+  const limit = Number.isFinite(asked) && asked > 0 ? Math.min(asked, EVENT_PAGE.max) : EVENT_PAGE.size;
+  const from = Math.trunc(Number(query.offset));
+  const offset = Number.isFinite(from) && from > 0 ? from : 0;
+  const words = asciiDigits(query.q ?? "")
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, MAX_WORDS);
+  return { limit, offset, words };
+}
+
+/** A word to look for anywhere in a text with LIKE: % and _ typed by a person mean themselves. */
+export const likeWord = (word: string) => `%${word.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+
+/** Every word must be found in the name, the place or the host (like the search on the screens). */
+function eventSearch(words: string[]): SQL | undefined {
+  if (!words.length) return undefined;
+  const has = (column: typeof events.name | typeof events.venue | typeof events.host, word: string) =>
+    sql`${column} like ${likeWord(word)} escape '\\'`;
+  return and(...words.map((w) => or(has(events.name, w), has(events.venue, w), has(events.host, w))));
+}
+
 export const eventRoutes = new Hono<AppEnv>()
+  // Without ?limit or ?q: every event, as the choices on other screens need.
+  // With them: one page, newest first, as { items, next }; `next` is the offset of the next page, or null at the end.
   .get("/events", async (c) => {
     const db = c.get("db");
     const auth = c.get("auth");
-    const [rows, moneyIn, moneyOut, teamIds] = await Promise.all([
+    const paged = c.req.query("limit") !== undefined || c.req.query("q") !== undefined || c.req.query("offset") !== undefined;
+    if (paged) {
+      const { limit, offset, words } = eventPageQuery(c.req.query());
+      const [rows, teamIds] = await Promise.all([
+        db
+          .select({ e: events, inPaise: moneyIn, outPaise: moneyOut })
+          .from(events)
+          .where(eventSearch(words))
+          .orderBy(desc(events.fromDate), desc(events.createdAt), desc(events.id))
+          // One more than asked tells whether there is a next page without counting them all.
+          .limit(limit + 1)
+          .offset(offset),
+        myTeamIds(db, auth),
+      ]);
+      const page: EventPage = {
+        items: rows.slice(0, limit).map((r) => toEvent(r.e, r.inPaise, r.outPaise, canManageEvent(auth, r.e, teamIds))),
+        next: rows.length > limit ? offset + limit : null,
+      };
+      return c.json(page);
+    }
+    const [rows, moneyInRows, moneyOutRows, teamIds] = await Promise.all([
       db.select().from(events).orderBy(desc(events.fromDate), desc(events.createdAt)),
       db
         .select({ eventId: donations.eventId, paise: total(donations.amountPaise) })
@@ -126,22 +206,27 @@ export const eventRoutes = new Hono<AppEnv>()
         .groupBy(expenses.eventId),
       myTeamIds(db, auth),
     ]);
-    const out: GsEvent[] = rows.map((e) => ({
-      id: e.id,
-      name: e.name,
-      teamId: e.teamId,
-      fromDate: e.fromDate,
-      toDate: e.toDate,
-      venue: e.venue,
-      host: e.host,
-      leadPersonId: e.leadPersonId,
-      note: e.note,
-      status: e.status,
-      inPaise: moneyIn.find((m) => m.eventId === e.id)?.paise ?? 0,
-      outPaise: moneyOut.find((m) => m.eventId === e.id)?.paise ?? 0,
-      canManage: canManageEvent(auth, e, teamIds),
-    }));
+    const out: GsEvent[] = rows.map((e) =>
+      toEvent(
+        e,
+        moneyInRows.find((m) => m.eventId === e.id)?.paise ?? 0,
+        moneyOutRows.find((m) => m.eventId === e.id)?.paise ?? 0,
+        canManageEvent(auth, e, teamIds),
+      ),
+    );
     return c.json(out);
+  })
+
+  // One event, for its own page, without loading every event there ever was.
+  .get("/events/:id", async (c) => {
+    const db = c.get("db");
+    const auth = c.get("auth");
+    const [[row], teamIds] = await Promise.all([
+      db.select({ e: events, inPaise: moneyIn, outPaise: moneyOut }).from(events).where(eq(events.id, c.req.param("id"))),
+      myTeamIds(db, auth),
+    ]);
+    if (!row) throw notFound();
+    return c.json(toEvent(row.e, row.inPaise, row.outPaise, canManageEvent(auth, row.e, teamIds)));
   })
 
   .post("/events", body(eventSchema), async (c) => {
