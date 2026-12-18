@@ -1,9 +1,10 @@
-import { ChevronLeft, ChevronRight, CircleCheck, Inbox, Minus, Pencil, Phone, Plus, TriangleAlert } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, CircleCheck, Inbox, Minus, Pencil, Phone, Plus, Search, TriangleAlert, X } from "lucide-react";
 import { useQueryClient, type Query } from "@tanstack/react-query";
 import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -418,6 +419,128 @@ export function Empty({ children, hint }: { children: ReactNode; hint?: ReactNod
       <p className="font-semibold text-ink">{children}</p>
       {hint && <p className="text-ink-soft">{hint}</p>}
     </div>
+  );
+}
+
+// ---- Finding things in long lists
+
+/** Text as it is compared in a search: small letters, Gujarati or Hindi digits as 0-9, no extra spaces. */
+export const searchText = (text: string) => latinDigits(text).toLowerCase().replace(/\s+/g, " ").trim();
+
+/** True when every word typed is found somewhere in these fields. An empty search matches everything. */
+export function matches(query: string, ...fields: (string | number | null | undefined)[]): boolean {
+  const words = searchText(query).split(" ").filter(Boolean);
+  if (words.length === 0) return true;
+  const hay = searchText(fields.filter((f) => f !== null && f !== undefined).join(" "));
+  return words.every((w) => hay.includes(w));
+}
+
+/** A search box with a magnifier, and an X that empties it. */
+export function SearchBox({ value, onChange, label }: { value: string; onChange: (value: string) => void; label: string }) {
+  const { t } = useTranslation();
+  return (
+    <div className="relative">
+      <Search className="pointer-events-none absolute left-4 top-1/2 size-6 -translate-y-1/2 text-ink-soft" aria-hidden />
+      <input
+        type="search"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={label}
+        aria-label={label}
+        className={`${inputClass} pl-12 pr-14 [&::-webkit-search-cancel-button]:hidden`}
+      />
+      {value && (
+        <button
+          type="button"
+          onClick={() => onChange("")}
+          aria-label={t("common.clearSearch")}
+          className="absolute right-1.5 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-xl text-ink-soft hover:bg-line/40"
+        >
+          <X className="size-6" aria-hidden />
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** How many rows a long list shows before "show more". */
+export const PAGE_SIZE = 30;
+
+/**
+ * Shows a long list a page at a time: the first `size` rows, then "show more" for the next lot.
+ * Starts again from the first page whenever `resetKey` changes (a new search or filter).
+ */
+export function usePaged<T>(items: readonly T[], resetKey: unknown = null, size = PAGE_SIZE) {
+  const [count, setCount] = useState(size);
+  const [key, setKey] = useState(resetKey);
+  if (key !== resetKey) {
+    setKey(resetKey);
+    setCount(size);
+  }
+  const shown = items.slice(0, count);
+  const left = items.length - shown.length;
+  return { shown, left, more: () => setCount((c) => c + size) };
+}
+
+/** The "show more" button under a paged list; nothing when everything is already shown. */
+export function ShowMore({ left, onMore, busy }: { left: number; onMore: () => void; busy?: boolean }) {
+  const { t } = useTranslation();
+  if (left <= 0) return null;
+  return (
+    <button
+      type="button"
+      onClick={onMore}
+      disabled={busy}
+      className="pressable mt-3 flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl border-x border-t border-line bg-card px-5 text-lg font-semibold disabled:opacity-60"
+    >
+      <ChevronDown className="size-6" aria-hidden />
+      {busy ? t("common.loading") : Number.isFinite(left) ? t("common.showMore", { count: left }) : t("common.showMoreAll")}
+    </button>
+  );
+}
+
+/**
+ * A part of a screen that folds away: a big heading row with a count and a one-line summary;
+ * tapping it opens or closes what is inside. Remembers nothing; `open` says how it starts.
+ */
+export function Fold({
+  title,
+  count,
+  summary,
+  open = false,
+  icon,
+  children,
+}: {
+  title: ReactNode;
+  count?: number;
+  summary?: ReactNode;
+  open?: boolean;
+  icon?: ReactNode;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  // `open` decides only how the part starts; after that it is the person's choice.
+  useEffect(() => {
+    if (ref.current) ref.current.open = open;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return (
+    <details ref={ref} className="group mb-3 rounded-2xl border border-line bg-card">
+      <summary className="flex min-h-16 cursor-pointer list-none items-center gap-3 rounded-2xl px-4 py-3 [&::-webkit-details-marker]:hidden">
+        {icon}
+        <span className="min-w-0 flex-1">
+          <span className="flex flex-wrap items-center gap-x-2 text-lg font-bold leading-tight">
+            {title}
+            {count !== undefined && (
+              <span className="rounded-full bg-line/60 px-2.5 py-0.5 text-sm font-semibold text-ink">{count}</span>
+            )}
+          </span>
+          {summary && <span className="mt-0.5 block text-sm leading-snug text-ink-soft">{summary}</span>}
+        </span>
+        <ChevronDown className="size-6 shrink-0 text-ink-soft transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden />
+      </summary>
+      <div className="border-t border-line px-3 pb-3 pt-3">{children}</div>
+    </details>
   );
 }
 

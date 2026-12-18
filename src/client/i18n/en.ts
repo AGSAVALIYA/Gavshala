@@ -3,6 +3,11 @@ import type { Strings } from "./gu";
 export const en: Strings = {
   app: { name: "Gau Setu", org: "Sitaram Gavshala" },
   common: {
+    clearSearch: "Clear the search",
+    showMore_one: "Show more ({{count}} left)",
+    showMore_other: "Show more ({{count}} left)",
+    showMoreAll: "Show more",
+    noMatch: "Nothing matches this search. Try another word.",
     menu: "Menu",
     save: "Save",
     saved: "Saved",

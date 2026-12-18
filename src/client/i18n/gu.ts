@@ -1,6 +1,11 @@
 export const gu = {
   app: { name: "ગૌ સેતુ", org: "સીતારામ ગૌશાળા" },
   common: {
+    clearSearch: "શોધ ખાલી કરો",
+    showMore_one: "વધુ બતાવો (બાકી {{count}})",
+    showMore_other: "વધુ બતાવો (બાકી {{count}})",
+    showMoreAll: "વધુ બતાવો",
+    noMatch: "આ શોધ સાથે કંઈ મળ્યું નહીં. બીજો શબ્દ લખી જુઓ.",
     menu: "મેનુ",
     save: "સાચવો",
     saved: "સચવાઈ ગયું",
