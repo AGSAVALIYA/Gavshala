@@ -105,6 +105,8 @@ const PIN = "246810";
   await shot("28-cattle-report");
   await go("/settings/lists");
   await shot("29-lists");
+  await go("/settings/lists/expense_category");
+  await shot("29b-list-expense-kinds");
   await go("/settings/aid");
   await shot("30-aid", false);
 

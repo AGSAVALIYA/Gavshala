@@ -13,6 +13,14 @@ in Gujarati and English:
 - Fields that may be left empty say "(હોય તો)".
 - The app now opens with about half the download it needed before. Each screen loads when it is first opened.
 
+Retaken on 18 Dec 2026 after making long screens easy to scan:
+- Lists open as a short menu, then one list at a time.
+- Equipment, duties and an event's work fold away by group, each with a count.
+- The rights in a role sit in groups showing "n of m on".
+- Search and "show more" are on members, mandal members, expenses, receipt books, donations, cash, pledges,
+  bank lines, salaries, cattle entries and aid claims.
+- Lists that grow every year (donations, bank lines, events, claims, pay-backs) come from the server a page at a time.
+
 ## On a computer screen
 
 The same app, the same buttons and the same words. On a wide screen a menu of all parts stays at the left,
