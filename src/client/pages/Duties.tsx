@@ -1,10 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
+import { MapPin, Plus } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { orgTree } from "../../shared/org";
 import type { Duty, Person } from "../../shared/types";
+import { PeoplePicker } from "../components/PeoplePicker";
 import { Shell } from "../components/Shell";
 import {
   Avatar,
@@ -16,15 +17,17 @@ import {
   EditLink,
   Empty,
   Field,
+  Fold,
   inputClass,
   Loading,
+  matches,
   Notice,
-  sectionTitle,
+  SearchBox,
   TextInput,
   useToast,
 } from "../components/ui";
 import { api } from "../lib/api";
-import { fullName, useCan, useDuties, useErrorText, useLabel, usePeople, usePlaces } from "../lib/data";
+import { fullName, useCan, useDuties, useErrorText, useLabel, useMe, usePeople, usePlaces } from "../lib/data";
 
 // ---- Who looks after what, place by place
 
@@ -57,22 +60,42 @@ function DutyGap({ main, backup }: { main: Person | undefined; backup: Person | 
   return <p className="border-t border-line px-4 py-2.5 font-semibold text-bad">{t(gap)}</p>;
 }
 
+/** True when nobody who is still serving looks after this duty as its main person. */
+const hasGap = (d: Duty, find: (id: string | null) => Person | undefined) => !find(d.mainPersonId)?.isActive;
+
 export function DutyList() {
   const { t } = useTranslation();
   const duties = useDuties();
   const people = usePeople();
   const places = usePlaces();
+  const me = useMe();
   const label = useLabel();
   const canManage = useCan("duties.manage");
+  const [query, setQuery] = useState("");
   const find = (id: string | null) => people.data?.find((p) => p.id === id);
+  const myId = me.data?.personId;
+  const myPlace = people.data?.find((p) => p.id === myId)?.placeId;
 
   // Duties at a program or event are shown with that event, not here.
   const live = (duties.data ?? []).filter((d) => !d.eventId && (d.isActive || canManage));
+  // A search looks at the work, its note, and the names of who looks after it.
+  const found = live.filter((d) =>
+    matches(
+      query,
+      d.name,
+      d.note,
+      ...[d.mainPersonId, d.backupPersonId].map((id) => {
+        const p = find(id);
+        return p && `${p.name} ${fullName(p.name, p.honorific)}`;
+      }),
+    ),
+  );
   // One group per place, then the ones that belong to the trust as a whole.
   const groups = [
-    ...(places.data ?? []).map((p) => ({ title: label(p), items: live.filter((d) => d.placeId === p.id) })),
-    { title: t("duties.general"), items: live.filter((d) => !d.placeId) },
+    ...(places.data ?? []).map((p) => ({ key: p.id as string | null, title: label(p), items: found.filter((d) => d.placeId === p.id) })),
+    { key: null, title: t("duties.general"), items: found.filter((d) => !d.placeId) },
   ].filter((g) => g.items.length);
+  const mine = (d: Duty) => !!myId && (d.mainPersonId === myId || d.backupPersonId === myId);
 
   return (
     <Shell title={t("duties.title")} back="/people">
@@ -85,34 +108,58 @@ export function DutyList() {
           {t("duties.add")}
         </Link>
       )}
+      {live.length > 6 && (
+        <div className="mb-4">
+          <SearchBox value={query} onChange={setQuery} label={t("duties.search")} />
+        </div>
+      )}
       {duties.isLoading ? (
         <Loading />
-      ) : !groups.length ? (
+      ) : !live.length ? (
         <Empty hint={canManage ? t("common.emptyAddHint", { button: t("duties.add") }) : undefined}>{t("duties.empty")}</Empty>
+      ) : !groups.length ? (
+        <Empty>{t("common.noMatch")}</Empty>
       ) : (
-        groups.map((g) => (
-          <section key={g.title} className="mb-6">
-            <h2 className={sectionTitle}>{g.title}</h2>
-            <ul className="space-y-3">
-              {g.items.map((d) => (
-                <li key={d.id} className={`overflow-hidden rounded-2xl border border-line bg-card ${d.isActive ? "" : "opacity-60"}`}>
-                  <div className="flex items-start justify-between gap-3 px-4 py-2.5">
-                    <div>
-                      <p className="text-xl font-bold leading-tight">{d.name}</p>
-                      {d.note && <p className="text-sm text-ink-soft">{d.note}</p>}
+        groups.map((g) => {
+          const gaps = g.items.filter((d) => d.isActive && hasGap(d, find)).length;
+          const yours = g.items.filter((d) => d.isActive && mine(d));
+          return (
+            // A new search opens every group it found something in.
+            <Fold
+              key={`${g.key}:${query ? "found" : ""}:${people.isLoading || me.isLoading ? "waiting" : "ready"}`}
+              title={g.title}
+              count={g.items.length}
+              icon={<MapPin className="size-6 shrink-0 text-m-people" aria-hidden />}
+              summary={
+                <>
+                  {gaps > 0 && <span className="block font-semibold text-bad">{t("duties.gaps", { count: gaps })}</span>}
+                  {yours.length > 0 && <span className="block">{t("duties.yours", { names: yours.map((d) => d.name).join(", ") })}</span>}
+                </>
+              }
+              // Open: a search, a single group, the viewer's own place, or a group where they have work.
+              open={!!query || groups.length === 1 || (!!myPlace && g.key === myPlace) || yours.length > 0}
+            >
+              <ul className="space-y-3">
+                {g.items.map((d) => (
+                  <li key={d.id} className={`overflow-hidden rounded-2xl border border-line bg-card ${d.isActive ? "" : "opacity-60"}`}>
+                    <div className="flex items-start justify-between gap-3 px-4 py-2.5">
+                      <div>
+                        <p className="text-xl font-bold leading-tight">{d.name}</p>
+                        {d.note && <p className="text-sm text-ink-soft">{d.note}</p>}
+                      </div>
+                      {canManage && (
+                        <EditLink to={`/duties/${d.id}`} />
+                      )}
                     </div>
-                    {canManage && (
-                      <EditLink to={`/duties/${d.id}`} />
-                    )}
-                  </div>
-                  <Carer person={find(d.mainPersonId)} role={t("duties.main")} />
-                  <Carer person={find(d.backupPersonId)} role={t("duties.backup")} />
-                  {d.isActive && <DutyGap main={find(d.mainPersonId)} backup={find(d.backupPersonId)} />}
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))
+                    <Carer person={find(d.mainPersonId)} role={t("duties.main")} />
+                    <Carer person={find(d.backupPersonId)} role={t("duties.backup")} />
+                    {d.isActive && <DutyGap main={find(d.mainPersonId)} backup={find(d.backupPersonId)} />}
+                  </li>
+                ))}
+              </ul>
+            </Fold>
+          );
+        })
       )}
     </Shell>
   );
@@ -143,7 +190,6 @@ function DutyFormInner({ existing, eventId }: { existing?: Duty; eventId: string
   const [mainPersonId, setMain] = useState<string | null>(existing?.mainPersonId ?? null);
   const [backupPersonId, setBackup] = useState<string | null>(existing?.backupPersonId ?? null);
   const [helperIds, setHelperIds] = useState<string[]>(existing?.helperIds ?? []);
-  const [search, setSearch] = useState("");
   // A duty at an event has helpers and no place; a permanent one is the other way round.
   const back = eventId ? `/events/${eventId}` : "/duties";
   const [note, setNote] = useState(existing?.note ?? "");
@@ -232,27 +278,13 @@ function DutyFormInner({ existing, eventId }: { existing?: Duty; eventId: string
               {t("events.helpers")}
               {helperIds.length > 0 && ` (${helperIds.length})`}
             </p>
-            {candidates.length > 10 && (
-              <TextInput
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder={t("people.search")}
-                className="mb-2"
-              />
-            )}
-            <div className="space-y-2">
-              {candidates
-                .filter((p) => p.id !== mainPersonId && p.id !== backupPersonId)
-                .filter((p) => helperIds.includes(p.id) || p.name.toLowerCase().includes(search.trim().toLowerCase()))
-                .map((p) => (
-                  <Check
-                    key={p.id}
-                    checked={helperIds.includes(p.id)}
-                    onChange={(on) => setHelperIds(on ? [...helperIds, p.id] : helperIds.filter((x) => x !== p.id))}
-                    label={fullName(p.name, p.honorific)}
-                  />
-                ))}
-            </div>
+            <PeoplePicker
+              people={candidates.filter((p) => p.id !== mainPersonId && p.id !== backupPersonId)}
+              chosen={helperIds}
+              onChange={setHelperIds}
+              searchLabel={t("people.search")}
+              help={(p) => p.designation}
+            />
           </div>
         )}
         <Field label={t("cattle.note")}>

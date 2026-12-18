@@ -3,7 +3,7 @@ import { ArrowRight, History, ListPlus, MapPin, Plus, ShieldCheck, SlidersHorizo
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import { ALL, can, canGrant, PERMISSIONS, type Permission } from "../../shared/permissions";
+import { ALL, can, type Permission } from "../../shared/permissions";
 import { areaNumber, parseDecimal } from "../../shared/land";
 import { formatRupees } from "../../shared/money";
 import { formatPhone } from "../../shared/phone";
@@ -25,6 +25,7 @@ import {
 } from "../components/ui";
 import { api } from "../lib/api";
 import { PositionPicker } from "./Land";
+import { RolePermissions } from "./RolePermissions";
 import {
   fullName,
   useAssets,
@@ -278,18 +279,7 @@ function RoleFormInner({ existing }: { existing?: Role }) {
           {everything ? (
             <Notice tone="info">{t("roles.everything")}</Notice>
           ) : (
-            <div className="space-y-2">
-              {PERMISSIONS.map((p) => (
-                <Check
-                  key={p}
-                  label={t(`permissions.${p}`)}
-                  disabled={!canGrant(held, [p])}
-                  help={canGrant(held, [p]) ? undefined : t("roles.notYours")}
-                  checked={perms.includes(p)}
-                  onChange={(on) => setPerms(on ? [...perms, p] : perms.filter((x) => x !== p))}
-                />
-              ))}
-            </div>
+            <RolePermissions perms={perms} onChange={setPerms} held={held} />
           )}
         </div>
         {error && <Notice>{error}</Notice>}
