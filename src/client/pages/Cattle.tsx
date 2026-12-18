@@ -479,7 +479,7 @@ export function CattleAdd({ direction }: { direction: "in" | "out" }) {
         </Field>
         <div>
           <p className="mb-1.5 font-semibold">{t("cattle.photo")}</p>
-          <PhotoPicker ids={photos} onChange={setPhotos} onBusy={setUploading} max={4} label={t("cattle.addPhoto")} />
+          <PhotoPicker ids={photos} onChange={setPhotos} onBusy={setUploading} max={4} label={t("cattle.addPhoto")} pdf={false} />
         </div>
         {error && <Notice>{error}</Notice>}
         <Button type="submit" variant="ok" disabled={busy || uploading || tooMany}>
@@ -704,7 +704,7 @@ export function CattleEntryView() {
       {e.attachmentIds.length > 0 && (
         <>
           <SectionTitle>{t("cattle.photo")}</SectionTitle>
-          <PhotoRow ids={e.attachmentIds} />
+          <PhotoRow ids={e.attachmentIds} name={t("cattle.photo")} />
         </>
       )}
 

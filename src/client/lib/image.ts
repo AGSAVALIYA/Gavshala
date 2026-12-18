@@ -1,7 +1,8 @@
+import { FILE_KINDS, isFileType } from "../../shared/files";
 import { ApiError, api } from "./api";
 
 /** What the server keeps; anything else is refused there. */
-const STORED = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
+const STORED: readonly string[] = Object.keys(FILE_KINDS);
 /** A photo that has not gone up in this long is stuck on a bad network; the person can try again. */
 const UPLOAD_WAIT_MS = 120_000;
 
@@ -29,9 +30,13 @@ async function shrink(file: File): Promise<Blob> {
   }
 }
 
-/** Uploads a bill photo or PDF and returns the id it was stored under. */
+/** Uploads a bill photo or PDF and returns the id it was stored under. A PDF goes as it is. */
 export async function uploadFile(file: File): Promise<string> {
   const small = await shrink(file);
+  // Said at once, rather than after a long upload on a slow network that the server would refuse anyway.
+  if (isFileType(small.type) && small.size > FILE_KINDS[small.type].maxBytes) {
+    throw new ApiError(400, "file_too_big", { error: "file_too_big" });
+  }
   let timer: ReturnType<typeof setTimeout> | undefined;
   const stuck = new Promise<never>((_, fail) => {
     timer = setTimeout(() => fail(new ApiError(0, "no_network", { error: "no_network" })), UPLOAD_WAIT_MS);
