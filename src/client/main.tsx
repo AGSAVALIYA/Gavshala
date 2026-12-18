@@ -95,6 +95,8 @@ const AidSettings = lazyPage(parts.Settings, "AidSettings");
 const HistoryList = lazyPage(parts.Settings, "HistoryList");
 const ListItemForm = lazyPage(parts.Settings, "ListItemForm");
 const ListsPage = lazyPage(parts.Settings, "ListsPage");
+const ListPage = lazyPage(parts.Settings, "ListPage");
+const OldListAdd = lazyPage(parts.Settings, "OldListAdd");
 const PlaceForm = lazyPage(parts.Settings, "PlaceForm");
 const PlaceList = lazyPage(parts.Settings, "PlaceList");
 const RoleForm = lazyPage(parts.Settings, "RoleForm");
@@ -286,8 +288,9 @@ function App() {
           <Route path="/expenses/:id/edit" element={<ExpenseForm />} />
           <Route path="/settings" element={<SettingsMenu />} />
           <Route path="/settings/lists" element={<ListsPage />} />
-          <Route path="/settings/lists/new" element={<ListItemForm />} />
-          <Route path="/settings/lists/:id" element={<ListItemForm />} />
+          <Route path="/settings/lists/new" element={<OldListAdd />} />
+          <Route path="/settings/lists/:list" element={<ListPage />} />
+          <Route path="/settings/lists/:list/:id" element={<ListItemForm />} />
           <Route path="/settings/aid" element={<AidSettings />} />
           <Route path="/settings/places" element={<PlaceList />} />
           <Route path="/settings/places/new" element={<PlaceForm />} />

@@ -1,26 +1,48 @@
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, History, ListPlus, MapPin, Plus, ShieldCheck, SlidersHorizontal } from "lucide-react";
-import { useState } from "react";
+import {
+  ArrowDownToLine,
+  ArrowRight,
+  ArrowUpFromLine,
+  History,
+  ListPlus,
+  MapPin,
+  MapPinned,
+  NotebookTabs,
+  Plus,
+  ReceiptIndianRupee,
+  ShieldCheck,
+  SlidersHorizontal,
+  Tractor,
+} from "lucide-react";
+import { useMemo, useState, type ComponentType } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router";
 import { ALL, can, canGrant, PERMISSIONS, type Permission } from "../../shared/permissions";
 import { areaNumber, parseDecimal } from "../../shared/land";
 import { formatRupees } from "../../shared/money";
 import { formatPhone } from "../../shared/phone";
 import { LISTS } from "../../shared/schemas";
 import type { AuditEntry, LandUse, ListItem, ListName, Named, Place, Role } from "../../shared/types";
+import { CowIcon } from "../components/CowIcon";
 import { Shell } from "../components/Shell";
+import { KindIcon } from "../lib/pictures";
 import {
   bigLink,
   Button,
   Check,
   Empty,
   Field,
+  Fold,
   Loading,
+  matches,
   Notice,
   RowLink,
+  SearchBox,
   sectionTitle,
+  SectionTitle,
+  ShowMore,
   TextInput,
+  usePaged,
   useToast,
 } from "../components/ui";
 import { api } from "../lib/api";
@@ -301,44 +323,80 @@ function RoleFormInner({ existing }: { existing?: Role }) {
   );
 }
 
-// ---- Lists an admin can extend: cattle types and reasons
+// ---- Lists an admin can extend: cattle types, reasons, kinds of expense and more
 
+/** The lists, in the groups they are shown in, each with its picture and colour. */
+const LIST_GROUPS: { key: "cattle" | "money" | "things"; lists: { list: ListName; Icon: ComponentType<{ className?: string }>; color: string }[] }[] = [
+  {
+    key: "cattle",
+    lists: [
+      { list: "cattle_type", Icon: CowIcon, color: "bg-m-cattle" },
+      { list: "cattle_in", Icon: ArrowDownToLine, color: "bg-m-cattle" },
+      { list: "cattle_out", Icon: ArrowUpFromLine, color: "bg-m-cattle" },
+    ],
+  },
+  {
+    key: "money",
+    lists: [
+      { list: "expense_category", Icon: ReceiptIndianRupee, color: "bg-m-expense" },
+      { list: "donation_purpose", Icon: NotebookTabs, color: "bg-m-slips" },
+    ],
+  },
+  {
+    key: "things",
+    lists: [
+      { list: "asset_kind", Icon: Tractor, color: "bg-m-things" },
+      { list: "land_use", Icon: MapPinned, color: "bg-m-land" },
+    ],
+  },
+];
+const LIST_LOOK = Object.fromEntries(LIST_GROUPS.flatMap((g) => g.lists.map((l) => [l.list, l])));
+const isListName = (v: string | undefined): v is ListName => LISTS.some((l) => l === v);
+
+function ListTile({ list, size = "size-12" }: { list: ListName; size?: string }) {
+  const { Icon, color } = LIST_LOOK[list]!;
+  return (
+    <span className={`flex ${size} shrink-0 items-center justify-center rounded-xl text-white ${color}`}>
+      <Icon className="size-7" aria-hidden />
+    </span>
+  );
+}
+
+/** The lists themselves, grouped: tap one to see and change what is in it. */
 export function ListsPage() {
   const { t } = useTranslation();
   const lists = useLists();
-  const label = useLabel();
   return (
     <Shell title={t("settings.lists")} back="/settings">
+      <p className="mb-2 text-ink-soft">{t("lists.intro")}</p>
       {lists.isLoading ? (
         <Loading />
       ) : (
-        LISTS.map((list) => (
-          <section key={list} className="mb-6">
-            <h2 className={sectionTitle}>{t(`lists.${list}`)}</h2>
+        LIST_GROUPS.map((group) => (
+          <section key={group.key}>
+            <SectionTitle>{t(`lists.groups.${group.key}`)}</SectionTitle>
             <ul className="space-y-2">
-              {(lists.data ?? [])
-                .filter((i) => i.list === list)
-                .map((i) => (
-                  <li key={i.id}>
+              {group.lists.map(({ list }) => {
+                const items = (lists.data ?? []).filter((i) => i.list === list);
+                const off = items.filter((i) => !i.isActive).length;
+                return (
+                  <li key={list}>
                     <RowLink
-                      to={`/settings/lists/${encodeURIComponent(i.id)}`}
-                      dim={!i.isActive}
-                      title={label(i)}
+                      to={`/settings/lists/${list}`}
+                      lead={<ListTile list={list} />}
+                      title={t(`lists.${list}`)}
                       sub={
-                        [!i.isActive && t("common.inactive"), i.aid && t("lists.aidShort")].filter(Boolean).join(", ") ||
-                        undefined
+                        <>
+                          {t("lists.count", { count: items.length - off })}
+                          {off > 0 && `, ${t("lists.offCount", { count: off })}`}
+                          <span className="block">{t(`lists.where.${list}`)}</span>
+                        </>
                       }
                     />
                   </li>
-                ))}
+                );
+              })}
             </ul>
-            <Link
-              to={`/settings/lists/new?list=${list}`}
-              className="pressable mt-2 flex min-h-14 items-center justify-center gap-2 rounded-2xl border-x border-t border-line bg-card px-5 text-lg font-semibold"
-            >
-              <Plus className="size-6" aria-hidden />
-              {t("lists.add")}
-            </Link>
           </section>
         ))
       )}
@@ -346,16 +404,95 @@ export function ListsPage() {
   );
 }
 
-export function ListItemForm() {
-  const { id } = useParams();
-  const [params] = useSearchParams();
+/** One list: add at the top, a search once it is long, the items in use, and the switched-off ones folded away. */
+export function ListPage() {
+  const { list } = useParams();
   const { t } = useTranslation();
   const lists = useLists();
+  const label = useLabel();
+  const [query, setQuery] = useState("");
+  // In the list's own order, the order people see when they choose from it.
+  const all = useMemo(() => (lists.data ?? []).filter((i) => i.list === list), [lists.data, list]);
+  const found = all.filter((i) => matches(query, i.nameGu, i.nameEn));
+  const on = found.filter((i) => i.isActive);
+  const off = found.filter((i) => !i.isActive);
+  const paged = usePaged(on, query);
+
+  // An address from before lists had pages of their own (/settings/lists/<item>) still opens that item.
+  if (!isListName(list)) {
+    const item = lists.data?.find((i) => i.id === list);
+    if (item) return <Navigate to={`/settings/lists/${item.list}/${encodeURIComponent(item.id)}`} replace />;
+    if (lists.isLoading) return <Shell title={t("settings.lists")} back="/settings/lists"><Loading /></Shell>;
+    return <Shell title={t("settings.lists")} back="/settings/lists"><Empty>{t("errors.not_found")}</Empty></Shell>;
+  }
+
+  const row = (i: ListItem) => (
+    <li key={i.id}>
+      <RowLink
+        to={`/settings/lists/${list}/${encodeURIComponent(i.id)}`}
+        lead={list === "expense_category" ? <span className="flex size-10 items-center justify-center rounded-xl bg-line/50"><KindIcon id={i.id} /></span> : undefined}
+        dim={!i.isActive}
+        title={label(i)}
+        sub={[i.aid && list === "cattle_type" && t("lists.aidShort"), i.key && t("lists.builtInShort")].filter(Boolean).join(", ") || undefined}
+      />
+    </li>
+  );
+
+  return (
+    <Shell title={t(`lists.${list}`)} back="/settings/lists">
+      <div className="mb-4 flex items-center gap-3">
+        <ListTile list={list} />
+        <p className="text-ink-soft">{t(`lists.where.${list}`)}</p>
+      </div>
+      <Link to={`/settings/lists/${list}/new`} className={bigLink("bg-m-settings border-m-settings-deep")}>
+        <Plus className="size-7" aria-hidden />
+        {t("lists.add")}
+      </Link>
+      {all.length > 8 && (
+        <div className="mt-4">
+          <SearchBox value={query} onChange={setQuery} label={t("lists.search")} />
+        </div>
+      )}
+      {lists.isLoading ? (
+        <Loading />
+      ) : found.length === 0 ? (
+        <div className="mt-4"><Empty>{query ? t("common.noMatch") : t("lists.empty")}</Empty></div>
+      ) : (
+        <>
+          <p className="mb-2 mt-4 text-sm text-ink-soft">{t("lists.count", { count: on.length })}</p>
+          <ul className="space-y-2">{paged.shown.map(row)}</ul>
+          <ShowMore left={paged.left} onMore={paged.more} />
+          {off.length > 0 && (
+            <div className="mt-6">
+              <Fold title={t("lists.off")} count={off.length} summary={t("lists.offSummary")} open={!!query}>
+                <ul className="space-y-2">{off.map(row)}</ul>
+              </Fold>
+            </div>
+          )}
+        </>
+      )}
+    </Shell>
+  );
+}
+
+export function ListItemForm() {
+  const { list: listParam, id: idParam } = useParams();
+  const { t } = useTranslation();
+  const lists = useLists();
+  const id = idParam && idParam !== "new" ? idParam : undefined;
   const existing = id ? lists.data?.find((x) => x.id === id) : undefined;
-  const list = existing?.list ?? LISTS.find((l) => l === params.get("list"));
-  if (id && lists.isLoading) return <Shell title={t("lists.editTitle")} back="/settings/lists"><Loading /></Shell>;
-  if (!list || (id && !existing)) return <Shell title={t("lists.editTitle")} back="/settings/lists"><Empty>{t("errors.not_found")}</Empty></Shell>;
+  const list = existing?.list ?? (isListName(listParam) ? listParam : undefined);
+  const back = list ? `/settings/lists/${list}` : "/settings/lists";
+  if (id && lists.isLoading) return <Shell title={t("lists.editTitle")} back={back}><Loading /></Shell>;
+  if (!list || (id && !existing)) return <Shell title={t("lists.editTitle")} back={back}><Empty>{t("errors.not_found")}</Empty></Shell>;
   return <ListItemFormInner key={id ?? "new"} list={list} existing={existing} />;
+}
+
+/** The old "add" address (/settings/lists/new?list=...) goes to the list's own add screen. */
+export function OldListAdd() {
+  const [params] = useSearchParams();
+  const list = params.get("list") ?? undefined;
+  return <Navigate to={isListName(list) ? `/settings/lists/${list}/new` : "/settings/lists"} replace />;
 }
 
 function ListItemFormInner({ list, existing }: { list: ListName; existing?: ListItem }) {
@@ -372,7 +509,7 @@ function ListItemFormInner({ list, existing }: { list: ListName; existing?: List
   const [error, setError] = useState<string | null>(null);
 
   return (
-    <Shell title={t(`lists.${list}`)} back="/settings/lists">
+    <Shell title={t(`lists.${list}`)} back={`/settings/lists/${list}`}>
       <form
         className="space-y-5"
         onSubmit={async (e) => {
@@ -385,7 +522,7 @@ function ListItemFormInner({ list, existing }: { list: ListName; existing?: List
             else await api.post("/lists", { list, ...data });
             await qc.invalidateQueries({ queryKey: ["lists"] });
             toast(t("common.saved"));
-            navigate("/settings/lists", { replace: true });
+            navigate(`/settings/lists/${list}`, { replace: true });
           } catch (err) {
             setError(errorText(err));
           } finally {

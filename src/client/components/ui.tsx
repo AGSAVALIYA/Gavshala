@@ -424,16 +424,7 @@ export function Empty({ children, hint }: { children: ReactNode; hint?: ReactNod
 
 // ---- Finding things in long lists
 
-/** Text as it is compared in a search: small letters, Gujarati or Hindi digits as 0-9, no extra spaces. */
-export const searchText = (text: string) => latinDigits(text).toLowerCase().replace(/\s+/g, " ").trim();
-
-/** True when every word typed is found somewhere in these fields. An empty search matches everything. */
-export function matches(query: string, ...fields: (string | number | null | undefined)[]): boolean {
-  const words = searchText(query).split(" ").filter(Boolean);
-  if (words.length === 0) return true;
-  const hay = searchText(fields.filter((f) => f !== null && f !== undefined).join(" "));
-  return words.every((w) => hay.includes(w));
-}
+export { matches, searchText } from "../../shared/search";
 
 /** A search box with a magnifier, and an X that empties it. */
 export function SearchBox({ value, onChange, label }: { value: string; onChange: (value: string) => void; label: string }) {
