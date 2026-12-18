@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { formatRupees, rupeesToPaise } from "../../shared/money";
 import type { Asset } from "../../shared/types";
+import { type Column, SortChoice, TableList, useParamState, useSortParam, useTable, useWide } from "../components/DataView";
 import { Shell } from "../components/Shell";
 import {
   bigLink,
@@ -20,10 +21,8 @@ import {
   Notice,
   plainLink,
   SearchBox,
-  ShowMore,
   Stepper,
   TextInput,
-  usePaged,
   useToast,
 } from "../components/ui";
 import { api } from "../lib/api";
@@ -100,10 +99,60 @@ export function ThingRow({ a, canManage = a.canManage }: { a: Asset; canManage?:
   );
 }
 
-/** One owner's things, folded away under a heading that says how many and whether any need repair. */
-function OwnerFold({ name, items, open }: { name: string; items: Asset[]; open: boolean }) {
+const CONDITIONS: Asset["condition"][] = ["unusable", "repair", "good"];
+const THINGS_SORT = { key: "name", dir: "asc" } as const;
+
+/** The columns of the equipment table, and the orders it offers. */
+function useThingColumns(): Column<Asset>[] {
   const { t } = useTranslation();
-  const { shown, left, more } = usePaged(items);
+  const people = usePeople();
+  const lists = useLists();
+  const label = useLabel();
+  const keeper = (a: Asset) => {
+    const p = people.data?.find((x) => x.id === a.withPersonId);
+    return p ? fullName(p.name, p.honorific) : null;
+  };
+  const kind = (a: Asset) => label(lists.data?.find((i) => i.id === a.kindId)) || null;
+  return [
+    {
+      key: "name",
+      label: t("table.col.thing"),
+      sort: "text",
+      value: (a) => a.name,
+      cell: (a) => (
+        <>
+          <span className="block">{a.name}</span>
+          {a.note && <span className="block text-sm font-normal text-ink-soft">{a.note}</span>}
+        </>
+      ),
+    },
+    { key: "kind", label: t("table.col.kind"), sort: "text", value: kind, cell: (a) => kind(a) ?? "—" },
+    { key: "keeper", label: t("table.col.keeper"), sort: "text", value: keeper, cell: (a) => keeper(a) ?? "—" },
+    {
+      key: "condition",
+      label: t("table.col.condition"),
+      sort: "group",
+      value: (a) => CONDITIONS.indexOf(a.condition),
+      cell: (a) =>
+        a.condition === "good" ? (
+          t(`things.conditionShort.${a.condition}`)
+        ) : (
+          <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-sm font-semibold ${conditionBadge[a.condition]}`}>
+            <Wrench className="size-4" aria-hidden />
+            {t(`things.conditionShort.${a.condition}`)}
+          </span>
+        ),
+    },
+    { key: "qty", label: t("table.col.quantity"), sort: "count", end: true, value: (a) => a.quantity, cell: (a) => a.quantity },
+  ];
+}
+
+/** One owner's things, folded away under a heading that says how many and whether any need repair. */
+function OwnerFold({ name, items, open, page }: { name: string; items: Asset[]; open: boolean; page: string }) {
+  const { t } = useTranslation();
+  const columns = useThingColumns();
+  // One order for every group, chosen at the top (or by any table's headers); a page of its own for each.
+  const view = useTable(items, { columns, sort: THINGS_SORT, pageName: page });
   const toRepair = items.filter((a) => a.isActive && a.condition !== "good").length;
   return (
     <Fold
@@ -122,14 +171,19 @@ function OwnerFold({ name, items, open }: { name: string; items: Asset[]; open: 
         )
       }
     >
-      <ul className="space-y-2">
-        {shown.map((a) => (
+      <TableList
+        view={view}
+        label={name}
+        noSort
+        rowKey={(a) => a.id}
+        href={(a) => (a.canManage ? `/things/${a.id}` : undefined)}
+        dim={(a) => !a.isActive}
+        card={(a) => (
           <li key={a.id}>
             <ThingRow a={a} />
           </li>
-        ))}
-      </ul>
-      <ShowMore left={left} onMore={more} />
+        )}
+      />
     </Fold>
   );
 }
@@ -145,8 +199,14 @@ export function ThingList() {
   const canManage = useCan("assets.manage");
   const led = useLedTeams();
   const canAdd = canManage || led.length > 0;
-  const [repairOnly, setRepairOnly] = useState(false);
-  const [query, setQuery] = useState("");
+  // Kept in the link, so coming back from one thing finds the list as it was.
+  const [repair, setRepair] = useParamState("repair");
+  const repairOnly = repair === "1";
+  const setRepairOnly = (on: boolean) => setRepair(on ? "1" : "");
+  const [query, setQuery] = useParamState("q");
+  const columns = useThingColumns();
+  const [sort, setSort] = useSortParam(columns, THINGS_SORT);
+  const wide = useWide();
   if (assets.isLoading) return <Shell title={t("things.title")} back="/"><Loading /></Shell>;
 
   // Things no longer owned stay visible to whoever may change them, so a mistake can be undone.
@@ -222,16 +282,24 @@ export function ThingList() {
       ) : groups.length === 0 ? (
         <Empty>{t("common.noMatch")}</Empty>
       ) : (
-        groups.map((g) => (
-          <OwnerFold
-            // A new search or filter opens every group it found something in.
-            key={`${g.key}:${narrowed ? "found" : ""}:${led.length}`}
-            name={g.name}
-            items={g.items}
-            // Open: when looking for something, when there is one group, or the mandal the viewer leads.
-            open={narrowed || groups.length === 1 || led.some((x) => g.key === `t:${x.id}`)}
-          />
-        ))
+        <>
+          {!wide && (
+            <div className="mb-3">
+              <SortChoice columns={columns} sort={sort} onChange={setSort} />
+            </div>
+          )}
+          {groups.map((g, i) => (
+            <OwnerFold
+              // A new search or filter opens every group it found something in.
+              key={`${g.key}:${narrowed ? "found" : ""}:${led.length}`}
+              name={g.name}
+              items={g.items}
+              page={`p${i}`}
+              // Open: when looking for something, when there is one group, or the mandal the viewer leads.
+              open={narrowed || groups.length === 1 || led.some((x) => g.key === `t:${x.id}`)}
+            />
+          ))}
+        </>
       )}
     </Shell>
   );

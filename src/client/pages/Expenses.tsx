@@ -9,6 +9,7 @@ import { formatRupees, rupeesToPaise } from "../../shared/money";
 import { PAID_FROM, expenseSchema } from "../../shared/schemas";
 import type { Expense, ExpenseStatus, PaidFrom } from "../../shared/types";
 import { PhotoPicker, PhotoRow } from "../components/Photos";
+import { type Column, TableList, useTable } from "../components/DataView";
 import { Shell } from "../components/Shell";
 import {
   bigLink,
@@ -27,9 +28,7 @@ import {
   SearchBox,
   sectionTitle,
   SectionTitle,
-  ShowMore,
   TextInput,
-  usePaged,
   useToast,
 } from "../components/ui";
 import { api } from "../lib/api";
@@ -64,7 +63,7 @@ const badge: Record<ExpenseStatus, string> = {
 function StatusBadge({ status }: { status: ExpenseStatus }) {
   const { t } = useTranslation();
   return (
-    <span className={`shrink-0 rounded-full px-3 py-0.5 text-sm font-semibold ${badge[status]}`}>
+    <span className={`shrink-0 whitespace-nowrap rounded-full px-3 py-0.5 text-sm font-semibold ${badge[status]}`}>
       {t(`expenses.status.${status}`)}
     </span>
   );
@@ -92,6 +91,9 @@ function useNames() {
     },
   };
 }
+
+/** Those still to be checked first when sorted by what state they are in. */
+const STATUS_ORDER: ExpenseStatus[] = ["open", "checked", "rejected"];
 
 const counted = (list: Expense[]) => list.filter((e) => e.status !== "rejected");
 const sum = (list: Expense[]) => list.reduce((s, e) => s + e.amountPaise, 0);
@@ -128,8 +130,36 @@ export function ExpensesHome() {
   const filtered = (onlyOpen ? all.filter((e) => e.status === "open") : all).filter((e) =>
     matches(q, names.category(e), names.where(e), names.person(e.spentBy), e.amountPaise / 100, formatRupees(e.amountPaise), e.vendor, e.note, dayText(e.date)),
   );
-  const { shown, left, more } = usePaged(filtered, `${month}|${scope}|${onlyOpen}|${q}`);
   const open = all.filter((e) => e.status === "open").length;
+  const columns: Column<Expense>[] = [
+    { key: "date", label: t("table.col.date"), sort: "date", value: (e) => `${e.date}|${e.createdAt}`, cell: (e) => dayText(e.date), className: "w-28" },
+    {
+      key: "what",
+      label: t("table.col.what"),
+      sort: "text",
+      value: (e) => names.category(e),
+      cell: (e) => (
+        <>
+          <span className="block font-semibold">{names.category(e)}</span>
+          <span className="block text-sm text-ink-soft">
+            {names.where(e)}
+            {e.attachmentIds.length > 0 && <Paperclip className="ml-1.5 inline size-4" aria-label={t("expenses.bill")} />}
+          </span>
+        </>
+      ),
+    },
+    { key: "who", label: t("table.col.spentBy"), sort: "text", value: (e) => names.person(e.spentBy), cell: (e) => names.person(e.spentBy) },
+    { key: "status", label: t("table.col.status"), sort: "group", value: (e) => STATUS_ORDER.indexOf(e.status), cell: (e) => <StatusBadge status={e.status} /> },
+    {
+      key: "amount",
+      label: t("table.col.amount"),
+      sort: "amount",
+      end: true,
+      value: (e) => e.amountPaise,
+      cell: (e) => <span className={`font-bold ${e.status === "rejected" ? "line-through" : ""}`}>{formatRupees(e.amountPaise)}</span>,
+    },
+  ];
+  const view = useTable(filtered, { columns, sort: { key: "date", dir: "desc" }, resetKey: `${month}|${scope}|${onlyOpen}|${q}` });
 
   const side = (
     <>
@@ -243,8 +273,14 @@ export function ExpensesHome() {
             )
           ) : (
             <>
-              <ul className="space-y-2" data-testid="expense-list">
-                {shown.map((e) => (
+              <TableList
+                view={view}
+                label={t("expenses.title")}
+                testId="expense-list"
+                rowKey={(e) => e.id}
+                href={(e) => `/expenses/${e.id}`}
+                dim={(e) => e.status === "rejected"}
+                card={(e) => (
                   <li key={e.id}>
                     <Link
                       to={`/expenses/${e.id}`}
@@ -267,9 +303,8 @@ export function ExpensesHome() {
                       <ChevronRight className="size-5 shrink-0 text-ink-soft" aria-hidden />
                     </Link>
                   </li>
-                ))}
-              </ul>
-              <ShowMore left={left} onMore={more} />
+                )}
+              />
             </>
           )}
         </>

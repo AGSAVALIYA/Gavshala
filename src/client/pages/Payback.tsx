@@ -6,8 +6,9 @@ import { useParams } from "react-router";
 import { todayIST } from "../../shared/dates";
 import { formatRupees } from "../../shared/money";
 import { REFUND_MODES } from "../../shared/schemas";
-import type { Reimbursement } from "../../shared/types";
+import type { PaybackRow, Reimbursement } from "../../shared/types";
 import { PhotoPicker, PhotoRow } from "../components/Photos";
+import { type Column, TableList, useParamState, useServerTable, useTable } from "../components/DataView";
 import { Shell } from "../components/Shell";
 import {
   Avatar,
@@ -23,14 +24,11 @@ import {
   RowLink,
   SearchBox,
   SectionTitle,
-  ShowMore,
   TextInput,
-  usePaged,
   useToast,
 } from "../components/ui";
 import { api } from "../lib/api";
 import { fullName, useCan, useDayText, useErrorText, useItems, useLabel, useMe, usePayback, usePaybackOf, usePeople } from "../lib/data";
-import { useServerPages } from "../lib/paging";
 
 type RefundMode = (typeof REFUND_MODES)[number];
 
@@ -42,21 +40,18 @@ function usePersonName() {
   };
 }
 
-/** One pay-back that was made: when, how much, how, the proof, and a way to undo a mistake. */
-function GivenCard({ r, showPerson }: { r: Reimbursement; showPerson: boolean }) {
+/** Undoing a pay-back made by mistake: a button, then the reason. Nothing for those who may not, or for one's own. */
+function CancelGiven({ r }: { r: Reimbursement }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const toast = useToast();
   const errorText = useErrorText();
-  const dayText = useDayText();
-  const personName = usePersonName();
   const canRefund = useCan("expenses.refund");
   const me = useMe();
   const [asking, setAsking] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const cancelled = r.status === "cancelled";
 
   const cancel = async () => {
     if (!reason.trim()) return setError(t("errors.reason_required"));
@@ -74,21 +69,68 @@ function GivenCard({ r, showPerson }: { r: Reimbursement; showPerson: boolean })
     }
   };
 
+  // Nobody undoes money given to themselves: it would be owed to them again.
+  if (!canRefund || r.status === "cancelled" || r.personId === me.data?.personId) return null;
+  if (!asking) {
+    return (
+      <div className="mt-3">
+        <Button variant="danger" onClick={() => setAsking(true)}>
+          {t("payback.cancel")}
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <div className="mt-3 space-y-3 rounded-2xl border-2 border-bad p-3">
+      <p>{t("payback.cancelHelp")}</p>
+      <Field label={t("payback.cancelWhy")}>
+        <TextInput autoFocus value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} />
+      </Field>
+      {error && <Notice>{error}</Notice>}
+      <Button variant="bad" disabled={busy} onClick={() => void cancel()}>
+        {t("payback.cancelConfirm")}
+      </Button>
+      <Button variant="plain" onClick={() => setAsking(false)}>
+        {t("common.keep")}
+      </Button>
+    </div>
+  );
+}
+
+function GivenBadge({ r }: { r: Reimbursement }) {
+  const { t } = useTranslation();
+  const cancelled = r.status === "cancelled";
+  return (
+    <span className={`shrink-0 whitespace-nowrap rounded-full px-3 py-0.5 text-sm font-semibold text-white ${cancelled ? "bg-bad" : "bg-ok"}`}>
+      {t(cancelled ? "payback.statusCancelled" : "payback.statusGiven")}
+    </span>
+  );
+}
+
+/** How it was given, and for how many expenses; a cancelled one covers none, as its expenses are owed again. */
+function useGivenHow() {
+  const { t } = useTranslation();
+  return (r: Reimbursement) =>
+    `${t(`payback.modes.${r.mode}`)}${r.status === "cancelled" ? "" : `, ${t("payback.expenseCount", { count: r.expenseIds.length })}`}`;
+}
+
+/** One pay-back that was made: when, how much, how, the proof, and a way to undo a mistake. */
+function GivenCard({ r, showPerson }: { r: Reimbursement; showPerson: boolean }) {
+  const { t } = useTranslation();
+  const dayText = useDayText();
+  const personName = usePersonName();
+  const how = useGivenHow();
+  const cancelled = r.status === "cancelled";
+
   return (
     <li className={`rounded-2xl border border-line bg-card p-4 ${cancelled ? "opacity-70" : ""}`}>
       <div className="flex items-baseline justify-between gap-3">
         <span className={`text-2xl font-bold tabular-nums ${cancelled ? "line-through" : ""}`}>{formatRupees(r.amountPaise)}</span>
-        <span
-          className={`shrink-0 rounded-full px-3 py-0.5 text-sm font-semibold text-white ${cancelled ? "bg-bad" : "bg-ok"}`}
-        >
-          {t(cancelled ? "payback.statusCancelled" : "payback.statusGiven")}
-        </span>
+        <GivenBadge r={r} />
       </div>
       {showPerson && <p className="text-lg font-semibold leading-tight">{personName(r.personId)}</p>}
       <p className="text-sm leading-snug text-ink-soft">
-        {dayText(r.date, true)}, {t(`payback.modes.${r.mode}`)}
-        {/* A cancelled pay-back's expenses are owed again, so it no longer covers any. */}
-        {!cancelled && `, ${t("payback.expenseCount", { count: r.expenseIds.length })}`}
+        {dayText(r.date, true)}, {how(r)}
         {r.attachmentIds.length > 0 && <Paperclip className="ml-1.5 inline size-4" aria-label={t("payback.proof")} />}
       </p>
       <p className="text-sm text-ink-soft">
@@ -105,49 +147,70 @@ function GivenCard({ r, showPerson }: { r: Reimbursement; showPerson: boolean })
           <PhotoRow ids={r.attachmentIds} name={t("payback.proof")} />
         </div>
       )}
-      {/* Nobody undoes money given to themselves: it would be owed to them again. */}
-      {canRefund && !cancelled && !asking && r.personId !== me.data?.personId && (
-        <div className="mt-3">
-          <Button variant="danger" onClick={() => setAsking(true)}>
-            {t("payback.cancel")}
-          </Button>
-        </div>
-      )}
-      {asking && (
-        <div className="mt-3 space-y-3 rounded-2xl border-2 border-bad p-3">
-          <p>{t("payback.cancelHelp")}</p>
-          <Field label={t("payback.cancelWhy")}>
-            <TextInput autoFocus value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} />
-          </Field>
-          {error && <Notice>{error}</Notice>}
-          <Button variant="bad" disabled={busy} onClick={() => void cancel()}>
-            {t("payback.cancelConfirm")}
-          </Button>
-          <Button variant="plain" onClick={() => setAsking(false)}>
-            {t("common.keep")}
-          </Button>
-        </div>
-      )}
+      <CancelGiven r={r} />
     </li>
   );
 }
 
 /** Pay-backs made, newest first, a page at a time: everyone's, or one member's. Nothing when there are none. */
-function GivenList({ personId, title }: { personId?: string; title: string }) {
-  const given = useServerPages<Reimbursement>(
+function GivenList({ personId, title, side }: { personId?: string; title: string; side: boolean }) {
+  const { t } = useTranslation();
+  const dayText = useDayText();
+  const personName = usePersonName();
+  const how = useGivenHow();
+  const columns: Column<Reimbursement>[] = [
+    { key: "date", label: t("table.col.date"), sort: "date", cell: (r) => dayText(r.date, true), className: "w-32" },
+    ...(personId ? [] : [{ key: "who", label: t("table.col.member"), cell: (r: Reimbursement) => personName(r.personId) }]),
+    {
+      key: "how",
+      label: t("table.col.how"),
+      cell: (r) => (
+        <>
+          <span className="block">{how(r)}</span>
+          <span className="block text-sm text-ink-soft">
+            {t("payback.givenBy")}: {personName(r.paidByPersonId)}
+          </span>
+          {r.note && <span className="block text-sm">{r.note}</span>}
+          {r.status === "cancelled" && r.cancelReason && (
+            <span className="block text-sm text-bad">
+              {t("common.reason")}: {r.cancelReason}
+            </span>
+          )}
+          {r.attachmentIds.length > 0 && (
+            <span className="mt-2 block">
+              <PhotoRow ids={r.attachmentIds} name={t("payback.proof")} />
+            </span>
+          )}
+          <CancelGiven r={r} />
+        </>
+      ),
+    },
+    { key: "status", label: t("table.col.status"), cell: (r) => <GivenBadge r={r} /> },
+    {
+      key: "amount",
+      label: t("table.col.amount"),
+      sort: "amount",
+      end: true,
+      cell: (r) => <span className={`font-bold ${r.status === "cancelled" ? "line-through" : ""}`}>{formatRupees(r.amountPaise)}</span>,
+    },
+  ];
+  const given = useServerTable<Reimbursement>(
     ["expenses", "payback", "given", personId ?? "all"],
     `/payback/given?${personId ? `personId=${personId}` : ""}`,
+    { columns, sort: { key: "date", dir: "desc" }, name: "g", side },
   );
   if (given.items.length === 0) return null;
   return (
     <>
       <SectionTitle>{title}</SectionTitle>
-      <ul className="space-y-2" data-testid="given-list">
-        {given.items.map((r) => (
-          <GivenCard key={r.id} r={r} showPerson={!personId} />
-        ))}
-      </ul>
-      <ShowMore left={given.hasMore ? Infinity : 0} onMore={given.more} busy={given.busy} />
+      <TableList
+        view={given}
+        label={title}
+        testId="given-list"
+        rowKey={(r) => r.id}
+        dim={(r) => r.status === "cancelled"}
+        card={(r) => <GivenCard key={r.id} r={r} showPerson={!personId} />}
+      />
     </>
   );
 }
@@ -158,10 +221,30 @@ export function PaybackHome() {
   const { t } = useTranslation();
   const payback = usePayback();
   const personName = usePersonName();
-  const [q, setQ] = useState("");
-  const rows = [...(payback.data?.rows ?? [])].sort((a, b) => b.readyPaise - a.readyPaise);
+  const [q, setQ] = useParamState("q");
+  const rows = payback.data?.rows ?? [];
   const found = rows.filter((r) => matches(q, personName(r.personId)));
-  const { shown, left, more } = usePaged(found, q);
+  const columns: Column<PaybackRow>[] = [
+    { key: "name", label: t("table.col.member"), sort: "text", value: (r) => personName(r.personId), cell: (r) => personName(r.personId) },
+    { key: "count", label: t("table.col.expenses"), sort: "count", value: (r) => r.readyCount, end: true, cell: (r) => r.readyCount },
+    {
+      key: "waiting",
+      label: t("payback.waiting"),
+      sort: "amount",
+      end: true,
+      value: (r) => r.waitingPaise,
+      cell: (r) => (r.waitingPaise > 0 ? formatRupees(r.waitingPaise) : "—"),
+    },
+    {
+      key: "ready",
+      label: t("table.col.toGive"),
+      sort: "amount",
+      end: true,
+      value: (r) => r.readyPaise,
+      cell: (r) => <span className="font-bold">{formatRupees(r.readyPaise)}</span>,
+    },
+  ];
+  const view = useTable(found, { columns, sort: { key: "ready", dir: "desc" }, resetKey: q });
   const total = rows.reduce((s, r) => s + r.readyPaise, 0);
   const waiting = rows.reduce((s, r) => s + r.waitingPaise, 0);
 
@@ -196,8 +279,12 @@ export function PaybackHome() {
           ) : found.length === 0 ? (
             <Empty>{t("common.noMatch")}</Empty>
           ) : (
-            <ul className="space-y-2">
-              {shown.map((r) => (
+            <TableList
+              view={view}
+              label={t("payback.title")}
+              rowKey={(r) => r.personId}
+              href={(r) => `/expenses/payback/${r.personId}`}
+              card={(r) => (
                 <li key={r.personId}>
                   <RowLink
                     to={`/expenses/payback/${r.personId}`}
@@ -217,12 +304,11 @@ export function PaybackHome() {
                     }
                   />
                 </li>
-              ))}
-            </ul>
+              )}
+            />
           )}
-          <ShowMore left={left} onMore={more} />
 
-          <GivenList title={t("payback.given")} />
+          <GivenList title={t("payback.given")} side={true} />
         </>
       )}
     </Shell>
@@ -405,7 +491,7 @@ export function PaybackPerson() {
             </>
           )}
 
-          <GivenList personId={personId} title={t(isMe ? "payback.received" : "payback.given")} />
+          <GivenList personId={personId} title={t(isMe ? "payback.received" : "payback.given")} side={false} />
         </>
       )}
     </Shell>

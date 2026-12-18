@@ -22,13 +22,37 @@ import { chunks } from "../db/chunks";
 import { attachments, cashHandovers, donations, masterItems, people, slipBooks } from "../db/schema";
 import type { AppEnv, Auth, DB } from "../env";
 import { ApiError, forbidden, notFound } from "../errors";
-import { after, decodeCursor, numberWord, pageLimit, pageOf, rupeesWord, searchWhere, searchWords } from "../paging";
+import { numberWord, pageLimit, rupeesWord, searchWhere, searchWords, sortOf, type SortWay } from "../paging";
 import { body } from "../validate";
 import { assertOpenEvent, closedEventIds } from "./events";
 
 type BookRow = typeof slipBooks.$inferSelect;
 type DonationRow = typeof donations.$inferSelect;
 type HandoverRow = typeof cashHandovers.$inferSelect;
+
+/** The orders a page of donations may come in. Each ends in the usual order, so equal amounts or names stay newest first. */
+const DONATION_SORTS: Record<"date" | "amount" | "name" | "slip", SortWay<DonationRow>> = {
+  date: { by: [donations.date, donations.createdAt, donations.id], key: (r) => [r.date, r.createdAt, r.id] },
+  amount: {
+    by: [donations.amountPaise, donations.date, donations.createdAt, donations.id],
+    key: (r) => [r.amountPaise, r.date, r.createdAt, r.id],
+  },
+  // A slip without a name or a number sorts as an empty name or slip 0, so it still has a place in the order.
+  name: {
+    by: [sql`coalesce(${donations.donorName}, '')`, donations.date, donations.createdAt, donations.id],
+    key: (r) => [r.donorName ?? "", r.date, r.createdAt, r.id],
+  },
+  slip: {
+    by: [sql`coalesce(${donations.slipNo}, 0)`, donations.date, donations.createdAt, donations.id],
+    key: (r) => [r.slipNo ?? 0, r.date, r.createdAt, r.id],
+  },
+};
+
+/** Handovers by when they were made, or by how much money they carried. */
+const HANDOVER_SORTS: Record<"date" | "amount", SortWay<HandoverRow>> = {
+  date: { by: [cashHandovers.createdAt, cashHandovers.id], key: (h) => [h.createdAt, h.id] },
+  amount: { by: [cashHandovers.amountPaise, cashHandovers.createdAt, cashHandovers.id], key: (h) => [h.amountPaise, h.createdAt, h.id] },
+};
 
 const manages = (auth: Auth) => can(auth.permissions, "slips.manage");
 const seesAll = (auth: Auth) => can(auth.permissions, "slips.view_all") || manages(auth);
@@ -414,7 +438,7 @@ export const slipRoutes = new Hono<AppEnv>()
     const all = c.req.query("scope") === "all" && seesAll(auth);
     const words = searchWords(c.req.query("q"));
     const limit = pageLimit(c.req.query("limit"));
-    const keys = [donations.date, donations.createdAt, donations.id];
+    const order = sortOf(DONATION_SORTS, "date", { sort: c.req.query("sort"), dir: c.req.query("dir") });
     const rows = await db
       .select()
       .from(donations)
@@ -428,12 +452,12 @@ export const slipRoutes = new Hono<AppEnv>()
             const paise = rupeesWord(w);
             return [no === null ? undefined : eq(donations.slipNo, no), paise === null ? undefined : eq(donations.amountPaise, paise)];
           }),
-          after(keys, decodeCursor(c.req.query("cursor"), keys.length)),
+          order.after(c.req.query("cursor")),
         ),
       )
-      .orderBy(desc(donations.date), desc(donations.createdAt), desc(donations.id))
+      .orderBy(...order.orderBy)
       .limit(limit + 1);
-    const page = pageOf(rows, limit, (r) => [r.date, r.createdAt, r.id]);
+    const page = order.page(rows, limit);
     const parts = await Promise.all(
       chunks(page.items, 1).map((part) => toDonations(db, auth, part, inArray(donations.id, part.map((r) => r.id)))),
     );
@@ -640,7 +664,7 @@ export const slipRoutes = new Hono<AppEnv>()
     const db = c.get("db");
     const auth = c.get("auth");
     const limit = pageLimit(c.req.query("limit"));
-    const keys = [cashHandovers.createdAt, cashHandovers.id];
+    const order = sortOf(HANDOVER_SORTS, "date", { sort: c.req.query("sort"), dir: c.req.query("dir") });
     const rows = await db
       .select()
       .from(cashHandovers)
@@ -648,12 +672,12 @@ export const slipRoutes = new Hono<AppEnv>()
         and(
           ne(cashHandovers.status, "open"),
           seesCash(auth) ? undefined : eq(cashHandovers.personId, auth.personId),
-          after(keys, decodeCursor(c.req.query("cursor"), keys.length)),
+          order.after(c.req.query("cursor")),
         ),
       )
-      .orderBy(desc(cashHandovers.createdAt), desc(cashHandovers.id))
+      .orderBy(...order.orderBy)
       .limit(limit + 1);
-    const page = pageOf(rows, limit, (h) => [h.createdAt, h.id]);
+    const page = order.page(rows, limit);
     return c.json({ items: await toHandovers(db, auth, page.items), next: page.next });
   })
 

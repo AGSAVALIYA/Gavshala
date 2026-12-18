@@ -17,6 +17,7 @@ import { canGrant } from "../../shared/permissions";
 import { formatPhone } from "../../shared/phone";
 import { HONORIFICS, PERSON_KINDS } from "../../shared/schemas";
 import type { Honorific, Person, PersonKind } from "../../shared/types";
+import { type Column, TableList, useParamState, useTable } from "../components/DataView";
 import { Shell } from "../components/Shell";
 import {
   Avatar,
@@ -34,9 +35,7 @@ import {
   RowLink,
   SearchBox,
   SectionTitle,
-  ShowMore,
   TextInput,
-  usePaged,
   useToast,
 } from "../components/ui";
 import { api } from "../lib/api";
@@ -62,8 +61,11 @@ export function PeopleList() {
   const places = usePlaces();
   const label = useLabel();
   const canManage = useCan("people.manage");
-  const [query, setQuery] = useState("");
-  const [placeId, setPlaceId] = useState<string | null>(null);
+  // Kept in the link, so coming back from a member finds the list as it was.
+  const [query, setQuery] = useParamState("q");
+  const [placeParam, setPlace] = useParamState("place");
+  const placeId = placeParam || null;
+  const setPlaceId = (id: string | null) => setPlace(id ?? "");
   // A place to choose only where there is more than one; "all" is null.
   const placeChoices = (places.data ?? []).filter((p) => p.isActive);
 
@@ -81,10 +83,23 @@ export function PeopleList() {
           t(`kinds.${p.kind}`),
         ),
     );
-    // People not serving now go to the end.
-    return list.sort((a, b) => Number(b.isActive) - Number(a.isActive));
+    return list;
   }, [people.data, query, placeId, t]);
-  const { shown, left, more } = usePaged(found, `${query}|${placeId}`);
+  const placeOf = (p: Person) => label(places.data?.find((x) => x.id === p.placeId));
+  const roleOf = (p: Person) => p.designation || t(`kinds.${p.kind}`);
+  const columns: Column<Person>[] = [
+    { key: "name", label: t("table.col.name"), sort: "text", value: (p) => p.name, cell: (p) => fullName(p.name, p.honorific) },
+    { key: "role", label: t("table.col.role"), sort: "text", value: roleOf, cell: (p) => (p.isActive ? roleOf(p) : t("people.inactiveTag")) },
+    { key: "place", label: t("table.col.place"), sort: "text", value: placeOf, cell: placeOf },
+    { key: "phone", label: t("table.col.phone"), cell: (p) => (p.phone ? <a href={`tel:+91${p.phone}`} className="whitespace-nowrap text-brand underline">{formatPhone(p.phone)}</a> : "—") },
+  ];
+  // People not serving now go to the end, whatever the order.
+  const view = useTable(found, {
+    columns,
+    sort: { key: "name", dir: "asc" },
+    resetKey: `${query}|${placeId}`,
+    rank: (p) => (p.isActive ? 0 : 1),
+  });
 
   const side = (
     <>
@@ -131,11 +146,15 @@ export function PeopleList() {
         <Empty>{query || placeId ? t("people.noMatch") : t("people.empty")}</Empty>
       ) : (
         <>
-          <p className="mb-2 text-sm text-ink-soft">{t("people.count", { count: found.length })}</p>
-          <ul className="space-y-2">
-            {shown.map((p) => {
-              const place = places.data?.find((x) => x.id === p.placeId);
-              const sub = [p.designation || t(`kinds.${p.kind}`), label(place)].filter(Boolean).join(", ");
+          <TableList
+            view={view}
+            label={t("people.title")}
+            summary={t("people.count", { count: found.length })}
+            rowKey={(p) => p.id}
+            href={(p) => `/people/${p.id}`}
+            dim={(p) => !p.isActive}
+            card={(p) => {
+              const sub = [roleOf(p), placeOf(p)].filter(Boolean).join(", ");
               return (
                 <li key={p.id}>
                   <RowLink
@@ -148,9 +167,8 @@ export function PeopleList() {
                   />
                 </li>
               );
-            })}
-          </ul>
-          <ShowMore left={left} onMore={more} />
+            }}
+          />
         </>
       )}
     </Shell>

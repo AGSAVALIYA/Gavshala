@@ -8,6 +8,7 @@ import { formatRupees, rupeesToPaise } from "../../shared/money";
 import { monthPay, rateFor } from "../../shared/salary";
 import { SALARY_KINDS, SALARY_MODES } from "../../shared/schemas";
 import type { SalaryPayment, StaffPay } from "../../shared/types";
+import { type Column, MoreRows, SortChoice, TableList, useTable } from "../components/DataView";
 import { Shell } from "../components/Shell";
 import {
   Avatar,
@@ -26,7 +27,6 @@ import {
   plainLink,
   SearchBox,
   SectionTitle,
-  ShowMore,
   TextInput,
   usePaged,
   useToast,
@@ -115,7 +115,44 @@ export function PayHome() {
     // A month before someone started, or after they left and were settled, has nothing to show for them.
     .filter(({ m }) => m.duePaise > 0 || m.paidPaise + m.bonusPaise > 0 || m.leftPaise > 0);
   const found = rows.filter((r) => matches(q, r.name, r.person?.designation, r.person?.phone));
-  const { shown, left, more } = usePaged(found, `${month}|${q}`);
+  type Row = (typeof rows)[number];
+  const columns: Column<Row>[] = [
+    {
+      key: "name",
+      label: t("table.col.name"),
+      sort: "text",
+      value: (r) => r.name,
+      cell: (r) => (
+        <>
+          <span className="block">{r.name}</span>
+          {r.person?.designation && <span className="block text-sm font-normal text-ink-soft">{r.person.designation}</span>}
+          {r.pay.leftOn && r.pay.leftOn.slice(0, 7) <= month && (
+            <span className="block text-sm font-normal text-ink-soft">{t("pay.leftOnShort", { day: dayText(r.pay.leftOn, true) })}</span>
+          )}
+        </>
+      ),
+    },
+    { key: "rate", label: t("table.col.perMonth"), sort: "amount", end: true, value: (r) => rateFor(r.pay, month), cell: (r) => formatRupees(rateFor(r.pay, month)) },
+    { key: "due", label: t("table.col.due"), sort: "amount", end: true, value: (r) => r.m.duePaise, cell: (r) => formatRupees(r.m.duePaise) },
+    { key: "paid", label: t("pay.given"), sort: "amount", end: true, value: (r) => r.m.paidPaise, cell: (r) => formatRupees(r.m.paidPaise) },
+    {
+      key: "left",
+      label: t("pay.toGive"),
+      sort: "amount",
+      value: (r) => r.m.leftPaise - r.m.aheadPaise,
+      cell: (r) => (
+        <>
+          <PayTag m={r.m} />
+          {r.m.carriedPaise !== 0 && (
+            <span className="mt-1 block text-sm font-semibold text-m-slips">
+              <Carried m={r.m} />
+            </span>
+          )}
+        </>
+      ),
+    },
+  ];
+  const view = useTable(found, { columns, sort: { key: "name", dir: "asc" }, resetKey: `${month}|${q}`, rank: (r) => (r.pay.isActive ? 0 : 1) });
   if (salary.isLoading) return <Shell title={t("pay.title")} back="/"><Loading /></Shell>;
 
   const total = (key: "duePaise" | "paidPaise" | "leftPaise" | "bonusPaise") => rows.reduce((s, r) => s + r.m[key], 0);
@@ -165,8 +202,14 @@ export function PayHome() {
         <Empty>{t("common.noMatch")}</Empty>
       ) : (
         <>
-          <ul className="space-y-2" data-testid="pay-list">
-            {shown.map((r) => (
+          <TableList
+            view={view}
+            label={t("pay.staff")}
+            testId="pay-list"
+            rowKey={(r) => r.pay.personId}
+            href={(r) => `/pay/${r.pay.personId}?month=${month}`}
+            dim={(r) => !r.pay.isActive}
+            card={(r) => (
               <li key={r.pay.personId}>
                 <Link
                   to={`/pay/${r.pay.personId}?month=${month}`}
@@ -193,9 +236,8 @@ export function PayHome() {
                   <ChevronRight className="size-5 shrink-0 text-ink-soft" aria-hidden />
                 </Link>
               </li>
-            ))}
-          </ul>
-          <ShowMore left={left} onMore={more} />
+            )}
+          />
         </>
       )}
     </Shell>
@@ -204,17 +246,16 @@ export function PayHome() {
 
 // ---- One person's pay, month by month
 
-function PaymentRow({ p, canManage }: { p: SalaryPayment; canManage: boolean }) {
+/** Undoing a payment written by mistake: a small button, then the reason. */
+function CancelPayment({ p }: { p: SalaryPayment }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const toast = useToast();
   const errorText = useErrorText();
-  const dayText = useDayText();
   const [asking, setAsking] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const cancelled = p.status === "cancelled";
 
   const cancel = async () => {
     if (!reason.trim()) return setError(t("errors.reason_required"));
@@ -231,6 +272,34 @@ function PaymentRow({ p, canManage }: { p: SalaryPayment; canManage: boolean }) 
     }
   };
 
+  if (p.status === "cancelled") return null;
+  if (!asking) {
+    return (
+      <button type="button" className="mt-1 min-h-11 text-base font-semibold text-bad underline" onClick={() => setAsking(true)}>
+        {t("pay.cancelPayment")}
+      </button>
+    );
+  }
+  return (
+    <div className="mt-2 space-y-3 rounded-2xl border-2 border-bad p-3">
+      <Field label={t("pay.cancelWhy")}>
+        <TextInput autoFocus value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} />
+      </Field>
+      {error && <Notice>{error}</Notice>}
+      <Button variant="bad" disabled={busy} onClick={() => void cancel()}>
+        {t("pay.cancelConfirm")}
+      </Button>
+      <Button variant="plain" onClick={() => setAsking(false)}>
+        {t("common.keep")}
+      </Button>
+    </div>
+  );
+}
+
+function PaymentRow({ p, canManage }: { p: SalaryPayment; canManage: boolean }) {
+  const { t } = useTranslation();
+  const dayText = useDayText();
+  const cancelled = p.status === "cancelled";
   return (
     <li className={`rounded-2xl border border-line bg-card px-4 py-3 ${cancelled ? "opacity-60" : ""}`}>
       <div className="flex items-start gap-3">
@@ -251,25 +320,7 @@ function PaymentRow({ p, canManage }: { p: SalaryPayment; canManage: boolean }) 
         </span>
         <span className={`shrink-0 text-xl font-bold tabular-nums ${cancelled ? "line-through" : ""}`}>{formatRupees(p.amountPaise)}</span>
       </div>
-      {canManage && !cancelled && !asking && (
-        <button type="button" className="mt-1 min-h-11 text-base font-semibold text-bad underline" onClick={() => setAsking(true)}>
-          {t("pay.cancelPayment")}
-        </button>
-      )}
-      {asking && !cancelled && (
-        <div className="mt-2 space-y-3 rounded-2xl border-2 border-bad p-3">
-          <Field label={t("pay.cancelWhy")}>
-            <TextInput autoFocus value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} />
-          </Field>
-          {error && <Notice>{error}</Notice>}
-          <Button variant="bad" disabled={busy} onClick={() => void cancel()}>
-            {t("pay.cancelConfirm")}
-          </Button>
-          <Button variant="plain" onClick={() => setAsking(false)}>
-            {t("common.keep")}
-          </Button>
-        </div>
-      )}
+      {canManage && <CancelPayment p={p} />}
     </li>
   );
 }
@@ -291,6 +342,42 @@ export function PersonPay({ myPersonId }: { myPersonId: string }) {
   const months = [...new Set(payments.map((p) => p.month))].sort().reverse();
   // Years of pay add up: a year of months at a time, newest first.
   const history = usePaged(months, personId, 12);
+  const payColumns: Column<SalaryPayment>[] = [
+    { key: "month", label: t("table.col.forMonth"), sort: "date", value: (p) => `${p.month}|${p.paidOn}`, cell: (p) => monthText(p.month) },
+    { key: "paidOn", label: t("table.col.paidOn"), sort: "date", value: (p) => p.paidOn, cell: (p) => dayText(p.paidOn, true) },
+    {
+      key: "kind",
+      label: t("table.col.what"),
+      sort: "group",
+      value: (p) => SALARY_KINDS.indexOf(p.kind),
+      cell: (p) => (
+        <>
+          <span className="block">
+            {t(`pay.kinds.${p.kind}`)}, {t(`pay.modes.${p.mode}`)}
+            {p.status === "cancelled" && <span className="ml-2 text-sm font-semibold text-bad">{t("pay.cancelledTag")}</span>}
+          </span>
+          {p.note && <span className="block text-sm text-ink-soft">{p.note}</span>}
+          {p.status === "cancelled" && p.cancelReason && (
+            <span className="block text-sm text-bad">
+              {t("common.reason")}: {p.cancelReason}
+            </span>
+          )}
+          {canManage && <CancelPayment p={p} />}
+        </>
+      ),
+    },
+    {
+      key: "amount",
+      label: t("table.col.amount"),
+      sort: "amount",
+      end: true,
+      value: (p) => p.amountPaise,
+      cell: (p) => <span className={`font-bold ${p.status === "cancelled" ? "line-through" : ""}`}>{formatRupees(p.amountPaise)}</span>,
+    },
+  ];
+  // Newest month first, as the months below; any other order is one list (and on a computer, a table).
+  const paid = useTable(payments, { columns: payColumns, sort: { key: "month", dir: "desc" }, resetKey: personId, side: false });
+  const byMonth = paid.sort.key === "month" && paid.sort.dir === "desc";
   // Someone looking at their own pay came from "my details", not from the salary list.
   const back = canSee ? `${BACK}?month=${month}` : "/me";
   const title = personId === myPersonId && !canSee ? t("pay.mine") : t("pay.onePerson");
@@ -345,8 +432,23 @@ export function PersonPay({ myPersonId }: { myPersonId: string }) {
         <div className="mt-4">
           <Empty>{t("pay.noPayments")}</Empty>
         </div>
+      ) : paid.wide || !byMonth ? (
+        <>
+          <SectionTitle>{t("table.payments")}</SectionTitle>
+          <TableList
+            view={paid}
+            label={t("table.payments")}
+            rowKey={(p) => p.id}
+            dim={(p) => p.status === "cancelled"}
+            card={(p) => <PaymentRow key={p.id} p={p} canManage={canManage} />}
+          />
+        </>
       ) : (
-        history.shown.map((m) => (
+        <>
+        <div className="mt-4">
+          <SortChoice columns={payColumns} sort={paid.sort} onChange={paid.setSort} />
+        </div>
+        {history.shown.map((m) => (
           <section key={m} data-testid="pay-month">
             <SectionTitle>{monthText(m)}</SectionTitle>
             <ul className="space-y-2">
@@ -357,9 +459,10 @@ export function PersonPay({ myPersonId }: { myPersonId: string }) {
                 ))}
             </ul>
           </section>
-        ))
+        ))}
+        <MoreRows left={history.left} onMore={history.more} token={history.shown.length} />
+        </>
       )}
-      <ShowMore left={history.left} onMore={history.more} />
 
       {pay.rates.length > 1 && (
         <>

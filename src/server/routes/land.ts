@@ -11,12 +11,21 @@ import { fileChange, filesOf, linkFiles } from "../db/files";
 import { aidClaims, attachments, landParcels, places } from "../db/schema";
 import type { AppEnv, Auth, DB } from "../env";
 import { ApiError, notFound } from "../errors";
-import { after, decodeCursor, pageLimit, pageOf } from "../paging";
+import { pageLimit, sortOf, type SortWay } from "../paging";
 import { body } from "../validate";
 import { cattleRegister } from "./cattle";
 
 type Parcel = typeof landParcels.$inferSelect;
 type Claim = typeof aidClaims.$inferSelect;
+
+/** Claims by their period, or by the money they ask for. */
+const CLAIM_SORTS: Record<"period" | "amount", SortWay<Claim>> = {
+  period: { by: [aidClaims.fromDate, aidClaims.createdAt, aidClaims.id], key: (r) => [r.fromDate, r.createdAt, r.id] },
+  amount: {
+    by: [aidClaims.expectedPaise, aidClaims.fromDate, aidClaims.createdAt, aidClaims.id],
+    key: (r) => [r.expectedPaise, r.fromDate, r.createdAt, r.id],
+  },
+};
 
 /**
  * Land papers (7/12, deeds, lease and gift papers) can carry owners' and donors' private details,
@@ -189,7 +198,7 @@ export const landRoutes = new Hono<AppEnv>()
     const db = c.get("db");
     const status = c.req.query("status");
     const limit = pageLimit(c.req.query("limit"));
-    const keys = [aidClaims.fromDate, aidClaims.createdAt, aidClaims.id];
+    const order = sortOf(CLAIM_SORTS, "period", { sort: c.req.query("sort"), dir: c.req.query("dir") });
     const [rows, [totals]] = await Promise.all([
       db
         .select()
@@ -197,10 +206,10 @@ export const landRoutes = new Hono<AppEnv>()
         .where(
           and(
             status === "applied" ? eq(aidClaims.status, "applied") : status === "done" ? ne(aidClaims.status, "applied") : undefined,
-            after(keys, decodeCursor(c.req.query("cursor"), keys.length)),
+            order.after(c.req.query("cursor")),
           ),
         )
-        .orderBy(desc(aidClaims.fromDate), desc(aidClaims.createdAt), desc(aidClaims.id))
+        .orderBy(...order.orderBy)
         .limit(limit + 1),
       db
         .select({
@@ -211,7 +220,7 @@ export const landRoutes = new Hono<AppEnv>()
         })
         .from(aidClaims),
     ]);
-    const page = pageOf(rows, limit, (r) => [r.fromDate, r.createdAt, r.id]);
+    const page = order.page(rows, limit);
     return c.json({
       items: page.items.map(toClaim),
       next: page.next,

@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowDownToLine,
   ArrowRight,
@@ -24,6 +24,7 @@ import { formatPhone } from "../../shared/phone";
 import { LISTS } from "../../shared/schemas";
 import type { AuditEntry, LandUse, ListItem, ListName, Named, Place, Role } from "../../shared/types";
 import { CowIcon } from "../components/CowIcon";
+import { type Column, TableList, useServerTable } from "../components/DataView";
 import { Shell } from "../components/Shell";
 import { KindIcon } from "../lib/pictures";
 import {
@@ -614,7 +615,6 @@ function AidForm({ rupees, max, trusteeAbove }: { rupees: number; max: number; t
 
 // ---- History: who changed what, and when
 
-const PAGE = 50;
 const QUIET = ["login", "logout", "setup", "pin_changed", "login_failed", "login_locked"];
 /** Entries whose changed fields are worth listing. Adding shows what was added; the others show before and after. */
 const SHOW_FIELDS = ["create", "update", "cancel", "reject", "give", "import"];
@@ -644,23 +644,28 @@ export function HistoryList() {
   const me = useMe().data;
   const entity = params.get("entity") ?? "";
   const entityId = params.get("entityId");
-  const log = useInfiniteQuery({
-    queryKey: ["audit", entity, entityId],
-    initialPageParam: null as { at: number; id: string } | null,
-    queryFn: ({ pageParam }) => {
-      const query = new URLSearchParams({ limit: String(PAGE) });
-      if (entity) query.set("entity", entity);
-      if (entityId) query.set("entityId", entityId);
-      if (pageParam) {
-        query.set("before", String(pageParam.at));
-        query.set("beforeId", pageParam.id);
-      }
-      return api.get<AuditEntry[]>(`/audit?${query}`);
-    },
+  const filter = new URLSearchParams();
+  if (entity) filter.set("entity", entity);
+  if (entityId) filter.set("entityId", entityId);
+  // The cells use the words for an entry worked out further down; they are only drawn once all of it is ready.
+  const columns: Column<AuditEntry>[] = [
+    { key: "at", label: t("table.col.when"), sort: "date", cell: (e) => when.format(e.at), className: "w-36" },
+    { key: "who", label: t("table.col.who"), cell: (e) => e.userName ?? t("history.system") },
+    { key: "what", label: t("table.col.what"), cell: (e) => entryWhat(e) },
+    { key: "changes", label: t("table.col.changes"), cell: (e) => entryFields(e) },
+  ];
+  const log = useServerTable<AuditEntry, AuditEntry[]>(["audit", entity, entityId], `/audit?${filter}`, {
+    columns,
+    sort: { key: "at", dir: "desc" },
+    itemsOf: (page) => page,
     // A full page may have more behind it; the last entry says where the next page starts.
-    getNextPageParam: (last) => (last.length === PAGE ? { at: last[last.length - 1]!.at, id: last[last.length - 1]!.id } : undefined),
+    nextOf: (last, size) => (last.length === size && last.length ? `${last[last.length - 1]!.at}|${last[last.length - 1]!.id}` : null),
+    cursorOf: (cursor) => {
+      const [at = "", id = ""] = cursor.split("|");
+      return `before=${at}&beforeId=${encodeURIComponent(id)}`;
+    },
   });
-  const entries = log.data?.pages.flat() ?? [];
+  const entries = log.items;
   const groups = GROUPS.filter((g) => !g.needs || g.needs.some((p) => can(me?.permissions ?? [], p)));
   const people = usePeople();
   const places = usePlaces();
@@ -794,6 +799,60 @@ export function HistoryList() {
       .map((k) => ({ key: k, before: show(k, e.before?.[k]), after: show(k, e.after?.[k]) }))
       .filter((f) => f.after !== null && (e.action === "create" ? f.after !== "—" : f.before !== f.after));
 
+  /** What an entry was about: the kind of thing and which one; on the computer's table, what was done too. */
+  const entryWhat = (e: AuditEntry) => {
+    const quiet = QUIET.includes(e.action);
+    // Money records have no name; their amount says which one it is.
+    const amount = typeof e.after?.amountPaise === "number" ? formatRupees(e.after.amountPaise) : null;
+    // "Mahesh logged in" needs no second line saying whose login it was.
+    const subject = quiet ? null : (about(e) ?? amount);
+    const kind = word([`history.entities.${e.entity}`]);
+    return (
+      <>
+        {log.wide && <p>{word([`history.actions.${e.action}`]) ?? t("history.actions.update")}</p>}
+        {e.entity !== "user" && kind && !quiet && (
+          <p className="font-semibold">
+            <span className="font-normal text-ink-soft">
+              {kind}
+              {subject && ":"}
+            </span>{" "}
+            {subject}
+          </p>
+        )}
+        {e.entity === "user" && subject && (
+          <p className="font-semibold">
+            <span className="font-normal text-ink-soft">{t("history.entities.user")}:</span> {subject}
+          </p>
+        )}
+      </>
+    );
+  };
+
+  /** The fields an entry changed: what was added, or before and after. */
+  const entryFields = (e: AuditEntry, card = false) => {
+    const fields = SHOW_FIELDS.includes(e.action) ? fieldsOf(e) : [];
+    if (!fields.length) return null;
+    return (
+      <dl className={card ? "mt-2 space-y-1.5 border-t border-line pt-2" : "space-y-1.5"}>
+        {fields.map((f) => (
+          // What was added reads as one short line each; a change shows before and after below its name.
+          <div key={f.key} className={e.action === "create" ? "flex flex-wrap items-baseline gap-x-2" : ""}>
+            <dt className="text-sm text-ink-soft">{t(`history.fields.${f.key}`)}</dt>
+            <dd className="break-words">
+              {e.action !== "create" && (
+                <>
+                  <span className="text-ink-soft line-through">{f.before}</span>
+                  <ArrowRight className="mx-2 inline size-4 text-ink-soft" aria-hidden />
+                </>
+              )}
+              <span className="font-semibold text-ok">{f.after}</span>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    );
+  };
+
   const side = (
     <div className="space-y-3">
       {entityId ? (
@@ -837,66 +896,23 @@ export function HistoryList() {
         <Empty>{t("history.empty")}</Empty>
       ) : (
         <>
-          <ul className="space-y-2">
-            {entries.map((e) => {
-              const quiet = QUIET.includes(e.action);
-              // Money records have no name; their amount says which one it is.
-              const amount = typeof e.after?.amountPaise === "number" ? formatRupees(e.after.amountPaise) : null;
-              // "Mahesh logged in" needs no second line saying whose login it was.
-              const subject = quiet ? null : (about(e) ?? amount);
-              const kind = word([`history.entities.${e.entity}`]);
-              const fields = SHOW_FIELDS.includes(e.action) ? fieldsOf(e) : [];
-              return (
-                <li key={e.id} className="rounded-2xl border border-line bg-card px-4 py-3">
-                  <p className="text-lg leading-snug">
-                    <span className="font-semibold">{e.userName ?? t("history.system")}</span>{" "}
-                    {word([`history.actions.${e.action}`]) ?? t("history.actions.update")}
-                  </p>
-                  {e.entity !== "user" && kind && !quiet && (
-                    <p className="font-semibold">
-                      <span className="font-normal text-ink-soft">
-                        {kind}
-                        {subject && ":"}
-                      </span>{" "}
-                      {subject}
-                    </p>
-                  )}
-                  {e.entity === "user" && subject && (
-                    <p className="font-semibold">
-                      <span className="font-normal text-ink-soft">{t("history.entities.user")}:</span> {subject}
-                    </p>
-                  )}
-                  <p className="text-sm text-ink-soft">{when.format(e.at)}</p>
-                  {fields.length > 0 && (
-                    <dl className="mt-2 space-y-1.5 border-t border-line pt-2">
-                      {fields.map((f) => (
-                        // What was added reads as one short line each; a change shows before and after below its name.
-                        <div key={f.key} className={e.action === "create" ? "flex flex-wrap items-baseline gap-x-2" : ""}>
-                          <dt className="text-sm text-ink-soft">{t(`history.fields.${f.key}`)}</dt>
-                          <dd className="break-words">
-                            {e.action !== "create" && (
-                              <>
-                                <span className="text-ink-soft line-through">{f.before}</span>
-                                <ArrowRight className="mx-2 inline size-4 text-ink-soft" aria-hidden />
-                              </>
-                            )}
-                            <span className="font-semibold text-ok">{f.after}</span>
-                          </dd>
-                        </div>
-                      ))}
-                    </dl>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-          {log.hasNextPage && (
-            <div className="mt-4">
-              <Button variant="plain" disabled={log.isFetchingNextPage} onClick={() => void log.fetchNextPage()}>
-                {log.isFetchingNextPage ? t("common.loading") : t("history.more")}
-              </Button>
-            </div>
-          )}
+          <TableList
+            view={log}
+            label={t("settings.history")}
+            rowKey={(e) => e.id}
+            moreLabel={t("history.more")}
+            card={(e) => (
+              <li key={e.id} className="rounded-2xl border border-line bg-card px-4 py-3">
+                <p className="text-lg leading-snug">
+                  <span className="font-semibold">{e.userName ?? t("history.system")}</span>{" "}
+                  {word([`history.actions.${e.action}`]) ?? t("history.actions.update")}
+                </p>
+                {entryWhat(e)}
+                <p className="text-sm text-ink-soft">{when.format(e.at)}</p>
+                {entryFields(e, true)}
+              </li>
+            )}
+          />
         </>
       )}
     </Shell>

@@ -8,6 +8,7 @@ import { AREA_UNITS, OWNERSHIPS } from "../../shared/schemas";
 import type { AreaUnit, LandParcel, Place } from "../../shared/types";
 import { type ColourBy, DrawnArea, Legend, OWNERSHIP_COLOUR, ParcelPeek, SafeMap, useLandColours } from "../components/LandMaps";
 import { PhotoPicker, PhotoRow } from "../components/Photos";
+import { type Column, SortChoice, TableList, useSortParam, useTable, useWide } from "../components/DataView";
 import { Shell } from "../components/Shell";
 import {
   bigLink,
@@ -64,6 +65,10 @@ export function LandHome() {
   // A piece of land tapped on the map, and what the colours on the map stand for.
   const [peek, setPeek] = useState<string | null>(null);
   const [colourBy, setColourBy] = useState<ColourBy>("ownership");
+  // One order for the land of every place.
+  const parcelColumns = useParcelColumns();
+  const [landSort, setLandSort] = useSortParam(parcelColumns, LAND_SORT);
+  const wide = useWide();
 
   const all = land.data ?? [];
   const active = all.filter((p) => p.isActive);
@@ -213,9 +218,14 @@ export function LandHome() {
             </>
           )}
 
-          {shownPlaces.map((place) => {
+          {!wide && all.length > 1 && (
+            <div className="mt-6">
+              <SortChoice columns={parcelColumns} sort={landSort} onChange={setLandSort} />
+            </div>
+          )}
+          {shownPlaces.map((place, i) => {
             // Land the Gavshala still has comes first; land given back or sold stays below, greyed.
-            const here = [...all.filter((p) => p.placeId === place.id)].sort((a, b) => Number(b.isActive) - Number(a.isActive));
+            const here = all.filter((p) => p.placeId === place.id);
             return (
               <section key={place.id}>
                 <SectionTitle>
@@ -225,13 +235,7 @@ export function LandHome() {
                 {here.length === 0 ? (
                   <Empty hint={canManage ? t("common.emptyAddHint", { button: t("land.add") }) : undefined}>{t("land.none")}</Empty>
                 ) : (
-                  <ul className="space-y-2">
-                    {here.map((p) => (
-                      <li key={p.id}>
-                        <ParcelRow p={p} />
-                      </li>
-                    ))}
-                  </ul>
+                  <ParcelTable parcels={here} page={`p${i}`} />
                 )}
               </section>
             );
@@ -306,6 +310,57 @@ function ParcelRow({ p }: { p: LandParcel }) {
       ]
         .filter(Boolean)
         .join(", ")}
+    />
+  );
+}
+
+const LAND_SORT = { key: "name", dir: "asc" } as const;
+const OWNERSHIP_ORDER: LandParcel["ownership"][] = ["owned", "donated", "leased"];
+
+/** The columns of a place's land table, and the orders the land list offers. */
+function useParcelColumns(): Column<LandParcel>[] {
+  const { t } = useTranslation();
+  const area = useAreaText();
+  return [
+    { key: "name", label: t("table.col.name"), sort: "text", value: (p) => p.name, cell: (p) => p.name },
+    { key: "survey", label: t("land.surveyNo"), sort: "text", value: (p) => p.surveyNo, cell: (p) => p.surveyNo ?? "—" },
+    { key: "village", label: t("table.col.village"), sort: "text", value: (p) => p.village, cell: (p) => p.village ?? "—" },
+    {
+      key: "ownership",
+      label: t("table.col.ownership"),
+      sort: "group",
+      value: (p) => OWNERSHIP_ORDER.indexOf(p.ownership),
+      cell: (p) => (p.isActive ? t(`land.ownership.${p.ownership}`) : t("land.inactiveTag")),
+    },
+    {
+      key: "area",
+      label: t("table.col.area"),
+      sort: "amount",
+      end: true,
+      value: (p) => toSqm(p.areaValue, p.areaUnit),
+      cell: (p) => <span className="font-bold">{area.entered(p.areaValue, p.areaUnit)}</span>,
+    },
+  ];
+}
+
+/** One place's land: cards on a phone, a table on a computer. Land still held comes before land given back or sold. */
+function ParcelTable({ parcels, page }: { parcels: LandParcel[]; page: string }) {
+  const { t } = useTranslation();
+  const columns = useParcelColumns();
+  const view = useTable(parcels, { columns, sort: LAND_SORT, pageName: page, rank: (p) => (p.isActive ? 0 : 1) });
+  return (
+    <TableList
+      view={view}
+      label={t("land.title")}
+      noSort
+      rowKey={(p) => p.id}
+      href={(p) => `/land/${p.id}`}
+      dim={(p) => !p.isActive}
+      card={(p) => (
+        <li key={p.id}>
+          <ParcelRow p={p} />
+        </li>
+      )}
     />
   );
 }

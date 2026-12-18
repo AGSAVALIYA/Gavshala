@@ -409,6 +409,9 @@ const PIN = "246810";
     ["desktop-5-cattle-report", "/cattle/report"],
     ["desktop-6-expense-form", "/expenses/new"],
     ["desktop-7-land", "/land"],
+    // Long lists are tables on a computer: headers that sort, numbered pages.
+    ["desktop-8-people", "/people"],
+    ["desktop-9-donations", "/slips/month"],
   ]) {
     await wide.goto(BASE + to);
     if (to === "/land") await mapReady(wide);

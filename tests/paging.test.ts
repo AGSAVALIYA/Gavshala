@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { SQLiteSyncDialect } from "drizzle-orm/sqlite-core";
 import { describe, expect, it } from "vitest";
 import { bankTxns, donations } from "../src/server/db/schema";
@@ -14,6 +14,8 @@ import {
   rupeesWord,
   searchWhere,
   searchWords,
+  sortOf,
+  type SortWay,
 } from "../src/server/paging";
 
 const dialect = new SQLiteSyncDialect();
@@ -105,5 +107,72 @@ describe("search", () => {
       })!,
     );
     expect(q.params).toEqual(["%500%", 500_00]);
+  });
+});
+
+describe("sorting a paged list", () => {
+  type Row = { date: string; createdAt: number; id: string; amountPaise: number; donorName: string | null };
+  const WAYS: Record<"date" | "amount" | "name", SortWay<Row>> = {
+    date: { by: [donations.date, donations.createdAt, donations.id], key: (r) => [r.date, r.createdAt, r.id] },
+    amount: { by: [donations.amountPaise, donations.id], key: (r) => [r.amountPaise, r.id] },
+    name: { by: [sql`coalesce(${donations.donorName}, '')`, donations.id], key: (r) => [r.donorName ?? "", r.id] },
+  };
+  const row = (n: number, name: string | null = null): Row => ({ date: `2026-12-0${n}`, createdAt: n, id: `id${n}`, amountPaise: n * 100, donorName: name });
+
+  it("takes only the ways the list allows, and only asc or desc", () => {
+    expect(sortOf(WAYS, "date", {})).toMatchObject({ sort: "date", dir: "desc" });
+    expect(sortOf(WAYS, "date", { sort: "amount", dir: "asc" })).toMatchObject({ sort: "amount", dir: "asc" });
+    // A way asked for without a direction starts with the biggest.
+    expect(sortOf(WAYS, "date", { sort: "amount" })).toMatchObject({ sort: "amount", dir: "desc" });
+    // Anything else, even a real column or a property every object has, falls back to the usual order.
+    for (const sort of ["amount_paise", "id; drop table donations", "__proto__", "toString", ""]) {
+      expect(sortOf(WAYS, "date", { sort })).toMatchObject({ sort: "date", dir: "desc" });
+    }
+    expect(sortOf(WAYS, "date", { sort: "amount", dir: "sideways" })).toMatchObject({ sort: "amount", dir: "desc" });
+    expect(sortOf(WAYS, "date", { dir: "asc" })).toMatchObject({ sort: "date", dir: "asc" });
+    expect(sortOf(WAYS, "name", {}, "asc")).toMatchObject({ sort: "name", dir: "asc" });
+  });
+
+  it("orders by every column of the way, in the one direction", () => {
+    const asc = sortOf(WAYS, "date", { sort: "amount", dir: "asc" });
+    expect(asc.orderBy.map((o) => toQuery(o).sql)).toEqual(['"donations"."amount_paise" asc', '"donations"."id" asc']);
+    const desc = sortOf(WAYS, "date", {});
+    expect(desc.orderBy.map((o) => toQuery(o).sql)).toEqual([
+      '"donations"."date" desc',
+      '"donations"."created_at" desc',
+      '"donations"."id" desc',
+    ]);
+  });
+
+  it("carries the order in the cursor, with the sort values and the id that breaks ties", () => {
+    const order = sortOf(WAYS, "date", { sort: "amount", dir: "asc" });
+    const page = order.page([row(1), row(2), row(3)], 2);
+    expect(page.items).toHaveLength(2);
+    expect(decodeCursor(page.next ?? undefined, 3)).toEqual(["amount.asc", 200, "id2"]);
+    const q = toQuery(order.after(page.next ?? undefined)!);
+    // Smallest first: the next page holds the rows bigger than the last one.
+    expect(q.sql).toBe('("donations"."amount_paise", "donations"."id") > (?, ?)');
+    expect(q.params).toEqual([200, "id2"]);
+    expect(toQuery(sortOf(WAYS, "date", { sort: "amount" }).after(encodeCursor(["amount.desc", 200, "id2"]))!).sql).toContain(") < (");
+  });
+
+  it("starts again from the top when a cursor was made for another order", () => {
+    const byDate = sortOf(WAYS, "date", {});
+    const cursor = byDate.page([row(1), row(2)], 1).next!;
+    expect(byDate.after(cursor)).toBeDefined();
+    // Same number of values, other sort: not used.
+    expect(sortOf(WAYS, "date", { dir: "asc" }).after(cursor)).toBeUndefined();
+    expect(sortOf(WAYS, "date", { sort: "amount" }).after(encodeCursor(["amount.asc", 100, "id1"]))).toBeUndefined();
+    expect(sortOf(WAYS, "date", { sort: "amount" }).after(encodeCursor([100, "id1"]))).toBeUndefined();
+    expect(byDate.after(undefined)).toBeUndefined();
+    expect(byDate.after("garbage")).toBeUndefined();
+  });
+
+  it("gives a row without a name an empty one, as the database compares it", () => {
+    const order = sortOf(WAYS, "date", { sort: "name", dir: "asc" });
+    const page = order.page([row(1, null), row(2, "Ramesh")], 1);
+    expect(decodeCursor(page.next ?? undefined, 3)).toEqual(["name.asc", "", "id1"]);
+    expect(toQuery(order.after(page.next ?? undefined)!).sql).toBe(`(coalesce("donations"."donor_name", ''), "donations"."id") > (?, ?)`);
+    expect(order.page([row(1)], 1).next).toBeNull();
   });
 });

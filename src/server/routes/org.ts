@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { ALL, can, PERMISSIONS } from "../../shared/permissions";
 import {
@@ -275,8 +275,9 @@ export const orgRoutes = new Hono<AppEnv>()
     return c.json({ ok: true });
   })
 
-  // Newest first. `entity` may list several kinds ("expense,reimbursement"). For the next page,
-  // send back the `at` and `id` of the last entry as `before` and `beforeId`.
+  // Newest first, or oldest first with `dir=asc`. `entity` may list several kinds ("expense,reimbursement").
+  // For the next page, send back the `at` and `id` of the last entry as `before` and `beforeId`
+  // ("before" in the order the list is read, so with `dir=asc` they mean "after").
   .get("/audit", requirePermission("audit.view"), async (c) => {
     const db = c.get("db");
     const entities = (c.req.query("entity") ?? "").split(",").filter(Boolean);
@@ -291,10 +292,12 @@ export const orgRoutes = new Hono<AppEnv>()
       ...(can(held, "salary.view") || can(held, "salary.manage") ? [] : ["staff_pay", "salary_payment"]),
     ];
     // Several entries can share one moment (one save writes them together), so the id breaks the tie.
+    const oldestFirst = c.req.query("dir") === "asc";
+    const past = oldestFirst ? gt : lt;
     const page = before
       ? beforeId
-        ? or(lt(auditLog.at, before), and(eq(auditLog.at, before), lt(auditLog.id, beforeId)))
-        : lt(auditLog.at, before)
+        ? or(past(auditLog.at, before), and(eq(auditLog.at, before), past(auditLog.id, beforeId)))
+        : past(auditLog.at, before)
       : undefined;
     const rows = await db
       .select({ log: auditLog, userName: people.name })
@@ -309,7 +312,7 @@ export const orgRoutes = new Hono<AppEnv>()
           hidden.length ? notInArray(auditLog.entity, hidden) : undefined,
         ),
       )
-      .orderBy(desc(auditLog.at), desc(auditLog.id))
+      .orderBy(...(oldestFirst ? [asc(auditLog.at), asc(auditLog.id)] : [desc(auditLog.at), desc(auditLog.id)]))
       .limit(limit);
     // An entry about a login is really about a person; send who, so the
     // screen can show a name instead of an id.

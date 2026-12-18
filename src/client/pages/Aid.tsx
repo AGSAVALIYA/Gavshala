@@ -7,6 +7,7 @@ import { addMonths, monthRange, todayIST } from "../../shared/dates";
 import { numberTyping } from "../../shared/land";
 import { formatRupees, rupeesToPaise } from "../../shared/money";
 import type { AidClaim } from "../../shared/types";
+import { type Column, TableList, useServerTable } from "../components/DataView";
 import { Shell } from "../components/Shell";
 import {
   bigLink,
@@ -22,13 +23,12 @@ import {
   RowLink,
   SectionTitle,
   sectionTitle,
-  ShowMore,
   TextInput,
   useToast,
 } from "../components/ui";
 import { api } from "../lib/api";
 import { useCan, useDayText, useErrorText, useLabel, usePlaces, useSettings } from "../lib/data";
-import { type Page, useServerPages } from "../lib/paging";
+import type { Page } from "../lib/paging";
 
 /** A page of claims, with the totals of every claim. */
 type ClaimPage = Page<AidClaim> & { totals: { waitingCount: number; waitingPaise: number; receivedPaise: number; count: number } };
@@ -82,12 +82,45 @@ export function AidHome() {
   const dayText = useDayText();
   const places = usePlaces();
   const canManage = useCan("aid.manage");
+  const placeName = (c: AidClaim) => (c.placeId ? label(places.data?.find((p) => p.id === c.placeId)) : t("aid.allPlaces"));
+  const columns: Column<AidClaim>[] = [
+    { key: "period", label: t("table.col.period"), sort: "date", cell: (c) => period(c.fromDate, c.toDate) },
+    { key: "place", label: t("table.col.place"), cell: placeName },
+    {
+      key: "state",
+      label: t("table.col.status"),
+      cell: (c) =>
+        c.status === "received" && c.receivedOn
+          ? t("aid.cameOn", { day: dayText(c.receivedOn, true) })
+          : c.status === "rejected"
+            ? t("aid.status.rejected")
+            : t("aid.appliedOnDay", { day: dayText(c.appliedOn, true) }),
+    },
+    {
+      key: "amount",
+      label: t("table.col.amount"),
+      sort: "amount",
+      end: true,
+      cell: (c) => (
+        <span className={`font-bold ${c.status === "rejected" ? "line-through" : c.status === "received" ? "text-ok" : ""}`}>
+          {formatRupees(c.status === "received" ? (c.receivedPaise ?? 0) : c.expectedPaise)}
+        </span>
+      ),
+    },
+  ];
   // A claim is made every month or so, for years: both lists come a page at a time.
-  const waiting = useServerPages<AidClaim, ClaimPage>(["aid", "claims", "applied"], "/aid/claims?status=applied");
-  const done = useServerPages<AidClaim, ClaimPage>(["aid", "claims", "done"], "/aid/claims?status=done");
+  const waiting = useServerTable<AidClaim, ClaimPage>(["aid", "claims", "applied"], "/aid/claims?status=applied", {
+    columns,
+    sort: { key: "period", dir: "desc" },
+    name: "w",
+  });
+  const done = useServerTable<AidClaim, ClaimPage>(["aid", "claims", "done"], "/aid/claims?status=done", {
+    columns,
+    sort: { key: "period", dir: "desc" },
+    name: "d",
+  });
   const totals = waiting.first?.totals;
   const loading = waiting.isLoading || done.isLoading;
-  const placeName = (c: AidClaim) => (c.placeId ? label(places.data?.find((p) => p.id === c.placeId)) : t("aid.allPlaces"));
 
   const row = (c: AidClaim) => (
     <li key={c.id}>
@@ -147,15 +180,21 @@ export function AidHome() {
           {waiting.items.length > 0 && (
             <>
               <h2 className={sectionTitle}>{t("aid.waitingList")}</h2>
-              <ul className="space-y-2">{waiting.items.map(row)}</ul>
-              <ShowMore left={waiting.hasMore ? Infinity : 0} onMore={waiting.more} busy={waiting.busy} />
+              <TableList view={waiting} label={t("aid.waitingList")} rowKey={(c) => c.id} href={(c) => `/cattle/aid/${c.id}`} card={row} />
             </>
           )}
           {done.items.length > 0 && (
             <>
               <SectionTitle>{t("aid.doneList")}</SectionTitle>
-              <ul className="space-y-2" data-testid="aid-done">{done.items.map(row)}</ul>
-              <ShowMore left={done.hasMore ? Infinity : 0} onMore={done.more} busy={done.busy} />
+              <TableList
+                view={done}
+                label={t("aid.doneList")}
+                testId="aid-done"
+                rowKey={(c) => c.id}
+                href={(c) => `/cattle/aid/${c.id}`}
+                dim={(c) => c.status === "rejected"}
+                card={row}
+              />
             </>
           )}
         </>

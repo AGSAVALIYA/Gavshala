@@ -22,7 +22,7 @@ import { chunks } from "../db/chunks";
 import { assets, attachments, bankAccounts, bankImports, bankTxns, fixedDeposits, masterItems, people, places, teams } from "../db/schema";
 import type { AppEnv, Auth, DB } from "../env";
 import { ApiError, forbidden, notFound } from "../errors";
-import { after, decodeCursor, pageLimit, pageOf, rupeesWord, searchWhere, searchWords } from "../paging";
+import { pageLimit, rupeesWord, searchWhere, searchWords, sortOf, type SortWay } from "../paging";
 import { body } from "../validate";
 
 /** Photos of FD receipts are for those who may see the trust's money. */
@@ -82,6 +82,17 @@ async function assertAssetRefs(
   const keeper = found[3][0];
   if (typeof keeper === "object" && !keeper.isActive && input.withPersonId !== keptBy) throw new ApiError(400, "person_inactive");
 }
+
+type TxnRow = typeof bankTxns.$inferSelect;
+/** The orders a statement may be read in: by day (the bank's own line order within a day), or by the money of a line. */
+const TXN_SORTS: Record<"date" | "amount", SortWay<TxnRow>> = {
+  date: { by: [bankTxns.date, bankTxns.lineNo, bankTxns.id], key: (r) => [r.date, r.lineNo, r.id] },
+  amount: {
+    // A line is money in or money out, never both; the size of whichever it is.
+    by: [sql`(${bankTxns.debitPaise} + ${bankTxns.creditPaise})`, bankTxns.date, bankTxns.lineNo, bankTxns.id],
+    key: (r) => [r.debitPaise + r.creditPaise, r.date, r.lineNo, r.id],
+  },
+};
 
 export const financeRoutes = new Hono<AppEnv>()
   // ---- Bank accounts and fixed deposits
@@ -272,7 +283,7 @@ export const financeRoutes = new Hono<AppEnv>()
     const { from, to } = monthRange(month);
     const words = searchWords(c.req.query("q"));
     const limit = pageLimit(c.req.query("limit"));
-    const keys = [bankTxns.date, bankTxns.lineNo, bankTxns.id];
+    const order = sortOf(TXN_SORTS, "date", { sort: c.req.query("sort"), dir: c.req.query("dir") });
     const inMonth = and(eq(bankTxns.accountId, accountId), gte(bankTxns.date, from), lte(bankTxns.date, to));
     const [rows, imports, [span], [sums]] = await Promise.all([
       db
@@ -285,10 +296,10 @@ export const financeRoutes = new Hono<AppEnv>()
               const paise = rupeesWord(w);
               return paise === null ? [] : [eq(bankTxns.debitPaise, paise), eq(bankTxns.creditPaise, paise)];
             }),
-            after(keys, decodeCursor(c.req.query("cursor"), keys.length)),
+            order.after(c.req.query("cursor")),
           ),
         )
-        .orderBy(desc(bankTxns.date), desc(bankTxns.lineNo), desc(bankTxns.id))
+        .orderBy(...order.orderBy)
         .limit(limit + 1),
       db.select().from(bankImports).where(eq(bankImports.accountId, accountId)).orderBy(desc(bankImports.createdAt)).limit(5),
       db
@@ -304,7 +315,7 @@ export const financeRoutes = new Hono<AppEnv>()
         .from(bankTxns)
         .where(inMonth),
     ]);
-    const page = pageOf(rows, limit, (r) => [r.date, r.lineNo, r.id]);
+    const page = order.page(rows, limit);
     const txns: BankTxn[] = page.items.map((r) => ({
       id: r.id,
       date: r.date,

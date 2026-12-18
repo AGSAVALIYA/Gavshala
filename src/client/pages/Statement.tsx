@@ -7,6 +7,7 @@ import { todayIST } from "../../shared/dates";
 import { formatRupees } from "../../shared/money";
 import { decodeStatement, fitsAccount, numberTwins, parseStatement, type ParsedStatement } from "../../shared/statement";
 import type { BankImport, BankTxn, ImportResult } from "../../shared/types";
+import { type Column, TableList, useServerTable } from "../components/DataView";
 import { Shell } from "../components/Shell";
 import {
   bigLink,
@@ -19,12 +20,11 @@ import {
   plainLink,
   SearchBox,
   SectionTitle,
-  ShowMore,
   useToast,
 } from "../components/ui";
 import { api } from "../lib/api";
 import { useCan, useDayText, useErrorText, useFinance } from "../lib/data";
-import { useDebounced, useServerPages } from "../lib/paging";
+import { useDebounced } from "../lib/paging";
 
 const PART = 500;
 const bigLinkClass = bigLink("bg-m-bank border-m-bank-deep");
@@ -98,11 +98,28 @@ export function TxnList() {
   const month = params.get("month") ?? todayIST().slice(0, 7);
   const q = params.get("q") ?? "";
   const search = useDebounced(q.trim());
+  const columns: Column<BankTxn>[] = [
+    { key: "date", label: t("table.col.date"), sort: "date", cell: (x) => dayText(x.date, true), className: "w-32" },
+    { key: "what", label: t("table.col.description"), cell: (x) => x.description || x.refNo || "—" },
+    {
+      key: "amount",
+      label: t("table.col.amount"),
+      sort: "amount",
+      end: true,
+      cell: (x) =>
+        x.creditPaise > 0 ? (
+          <span className="font-bold text-ok">+{formatRupees(x.creditPaise).slice(1)}</span>
+        ) : (
+          <span className="font-bold text-bad">−{formatRupees(x.debitPaise).slice(1)}</span>
+        ),
+    },
+    { key: "balance", label: t("table.col.balance"), end: true, cell: (x) => (x.balancePaise === null ? "—" : formatRupees(x.balancePaise)) },
+  ];
   // A busy account has hundreds of lines a month, so they come a page at a time.
-  const txns = useServerPages<BankTxn, TxnPage>(
+  const txns = useServerTable<BankTxn, TxnPage>(
     ["finance", "txns", id, month, search],
     `/finance/accounts/${id}/txns?month=${month}${search ? `&q=${encodeURIComponent(search)}` : ""}`,
-    (page) => page.txns,
+    { columns, sort: { key: "date", dir: "desc" }, itemsOf: (page) => page.txns },
   );
   const account = finance.data?.accounts.find((a) => a.id === id);
   const back = `/money/accounts/${id}`;
@@ -139,15 +156,19 @@ export function TxnList() {
     </>
   );
 
+  // The month's lines are counted by the server; a search over every month is not.
+  const view = search ? txns : { ...txns, desk: { ...txns.desk, pager: { ...txns.desk.pager, total: data.monthCount } } };
   const list = (
-    <>
-      <ul className={`mt-2 space-y-2 ${txns.isStale ? "opacity-60" : ""}`} data-testid="txn-list">
-        {txns.items.map((x) => (
-          <TxnRow key={x.id} x={x} />
-        ))}
-      </ul>
-      <ShowMore left={txns.hasMore ? Infinity : 0} onMore={txns.more} busy={txns.busy} />
-    </>
+    <div className="mt-2">
+      <TableList
+        view={view}
+        label={t("money.statement")}
+        testId="txn-list"
+        stale={txns.isStale}
+        rowKey={(x) => x.id}
+        card={(x) => <TxnRow key={x.id} x={x} />}
+      />
+    </div>
   );
 
   return (
