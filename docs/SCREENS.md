@@ -21,6 +21,31 @@ Retaken on 18 Dec 2026 after making long screens easy to scan:
   bank lines, salaries, cattle entries and aid claims.
 - Lists that grow every year (donations, bank lines, events, claims, pay-backs) come from the server a page at a time.
 
+Retaken again on 18 Dec 2026 after the phone menu, tables, receipts and land boundaries:
+- A ☰ button at the top of every phone screen opens all parts of the app, with language and log out.
+- Long lists are sortable tables with numbered pages on a computer, and cards that load more as you scroll on a phone.
+- Bills, slips and payment proofs can be photos or PDFs, and open full screen inside the app.
+- The organisation chart starts folded and opens branch by branch with + and −.
+- Each piece of land can carry its boundary, drawn on the map or by walking its corners.
+
+## New on 18 Dec 2026
+
+| Phone menu (☰ at the top) | Organisation chart, branches opened with + | Drawing a land boundary on the map |
+|---|---|---|
+| <img src="screenshots/03b-phone-menu.png" width="250" alt="Phone menu with every part of the app"> | <img src="screenshots/37b-org-chart-open.png" width="250" alt="Organisation chart with branches opened"> | <img src="screenshots/73b-land-boundary.png" width="250" alt="Drawing a land boundary by tapping corners on the map"> |
+
+| A PDF bill read inside the app | A slip photo full screen |
+|---|---|
+| <img src="screenshots/82-bill-pdf-viewer.png" width="250" alt="A PDF bill read inside the app"> | <img src="screenshots/83-slip-photo-viewer.png" width="250" alt="A slip photo full screen"> |
+
+| Members as a table on a computer: headers sort | Donations: sortable table with numbered pages |
+|---|---|
+| <img src="screenshots/desktop-8-people.png" width="420" alt="Members as a sortable table on a computer"> | <img src="screenshots/desktop-9-donations.png" width="420" alt="Donations as a sortable table with pages"> |
+
+| Organisation chart on a computer: boxes joined by lines, folded at first |
+|---|
+| <img src="screenshots/desktop-10-org-chart.png" width="420" alt="Organisation chart drawn top-down on a computer"> |
+
 ## On a computer screen
 
 The same app, the same buttons and the same words. On a wide screen a menu of all parts stays at the left,

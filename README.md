@@ -16,14 +16,17 @@ built so that a volunteer who rarely uses apps can still use it.
   writes both sides. The count can never go below zero. A wrong entry is cancelled with a reason, not erased.
 - Day-wise cattle register for any month, with animal-days and the expected government aid
   (₹30 per animal per day by default), as an Excel file or a printout.
-- Expenses: amount, kind, for which place or mandal, where the money came from, and a photo of the bill
-  (shrunk on the phone before upload, so it works on a slow network). Volunteers see their own;
+- Expenses: amount, kind, for which place or mandal, where the money came from, and the bill as a photo
+  or a PDF (photos are shrunk on the phone before upload, so it works on a slow network). Bills, slips and
+  payment proofs open full screen inside the app, on a phone too: pinch or double-tap to zoom, swipe to the
+  next one, and PDF pages are drawn in the app. A file that only pretends to be a photo or PDF is refused. Volunteers see their own;
   the treasurer, manager and trustees see all.
 - An expense counts as soon as it is saved. Someone else then ticks it as checked; nobody can check their
   own, and above ₹10,000 (changeable) a trustee must. A wrong expense is rejected with a reason, not erased.
 - The month's expenses added up by kind, by place or mandal, and by where the money came from, with an Excel file.
 - "Who looks after what": each kind of work at each place has a main person and someone to ask when they are away, with a call button. Everyone can see it; the manager and admin can change it.
-- An organisation chart drawn from "works under" on each member.
+- An organisation chart drawn from "works under" on each member, as boxes joined by lines. It starts folded,
+  showing only the top people; + opens a branch and − closes it, and a search opens the way to one person.
 - Receipt books (પાવતી બુક): a book with its slip numbers is given to a volunteer, who sees it as a grid of
   numbers: empty, filled or cancelled. Tapping a number fills that slip: amount, how the money came
   (cash, UPI, cheque, bank, card), donor, village, what it is for, and a photo of the paper slip.
@@ -49,7 +52,10 @@ built so that a volunteer who rarely uses apps can still use it.
   with how and when it was given. The month shows who is paid in full and who is waiting. Trustees and the
   treasurer see all of it, only the treasurer can change it, and each worker sees only their own.
 - Works on a computer too: on a wide screen a menu of all parts stays at the left and list screens show
-  their totals beside the list. On a phone nothing changes.
+  their totals beside the list. On a phone the ☰ button at the top opens the same menu.
+- Long lists: on a computer they are tables whose headers sort, with numbered pages and 25, 50 or 100 rows a
+  page. On a phone they are cards with a "sort by" choice that load more as you scroll. The order, page and
+  search stay in the link, so going back finds the list as it was left.
 - Payment photos: a slip or donation that came by UPI, cheque or bank can carry a photo of the payment
   (screenshot or cheque), and an expense can carry a payment screenshot next to the bill.
 - Giving money back (પાછા આપવાના પૈસા): an expense a member paid from their own pocket shows up for the
@@ -62,6 +68,9 @@ built so that a volunteer who rarely uses apps can still use it.
   A map shows both places; tapping one shows its cattle, members and land, with a button that opens the
   way there in Google Maps. An admin puts a place on the map by pressing "use the spot where I am now"
   while standing there, or by touching the map. Everyone can read it; the manager and treasurer can change it.
+  Each piece of land can carry its boundary, drawn by walking its corners with the phone's GPS or by tapping
+  the map. The map shows the shapes coloured by ownership or use, and the land's page compares the size on
+  the map with the size on the papers, pointing out a gap of more than 20%.
 - Government aid claims (સરકારી સહાય): for a finished month (or three), the app works out the amount from the
   cattle register. The claim is saved with the day it was made and its number, and later marked "money came"
   with what actually came, or refused with a reason. The same days cannot be claimed twice.
@@ -82,8 +91,8 @@ built so that a volunteer who rarely uses apps can still use it.
 - History: every change is recorded with who made it, when, and the old and new value.
 - Gujarati and English, switchable at any time.
 
-The map needs the internet (it uses OpenStreetMap) and the demo map pins are rough spots near Virdi, not the
-real ones. One vigha is counted as 16 guntha, as on land papers in Saurashtra; if the trust's papers use
+The map needs the internet (it uses OpenStreetMap) and the demo map pins and land shapes are rough made-up
+spots near Virdi, not the real ones. One vigha is counted as 16 guntha, as on land papers in Saurashtra; if the trust's papers use
 another vigha, it is one number in `src/shared/land.ts`.
 
 ## Rules the app keeps
