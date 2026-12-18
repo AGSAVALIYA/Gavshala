@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { countMessage } from "../../shared/cattle";
 import { monthRange, todayIST } from "../../shared/dates";
 import { formatRupees } from "../../shared/money";
@@ -27,11 +27,13 @@ import {
   DayChoice,
   Empty,
   Field,
+  inputClass,
   Loading,
   MonthNav,
   Notice,
   sectionTitle,
   SectionTitle,
+  ShowMore,
   Stepper,
   TextInput,
   useToast,
@@ -268,30 +270,63 @@ const PAGE = 30;
 
 export function CattleEntries() {
   const { t } = useTranslation();
+  const places = usePlaces();
+  const placeName = usePlaceName();
+  const [params, setParams] = useSearchParams();
+  const placeId = params.get("place") ?? "";
+  const sign = params.get("sign") ?? "";
+  const set = (key: string, value: string) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setParams(next, { replace: true });
+  };
   // A page at a time, each starting where the last one ended, so even a long register can be read to the end.
+  const filter = `${placeId ? `&placeId=${placeId}` : ""}${sign ? `&sign=${sign}` : ""}`;
   const entries = useInfiniteQuery({
-    queryKey: ["cattle", "entries", "pages"],
-    queryFn: ({ pageParam }) => api.get<CattleEntry[]>(`/cattle/entries?limit=${PAGE}&offset=${pageParam}`),
+    queryKey: ["cattle", "entries", "pages", placeId, sign],
+    queryFn: ({ pageParam }) => api.get<CattleEntry[]>(`/cattle/entries?limit=${PAGE}&offset=${pageParam}${filter}`),
     initialPageParam: 0,
     getNextPageParam: (last, all) => (last.length < PAGE ? undefined : all.length * PAGE),
   });
   const list = entries.data?.pages.flat() ?? [];
+  // Places that ever had animals, even one no longer in use, so its old entries can still be found.
+  const placeList = places.data ?? [];
+  const placeOptions = [{ value: "", label: t("cattle.allPlaces") }, ...placeList.map((p) => ({ value: p.id, label: placeName(p) }))];
+  const filtered = !!(placeId || sign);
   return (
     <Shell title={t("cattle.entries")} back={BACK}>
+      {/* The entries are only numbers, kinds and reasons, so they are narrowed by place and by came or left, not searched. */}
+      <div className="mb-4 space-y-3">
+        {placeOptions.length <= 4 ? (
+          placeList.length > 1 && <Choices value={placeId} onChange={(v) => set("place", v)} options={placeOptions} />
+        ) : (
+          <select className={inputClass} aria-label={t("cattle.place")} value={placeId} onChange={(e) => set("place", e.target.value)}>
+            {placeOptions.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        )}
+        <Choices
+          value={sign}
+          onChange={(v) => set("sign", v)}
+          options={[
+            { value: "", label: t("cattle.allEntries") },
+            { value: "1", label: t("cattle.cameOnly") },
+            { value: "-1", label: t("cattle.leftOnly") },
+          ]}
+        />
+      </div>
       {entries.isLoading ? (
         <Loading />
       ) : !list.length ? (
-        <Empty>{t("cattle.noEntries")}</Empty>
+        <Empty>{t(filtered ? "common.noMatch" : "cattle.noEntries")}</Empty>
       ) : (
         <>
           <EntryRows entries={list} />
-          {entries.hasNextPage && (
-            <div className="mt-4">
-              <Button variant="plain" disabled={entries.isFetchingNextPage} onClick={() => void entries.fetchNextPage()}>
-                {t("common.showMore")}
-              </Button>
-            </div>
-          )}
+          <ShowMore left={entries.hasNextPage ? Infinity : 0} onMore={() => void entries.fetchNextPage()} busy={entries.isFetchingNextPage} />
         </>
       )}
     </Shell>

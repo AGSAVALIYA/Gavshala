@@ -215,10 +215,17 @@ export const cattleRoutes = new Hono<AppEnv>()
     const limit = Math.min(Math.max(Number(c.req.query("limit")) || 30, 1), 100);
     const offset = Math.max(Number(c.req.query("offset")) || 0, 0);
     const placeId = c.req.query("placeId");
+    // `sign=1` for animals that came, `sign=-1` for those that left.
+    const sign = c.req.query("sign");
     const rows = await db
       .select()
       .from(cattleMovements)
-      .where(placeId ? eq(cattleMovements.placeId, placeId) : undefined)
+      .where(
+        and(
+          placeId ? eq(cattleMovements.placeId, placeId) : undefined,
+          sign === "1" || sign === "-1" ? eq(cattleMovements.sign, Number(sign)) : undefined,
+        ),
+      )
       .orderBy(desc(cattleMovements.date), desc(cattleMovements.createdAt), asc(cattleMovements.id))
       .limit(limit)
       .offset(offset);

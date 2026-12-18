@@ -3,11 +3,8 @@ import { useTranslation } from "react-i18next";
 import { can, type Permission } from "../../shared/permissions";
 import { addDays, todayIST } from "../../shared/dates";
 import type {
-  AidClaim,
   Asset,
   BankAccount,
-  BankImport,
-  BankTxn,
   CattleEntry,
   CashRow,
   CattleSummary,
@@ -120,7 +117,6 @@ export const usePaybackOf = (personId: string) =>
   });
 
 export const useLand = () => useQuery({ queryKey: ["land"], queryFn: () => api.get<LandParcel[]>("/land") });
-export const useAid = () => useQuery({ queryKey: ["aid"], queryFn: () => api.get<AidClaim[]>("/aid") });
 
 export const useBooks = () =>
   useQuery({ queryKey: ["slips", "books"], queryFn: () => api.get<SlipBook[]>("/slips/books") });
@@ -153,14 +149,6 @@ export const useFinance = (enabled = true) =>
     queryKey: ["finance"],
     queryFn: () => api.get<{ accounts: BankAccount[]; deposits: FixedDeposit[] }>("/finance"),
     enabled,
-  });
-export const useTxns = (accountId: string, month: string) =>
-  useQuery({
-    queryKey: ["finance", "txns", accountId, month],
-    queryFn: () =>
-      api.get<{ txns: BankTxn[]; uploads: BankImport[]; first: string | null; last: string | null; count: number }>(
-        `/finance/accounts/${accountId}/txns?month=${month}`,
-      ),
   });
 export const useSalary = () =>
   useQuery({

@@ -22,11 +22,16 @@ import {
   RowLink,
   SectionTitle,
   sectionTitle,
+  ShowMore,
   TextInput,
   useToast,
 } from "../components/ui";
 import { api } from "../lib/api";
-import { useAid, useCan, useDayText, useErrorText, useLabel, usePlaces, useSettings } from "../lib/data";
+import { useCan, useDayText, useErrorText, useLabel, usePlaces, useSettings } from "../lib/data";
+import { type Page, useServerPages } from "../lib/paging";
+
+/** A page of claims, with the totals of every claim. */
+type ClaimPage = Page<AidClaim> & { totals: { waitingCount: number; waitingPaise: number; receivedPaise: number; count: number } };
 
 const BACK = "/cattle/aid";
 const bigLinkClass = bigLink("bg-m-cattle border-m-cattle-deep");
@@ -43,7 +48,6 @@ function useExpected(placeId: string | null, from: string, to: string, enabled: 
   });
 }
 
-const sum = (list: AidClaim[], pick: (c: AidClaim) => number | null) => list.reduce((s, c) => s + (pick(c) ?? 0), 0);
 
 /** "ઑક્ટોબર 2026" for a whole month, "જુલાઈ – સપ્ટેમ્બર 2026" for whole months, else the two days. */
 function usePeriodText() {
@@ -76,14 +80,13 @@ export function AidHome() {
   const label = useLabel();
   const period = usePeriodText();
   const dayText = useDayText();
-  const aid = useAid();
   const places = usePlaces();
   const canManage = useCan("aid.manage");
-
-  const all = aid.data ?? [];
-  const waiting = all.filter((c) => c.status === "applied");
-  const done = all.filter((c) => c.status !== "applied");
-  const received = all.filter((c) => c.status === "received");
+  // A claim is made every month or so, for years: both lists come a page at a time.
+  const waiting = useServerPages<AidClaim, ClaimPage>(["aid", "claims", "applied"], "/aid/claims?status=applied");
+  const done = useServerPages<AidClaim, ClaimPage>(["aid", "claims", "done"], "/aid/claims?status=done");
+  const totals = waiting.first?.totals;
+  const loading = waiting.isLoading || done.isLoading;
   const placeName = (c: AidClaim) => (c.placeId ? label(places.data?.find((p) => p.id === c.placeId)) : t("aid.allPlaces"));
 
   const row = (c: AidClaim) => (
@@ -112,16 +115,16 @@ export function AidHome() {
     </li>
   );
 
-  const side = !aid.isLoading && (
+  const side = !loading && (
     <>
       <div className="rounded-3xl bg-m-cattle px-5 py-4 text-white">
         <p className="text-lg opacity-90">{t("aid.waiting")}</p>
-        <p className="text-5xl font-bold leading-tight tabular-nums">{formatRupees(sum(waiting, (c) => c.expectedPaise))}</p>
-        <p className="opacity-90">{t("aid.waitingCount", { count: waiting.length })}</p>
+        <p className="text-5xl font-bold leading-tight tabular-nums">{formatRupees(totals?.waitingPaise ?? 0)}</p>
+        <p className="opacity-90">{t("aid.waitingCount", { count: totals?.waitingCount ?? 0 })}</p>
       </div>
       <div className="mt-3 flex items-baseline justify-between gap-3 rounded-2xl border border-line bg-card px-4 py-3 text-lg">
         <span>{t("aid.receivedTotal")}</span>
-        <span className="font-bold tabular-nums text-ok">{formatRupees(sum(received, (c) => c.receivedPaise))}</span>
+        <span className="font-bold tabular-nums text-ok">{formatRupees(totals?.receivedPaise ?? 0)}</span>
       </div>
       {canManage && (
         <Link to="/cattle/aid/new" className={`${bigLinkClass} mt-3`}>
@@ -135,22 +138,24 @@ export function AidHome() {
 
   return (
     <Shell title={t("aid.title")} back="/cattle" side={side}>
-      {aid.isLoading ? (
+      {loading ? (
         <Loading />
-      ) : all.length === 0 ? (
+      ) : waiting.items.length === 0 && done.items.length === 0 ? (
         <Empty hint={canManage ? t("common.emptyAddHint", { button: t("aid.add") }) : undefined}>{t("aid.none")}</Empty>
       ) : (
         <>
-          {waiting.length > 0 && (
+          {waiting.items.length > 0 && (
             <>
               <h2 className={sectionTitle}>{t("aid.waitingList")}</h2>
-              <ul className="space-y-2">{waiting.map(row)}</ul>
+              <ul className="space-y-2">{waiting.items.map(row)}</ul>
+              <ShowMore left={waiting.hasMore ? Infinity : 0} onMore={waiting.more} busy={waiting.busy} />
             </>
           )}
-          {done.length > 0 && (
+          {done.items.length > 0 && (
             <>
               <SectionTitle>{t("aid.doneList")}</SectionTitle>
-              <ul className="space-y-2">{done.map(row)}</ul>
+              <ul className="space-y-2" data-testid="aid-done">{done.items.map(row)}</ul>
+              <ShowMore left={done.hasMore ? Infinity : 0} onMore={done.more} busy={done.busy} />
             </>
           )}
         </>
@@ -188,11 +193,13 @@ export function AidNew() {
 
   const expected = useExpected(placeId, fromDate, toDate, finished);
   const settings = useSettings();
-  const claims = useAid();
   // The same days cannot be claimed twice; say so before the form is filled in. Refused claims do not count.
-  const taken = (claims.data ?? []).some(
-    (c) => c.status !== "rejected" && c.fromDate <= toDate && c.toDate >= fromDate && (!c.placeId || !placeId || c.placeId === placeId),
-  );
+  const overlap = useQuery({
+    queryKey: ["aid", "taken", placeId, fromDate, toDate],
+    queryFn: () => api.get<{ taken: boolean }>(`/aid/taken?from=${fromDate}&to=${toDate}${placeId ? `&placeId=${placeId}` : ""}`),
+    enabled: finished,
+  });
+  const taken = overlap.data?.taken ?? false;
 
   const open = (places.data ?? []).filter((p) => p.isActive);
   const save = async (e: React.FormEvent) => {
@@ -303,7 +310,7 @@ export function AidView() {
   const label = useLabel();
   const dayText = useDayText();
   const period = usePeriodText();
-  const aid = useAid();
+  const aid = useQuery({ queryKey: ["aid", "one", id], queryFn: () => api.get<AidClaim>(`/aid/${id}`) });
   const places = usePlaces();
   const canManage = useCan("aid.manage");
   const canSeeHistory = useCan("audit.view");
@@ -316,7 +323,7 @@ export function AidView() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const c = aid.data?.find((x) => x.id === id);
+  const c = aid.data;
   // The register as it is now, for the same days and place, to see whether it changed since the claim.
   const now = useExpected(c?.placeId ?? null, c?.fromDate ?? "", c?.toDate ?? "", !!c);
   if (aid.isLoading) return <Shell title={t("aid.viewTitle")} back={BACK}><Loading /></Shell>;

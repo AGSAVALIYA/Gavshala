@@ -1,6 +1,6 @@
-import { and, asc, desc, eq, gte, lte, ne } from "drizzle-orm";
+import { and, asc, desc, eq, gte, lte, ne, sql } from "drizzle-orm";
 import { Hono } from "hono";
-import { dayDiff, monthRange, todayIST } from "../../shared/dates";
+import { dayDiff, isDay, monthRange, todayIST } from "../../shared/dates";
 import { overUsed } from "../../shared/land";
 import { can } from "../../shared/permissions";
 import { aidClaimSchema, aidReceiveSchema, cancelSchema, landPatchSchema, landSchema } from "../../shared/schemas";
@@ -11,6 +11,7 @@ import { fileChange, filesOf, linkFiles } from "../db/files";
 import { aidClaims, attachments, landParcels, places } from "../db/schema";
 import type { AppEnv, Auth, DB } from "../env";
 import { ApiError, notFound } from "../errors";
+import { after, decodeCursor, pageLimit, pageOf } from "../paging";
 import { body } from "../validate";
 import { cattleRegister } from "./cattle";
 
@@ -170,6 +171,57 @@ export const landRoutes = new Hono<AppEnv>()
     if (!parsed.success || dayDiff(parsed.data.fromDate, parsed.data.toDate) > 366) throw new ApiError(400, "invalid_date");
     if (parsed.data.placeId) await assertPlace(c.get("db"), parsed.data.placeId);
     return c.json(await expectedAid(c.get("db"), parsed.data.placeId, parsed.data.fromDate, parsed.data.toDate));
+  })
+
+  // Whether these days are already in another claim, so the form can say so before it is filled in.
+  .get("/aid/taken", async (c) => {
+    const placeId = c.req.query("placeId") || null;
+    const from = c.req.query("from") ?? "";
+    const to = c.req.query("to") ?? "";
+    if (!isDay(from) || !isDay(to) || from > to) throw new ApiError(400, "invalid_date");
+    return c.json({ taken: await overlapping(c.get("db"), placeId, from, to) });
+  })
+
+  // Claims a page at a time, newest period first: `status=applied` for those still waiting,
+  // `status=done` for those that came or were refused. Every page carries the totals of all claims.
+  .get("/aid/claims", async (c) => {
+    const db = c.get("db");
+    const status = c.req.query("status");
+    const limit = pageLimit(c.req.query("limit"));
+    const keys = [aidClaims.fromDate, aidClaims.createdAt, aidClaims.id];
+    const [rows, [totals]] = await Promise.all([
+      db
+        .select()
+        .from(aidClaims)
+        .where(
+          and(
+            status === "applied" ? eq(aidClaims.status, "applied") : status === "done" ? ne(aidClaims.status, "applied") : undefined,
+            after(keys, decodeCursor(c.req.query("cursor"), keys.length)),
+          ),
+        )
+        .orderBy(desc(aidClaims.fromDate), desc(aidClaims.createdAt), desc(aidClaims.id))
+        .limit(limit + 1),
+      db
+        .select({
+          waitingCount: sql<number>`coalesce(sum(case when ${aidClaims.status} = 'applied' then 1 else 0 end), 0)`,
+          waitingPaise: sql<number>`coalesce(sum(case when ${aidClaims.status} = 'applied' then ${aidClaims.expectedPaise} else 0 end), 0)`,
+          receivedPaise: sql<number>`coalesce(sum(case when ${aidClaims.status} = 'received' then ${aidClaims.receivedPaise} else 0 end), 0)`,
+          count: sql<number>`count(*)`,
+        })
+        .from(aidClaims),
+    ]);
+    const page = pageOf(rows, limit, (r) => [r.fromDate, r.createdAt, r.id]);
+    return c.json({
+      items: page.items.map(toClaim),
+      next: page.next,
+      totals: totals ?? { waitingCount: 0, waitingPaise: 0, receivedPaise: 0, count: 0 },
+    });
+  })
+
+  .get("/aid/:id", async (c) => {
+    const [row] = await c.get("db").select().from(aidClaims).where(eq(aidClaims.id, c.req.param("id")));
+    if (!row) throw notFound();
+    return c.json(toClaim(row));
   })
 
   .post("/aid", requirePermission("aid.manage"), body(aidClaimSchema), async (c) => {

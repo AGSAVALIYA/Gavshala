@@ -22,6 +22,7 @@ import { chunks } from "../db/chunks";
 import { assets, attachments, bankAccounts, bankImports, bankTxns, fixedDeposits, masterItems, people, places, teams } from "../db/schema";
 import type { AppEnv, Auth, DB } from "../env";
 import { ApiError, forbidden, notFound } from "../errors";
+import { after, decodeCursor, pageLimit, pageOf, rupeesWord, searchWhere, searchWords } from "../paging";
 import { body } from "../validate";
 
 /** Photos of FD receipts are for those who may see the trust's money. */
@@ -261,25 +262,50 @@ export const financeRoutes = new Hono<AppEnv>()
 
   // ---- Bank statement lines
 
+  // One month's lines a page at a time, newest first, with the month's totals. When something is searched
+  // (words of the description or reference, or an amount), matching lines of every month come instead.
   .get("/finance/accounts/:id/txns", seesMoney, async (c) => {
     const db = c.get("db");
     const accountId = c.req.param("id");
     const month = c.req.query("month") ?? "";
     if (!/^\d{4}-\d{2}$/.test(month)) throw new ApiError(400, "invalid_date");
     const { from, to } = monthRange(month);
-    const [rows, imports, [span]] = await Promise.all([
+    const words = searchWords(c.req.query("q"));
+    const limit = pageLimit(c.req.query("limit"));
+    const keys = [bankTxns.date, bankTxns.lineNo, bankTxns.id];
+    const inMonth = and(eq(bankTxns.accountId, accountId), gte(bankTxns.date, from), lte(bankTxns.date, to));
+    const [rows, imports, [span], [sums]] = await Promise.all([
       db
         .select()
         .from(bankTxns)
-        .where(and(eq(bankTxns.accountId, accountId), gte(bankTxns.date, from), lte(bankTxns.date, to)))
-        .orderBy(desc(bankTxns.date), desc(bankTxns.lineNo)),
+        .where(
+          and(
+            words.length ? eq(bankTxns.accountId, accountId) : inMonth,
+            searchWhere(words, [bankTxns.description, bankTxns.refNo], (w) => {
+              const paise = rupeesWord(w);
+              return paise === null ? [] : [eq(bankTxns.debitPaise, paise), eq(bankTxns.creditPaise, paise)];
+            }),
+            after(keys, decodeCursor(c.req.query("cursor"), keys.length)),
+          ),
+        )
+        .orderBy(desc(bankTxns.date), desc(bankTxns.lineNo), desc(bankTxns.id))
+        .limit(limit + 1),
       db.select().from(bankImports).where(eq(bankImports.accountId, accountId)).orderBy(desc(bankImports.createdAt)).limit(5),
       db
         .select({ first: sql<string | null>`min(${bankTxns.date})`, last: sql<string | null>`max(${bankTxns.date})`, count: sql<number>`count(*)` })
         .from(bankTxns)
         .where(eq(bankTxns.accountId, accountId)),
+      db
+        .select({
+          monthCount: sql<number>`count(*)`,
+          inPaise: sql<number>`coalesce(sum(${bankTxns.creditPaise}), 0)`,
+          outPaise: sql<number>`coalesce(sum(${bankTxns.debitPaise}), 0)`,
+        })
+        .from(bankTxns)
+        .where(inMonth),
     ]);
-    const txns: BankTxn[] = rows.map((r) => ({
+    const page = pageOf(rows, limit, (r) => [r.date, r.lineNo, r.id]);
+    const txns: BankTxn[] = page.items.map((r) => ({
       id: r.id,
       date: r.date,
       description: r.description,
@@ -297,7 +323,17 @@ export const financeRoutes = new Hono<AppEnv>()
       addedCount: i.addedCount,
       at: i.createdAt,
     }));
-    return c.json({ txns, uploads, first: span?.first ?? null, last: span?.last ?? null, count: span?.count ?? 0 });
+    return c.json({
+      txns,
+      next: page.next,
+      uploads,
+      first: span?.first ?? null,
+      last: span?.last ?? null,
+      count: span?.count ?? 0,
+      monthCount: sums?.monthCount ?? 0,
+      inPaise: sums?.inPaise ?? 0,
+      outPaise: sums?.outPaise ?? 0,
+    });
   })
 
   // Takes the rows the phone read from a statement file. Rows already stored

@@ -30,21 +30,27 @@ import { Shell } from "../components/Shell";
 import {
   bigLink,
   Button,
+  Check,
   Choices,
   DayChoice,
   Empty,
   Field,
   inputClass,
   Loading,
+  matches,
   MonthNav,
   Notice,
   plainLink,
+  SearchBox,
   sectionTitle,
   SectionTitle,
+  ShowMore,
   TextInput,
+  usePaged,
   useToast,
 } from "../components/ui";
 import { api } from "../lib/api";
+import { useDebounced, useServerPages } from "../lib/paging";
 import {
   fullName,
   useBook,
@@ -52,7 +58,6 @@ import {
   useCan,
   useCash,
   useDayText,
-  useDonations,
   useErrorText,
   useEvents,
   useItems,
@@ -83,11 +88,10 @@ function useNames() {
       const p = people.data?.find((x) => x.id === id);
       return p ? fullName(p.name, p.honorific) : "—";
     },
-    purpose: (d: Donation) => label(lists.data?.find((i) => i.id === d.purposeId)) || t("slips.noPurpose"),
+    purpose: (d: Pick<Donation, "purposeId">) => label(lists.data?.find((i) => i.id === d.purposeId)) || t("slips.noPurpose"),
   };
 }
 
-const counted = (list: Donation[]) => list.filter((d) => d.status === "ok");
 /** Keeps what was typed as an amount: Gujarati digits become 0-9, commas and letters drop out. */
 const amountTyped = (value: string) => asciiDigits(value).replace(/[^\d.]/g, "");
 const sum = (list: { amountPaise: number }[]) => list.reduce((s, d) => s + d.amountPaise, 0);
@@ -226,14 +230,30 @@ export function SlipsHome() {
 export function BookList() {
   const { t } = useTranslation();
   const books = useBooks();
+  const names = useNames();
   const manages = useCan("slips.manage");
   const [params, setParams] = useSearchParams();
   const current = cycleOf(todayIST());
   const cycles = [...new Set([current, ...(books.data ?? []).map((b) => b.cycle)])].sort().reverse();
   const cycle = params.get("cycle") ?? current;
+  const q = params.get("q") ?? "";
+  const set = (key: string, value: string) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setParams(next, { replace: true });
+  };
   const list = (books.data ?? []).filter((b) => b.cycle === cycle);
   const order: BookStatus[] = ["issued", "stock", "returned", "archived"];
   const sorted = [...list].sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || a.fromNo - b.fromNo);
+  // A typed number also finds the book that holds that slip number.
+  const typedNo = /^\d+$/.test(asciiDigits(q).trim()) ? Number(asciiDigits(q).trim()) : null;
+  const found = sorted.filter(
+    (b) =>
+      (typedNo !== null && typedNo >= b.fromNo && typedNo <= b.toNo) ||
+      matches(q, t("slips.book", { no: b.bookNo }), b.holderId ? names.person(b.holderId) : "", t(`slips.status.${b.status}`)),
+  );
+  const { shown, left, more } = usePaged(found, `${cycle}|${q}`);
 
   const side = (
     <>
@@ -245,11 +265,21 @@ export function BookList() {
       )}
       {cycles.length > 1 && (
         <div className="mb-4">
-          <Choices
-            value={cycle}
-            onChange={(v) => setParams({ cycle: v }, { replace: true })}
-            options={cycles.map((c) => ({ value: c, label: c }))}
-          />
+          {/* A few years fit as buttons; after many years, one list to pick from takes less room. */}
+          {cycles.length <= 4 ? (
+            <Choices value={cycle} onChange={(v) => setParams({ cycle: v }, { replace: true })} options={cycles.map((c) => ({ value: c, label: c }))} />
+          ) : (
+            <label className="block">
+              <span className="mb-1.5 block font-semibold">{t("slips.cycle")}</span>
+              <select className={inputClass} value={cycle} onChange={(e) => setParams({ cycle: e.target.value }, { replace: true })}>
+                {cycles.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
         </div>
       )}
       {!books.isLoading && list.length > 0 && (
@@ -261,6 +291,11 @@ export function BookList() {
           <p className="opacity-90">{t("slips.books", { count: list.length })}</p>
         </div>
       )}
+      {(list.length > 10 || q) && (
+        <div className="mt-4">
+          <SearchBox value={q} onChange={(v) => set("q", v)} label={t("slips.searchBooks")} />
+        </div>
+      )}
     </>
   );
 
@@ -270,14 +305,19 @@ export function BookList() {
         <Loading />
       ) : list.length === 0 ? (
         <Empty hint={manages ? t("common.emptyAddHint", { button: t("slips.addBook") }) : undefined}>{t("slips.noBooksYet")}</Empty>
+      ) : found.length === 0 ? (
+        <Empty>{t("common.noMatch")}</Empty>
       ) : (
-        <ul className="space-y-3">
-          {sorted.map((b) => (
-            <li key={b.id}>
-              <BookCard book={b} showHolder />
-            </li>
-          ))}
-        </ul>
+        <>
+          <ul className="space-y-3" data-testid="book-list">
+            {shown.map((b) => (
+              <li key={b.id}>
+                <BookCard book={b} showHolder />
+              </li>
+            ))}
+          </ul>
+          <ShowMore left={left} onMore={more} />
+        </>
       )}
     </Shell>
   );
@@ -1060,10 +1100,22 @@ function Totals({ title, rows }: { title: string; rows: [string, number][] }) {
   );
 }
 
-function grouped(list: Donation[], nameOf: (d: Donation) => string): [string, number][] {
+/** A month's totals as the server works them out: per way of paying, per purpose and per collector. */
+type DonationSummary = {
+  /** Every slip of the month, cancelled ones too. */
+  rows: number;
+  count: number;
+  totalPaise: number;
+  byMode: { key: PayMode; paise: number }[];
+  byPurpose: { key: string | null; paise: number }[];
+  byPerson: { key: string; paise: number }[];
+};
+
+/** One line per name (two ids can read the same, e.g. "not written"), biggest first; lines with no money are left out. */
+function biggest(rows: [string, number][]): [string, number][] {
   const totals = new Map<string, number>();
-  for (const d of list) totals.set(nameOf(d), (totals.get(nameOf(d)) ?? 0) + d.amountPaise);
-  return [...totals].sort((a, b) => b[1] - a[1]);
+  for (const [name, paise] of rows) totals.set(name, (totals.get(name) ?? 0) + paise);
+  return [...totals].filter(([, paise]) => paise > 0).sort((a, b) => b[1] - a[1]);
 }
 
 export function DonationMonth() {
@@ -1074,33 +1126,57 @@ export function DonationMonth() {
   const [params, setParams] = useSearchParams();
   const month = params.get("month") ?? todayIST().slice(0, 7);
   const scope = seesAll && params.get("scope") !== "mine" ? "all" : "mine";
-  const set = (key: string, value: string) => {
+  const q = params.get("q") ?? "";
+  const noBook = params.get("book") === "none";
+  const set = (key: string, value: string | null) => {
     const next = new URLSearchParams(params);
-    next.set(key, value);
+    if (value) next.set(key, value);
+    else next.delete(key);
     setParams(next, { replace: true });
   };
-  const donations = useDonations(month, scope);
+  const search = useDebounced(q.trim());
+  const summary = useQuery({
+    queryKey: ["slips", "summary", month, scope],
+    queryFn: () => api.get<DonationSummary>(`/donations/summary?month=${month}&scope=${scope}`),
+  });
+  // The slips come a page at a time: a busy month, or a search over every month, can be long.
+  const slips = useServerPages<Donation>(
+    ["slips", "donations", "page", month, scope, search, noBook],
+    `/donations/page?month=${month}&scope=${scope}${search ? `&q=${encodeURIComponent(search)}` : ""}${noBook ? "&book=none" : ""}`,
+  );
   const names = useNames();
   const dayText = useDayText();
-  const all = donations.data ?? [];
-  const list = counted(all);
+  const errorText = useErrorText();
+  const [downloading, setDownloading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const sums = summary.data;
   const bookNo = (d: Donation) => d.bookNo ?? "";
-  const modeName = (d: Donation) => t(`slips.modes.${d.mode}`);
+  const modeName = (d: Pick<Donation, "mode">) => t(`slips.modes.${d.mode}`);
 
-  const download = () => {
-    const lines = [
-      [t("slips.date"), t("slips.bookNo"), t("history.fields.slipNo"), t("slips.amount"), t("slips.donor"), t("slips.village"), t("history.fields.phone"), t("history.fields.pan"), t("slips.purpose"), t("slips.mode"), t("slips.reference"), t("slips.collectedBy"), t("history.fields.status")],
-      ...[...all]
-        .reverse()
-        .map((d) => [d.date, bookNo(d), d.slipNo ?? "", d.amountPaise / 100, d.donorName ?? "", d.village ?? "", d.phone ?? "", d.pan ?? "", d.amountPaise ? names.purpose(d) : "", d.amountPaise ? modeName(d) : "", d.reference ?? "", names.person(d.collectedBy), t(`slips.status.${d.status}`)]),
-    ];
-    // The mark at the start tells Excel the file is Unicode, so Gujarati shows correctly.
-    const csv = "﻿" + lines.map((l) => l.map(csvCell).join(",")).join("\r\n");
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    a.download = `donations-${month}.csv`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+  // The file has the whole month, whatever is searched, so it is fetched only when asked for.
+  const download = async () => {
+    setDownloading(true);
+    setError(null);
+    try {
+      const all = await api.get<Donation[]>(`/donations?month=${month}&scope=${scope}`);
+      const lines = [
+        [t("slips.date"), t("slips.bookNo"), t("history.fields.slipNo"), t("slips.amount"), t("slips.donor"), t("slips.village"), t("history.fields.phone"), t("history.fields.pan"), t("slips.purpose"), t("slips.mode"), t("slips.reference"), t("slips.collectedBy"), t("history.fields.status")],
+        ...[...all]
+          .reverse()
+          .map((d) => [d.date, bookNo(d), d.slipNo ?? "", d.amountPaise / 100, d.donorName ?? "", d.village ?? "", d.phone ?? "", d.pan ?? "", d.amountPaise ? names.purpose(d) : "", d.amountPaise ? modeName(d) : "", d.reference ?? "", names.person(d.collectedBy), t(`slips.status.${d.status}`)]),
+      ];
+      // The mark at the start tells Excel the file is Unicode, so Gujarati shows correctly.
+      const csv = "\uFEFF" + lines.map((l) => l.map(csvCell).join(",")).join("\r\n");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+      a.download = `donations-${month}.csv`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setDownloading(false);
+    }
   };
 
   const side = (
@@ -1118,68 +1194,93 @@ export function DonationMonth() {
           />
         </div>
       )}
-      {!donations.isLoading && all.length > 0 && (
+      {sums && sums.rows > 0 && (
         <>
           <div className="mt-4 rounded-3xl bg-m-slips px-5 py-4 text-white">
             <p className="text-lg opacity-90">{t("slips.total")}</p>
-            <p className="text-5xl font-bold leading-tight tabular-nums">{formatRupees(sum(list))}</p>
-            <p className="opacity-90">{t("slips.count", { count: list.length })}</p>
+            <p className="text-5xl font-bold leading-tight tabular-nums">{formatRupees(sums.totalPaise)}</p>
+            <p className="opacity-90">{t("slips.count", { count: sums.count })}</p>
           </div>
           <div className="mt-3">
-            <Button variant="plain" icon={<Download className="size-5 shrink-0" aria-hidden />} onClick={download}>
-              {t("slips.download")}
+            <Button variant="plain" disabled={downloading} icon={<Download className="size-5 shrink-0" aria-hidden />} onClick={() => void download()}>
+              {t(downloading ? "common.loading" : "slips.download")}
             </Button>
           </div>
+          {error && (
+            <div className="mt-3">
+              <Notice>{error}</Notice>
+            </div>
+          )}
         </>
       )}
+      <div className="mt-4 space-y-3">
+        <SearchBox value={q} onChange={(v) => set("q", v)} label={t("slips.searchDonations")} />
+        <Check checked={noBook} onChange={(on) => set("book", on ? "none" : null)} label={t("slips.onlyNoBook")} />
+      </div>
     </>
   );
 
   return (
     <Shell title={t("slips.monthTitle")} back={BACK} side={side}>
-      {donations.isLoading ? (
+      {summary.isLoading || slips.isLoading ? (
         <Loading />
-      ) : all.length === 0 ? (
+      ) : !search && !noBook && !sums?.rows ? (
         <Empty>{t("slips.noDonations")}</Empty>
       ) : (
         <>
-          <div className="-mt-5">
-            <Totals title={t("slips.byMode")} rows={grouped(list, modeName)} />
-          </div>
-          <Totals title={t("slips.byPurpose")} rows={grouped(list, names.purpose)} />
-          {scope === "all" && <Totals title={t("slips.byPerson")} rows={grouped(list, (d) => names.person(d.collectedBy))} />}
-          <ul className="mt-5 space-y-2">
-            {all.map((d) => (
-              <li key={d.id}>
-                <Link
-                  to={`/slips/d/${d.id}`}
-                  className={`flex min-h-16 items-center gap-3 rounded-2xl border border-line bg-card px-4 py-2.5 ${d.status === "cancelled" ? "opacity-60" : ""}`}
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-baseline justify-between gap-2">
-                      <span className={`text-2xl font-bold tabular-nums ${d.status === "cancelled" ? "line-through" : ""}`}>
-                        {formatRupees(d.amountPaise)}
+          {search ? (
+            <p className="text-ink-soft" role="status">{t("slips.searchAllMonths")}</p>
+          ) : (
+            sums &&
+            !noBook && (
+              <div className="-mt-5">
+                <Totals title={t("slips.byMode")} rows={biggest(sums.byMode.map((r) => [modeName({ mode: r.key }), r.paise]))} />
+                <Totals title={t("slips.byPurpose")} rows={biggest(sums.byPurpose.map((r) => [names.purpose({ purposeId: r.key }), r.paise]))} />
+                {scope === "all" && <Totals title={t("slips.byPerson")} rows={biggest(sums.byPerson.map((r) => [names.person(r.key), r.paise]))} />}
+              </div>
+            )
+          )}
+          {slips.items.length === 0 ? (
+            <div className="mt-4">
+              <Empty>{t(search ? "common.noMatch" : "slips.noDonations")}</Empty>
+            </div>
+          ) : (
+            <>
+              <ul className={`mt-5 space-y-2 ${slips.isStale ? "opacity-60" : ""}`} data-testid="donation-list">
+                {slips.items.map((d) => (
+                  <li key={d.id}>
+                    <Link
+                      to={`/slips/d/${d.id}`}
+                      className={`flex min-h-16 items-center gap-3 rounded-2xl border border-line bg-card px-4 py-2.5 ${d.status === "cancelled" ? "opacity-60" : ""}`}
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-baseline justify-between gap-2">
+                          <span className={`text-2xl font-bold tabular-nums ${d.status === "cancelled" ? "line-through" : ""}`}>
+                            {formatRupees(d.amountPaise)}
+                          </span>
+                          <span className="shrink-0 rounded-full bg-line px-3 py-0.5 text-sm font-semibold">
+                            {d.status === "cancelled" ? t("slips.cancelled") : modeName(d)}
+                          </span>
+                        </span>
+                        <span className="block text-lg font-semibold leading-tight">
+                          {d.donorName ?? (d.amountPaise ? t("slips.unnamed") : t("slips.spoiledDone"))}
+                          {d.village && `, ${d.village}`}
+                        </span>
+                        <span className="block text-sm leading-snug text-ink-soft">
+                          {d.bookId ? `${t("slips.book", { no: bookNo(d) })}, ${t("slips.slipNo", { no: d.slipNo })}` : t("slips.noBook")}
+                          , {dayText(d.date)}
+                          {scope === "all" && `, ${names.person(d.collectedBy)}`}
+                          {d.attachmentIds.length > 0 && <Paperclip className="ml-1.5 inline size-4" aria-label={t("slips.photo")} />}
+                        </span>
                       </span>
-                      <span className="shrink-0 rounded-full bg-line px-3 py-0.5 text-sm font-semibold">
-                        {d.status === "cancelled" ? t("slips.cancelled") : modeName(d)}
-                      </span>
-                    </span>
-                    <span className="block text-lg font-semibold leading-tight">
-                      {d.donorName ?? (d.amountPaise ? t("slips.unnamed") : t("slips.spoiledDone"))}
-                      {d.village && `, ${d.village}`}
-                    </span>
-                    <span className="block text-sm leading-snug text-ink-soft">
-                      {d.bookId ? `${t("slips.book", { no: bookNo(d) })}, ${t("slips.slipNo", { no: d.slipNo })}` : t("slips.noBook")}
-                      , {dayText(d.date)}
-                      {scope === "all" && `, ${names.person(d.collectedBy)}`}
-                      {d.attachmentIds.length > 0 && <Paperclip className="ml-1.5 inline size-4" aria-label={t("slips.photo")} />}
-                    </span>
-                  </span>
-                  <ChevronRight className="size-5 shrink-0 text-ink-soft" aria-hidden />
-                </Link>
-              </li>
-            ))}
-          </ul>
+                      <ChevronRight className="size-5 shrink-0 text-ink-soft" aria-hidden />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+              <ShowMore left={slips.hasMore ? Infinity : 0} onMore={slips.more} busy={slips.busy} />
+            </>
+          )}
         </>
       )}
     </Shell>
@@ -1311,9 +1412,13 @@ export function CashPage() {
     .sort((a, b) => b.holding - a.holding);
   const allHolding = holders.reduce((s, r) => s + r.holding, 0);
   const allWaiting = holders.reduce((s, r) => s + r.waitingPaise, 0);
+  const [q, setQ] = useState("");
+  const found = holders.filter((r) => matches(q, names.person(r.personId)));
+  const { shown, left, more } = usePaged(found, q);
   const handovers = cash.data?.handovers ?? [];
   const waiting = handovers.filter((h) => h.status === "open");
-  const rest = handovers.filter((h) => h.status !== "open").slice(0, 30);
+  // Handovers already settled grow every week, so older ones come a page at a time.
+  const rest = useServerPages<Handover>(["slips", "handovers"], "/cash/handovers?");
 
   const side = !cash.isLoading && canFill && (mine || !seesAll) && (
             <>
@@ -1353,45 +1458,57 @@ export function CashPage() {
           {seesAll && (
             <>
               <SectionTitle>{t("slips.cashAll")}</SectionTitle>
+              {holders.length > 10 && (
+                <div className="mb-3">
+                  <SearchBox value={q} onChange={setQ} label={t("slips.searchPeople")} />
+                </div>
+              )}
               {holders.length === 0 ? (
                 <Empty>{t("slips.nobodyHolds")}</Empty>
               ) : (
-                <ul className="overflow-hidden rounded-2xl border border-line bg-card">
-                  <li className="bg-m-slips/10 px-4 py-3" data-testid="cash-total">
-                    <div className="flex items-baseline justify-between gap-3 text-lg">
-                      <span className="font-bold">{t("slips.cashTotal")}</span>
-                      <span className="text-2xl font-bold tabular-nums">{formatRupees(allHolding)}</span>
-                    </div>
-                    {allWaiting > 0 && (
-                      <p className="text-sm text-ink-soft">{t("slips.waiting", { amount: formatRupees(allWaiting) })}</p>
-                    )}
-                  </li>
-                  {holders.map((r) => (
-                    <li key={r.personId} className="border-t border-line px-4 py-3">
+                <>
+                  <ul className="overflow-hidden rounded-2xl border border-line bg-card" data-testid="cash-list">
+                    <li className="bg-m-slips/10 px-4 py-3" data-testid="cash-total">
                       <div className="flex items-baseline justify-between gap-3 text-lg">
-                        <Link to={`/people/${r.personId}`} className="font-semibold">
-                          {names.person(r.personId)}
-                        </Link>
-                        <span className="text-xl font-bold tabular-nums">{formatRupees(r.holding)}</span>
+                        <span className="font-bold">{t("slips.cashTotal")}</span>
+                        <span className="text-2xl font-bold tabular-nums">{formatRupees(allHolding)}</span>
                       </div>
-                      {r.waitingPaise > 0 && (
-                        <p className="text-sm text-ink-soft">{t("slips.waiting", { amount: formatRupees(r.waitingPaise) })}</p>
+                      {allWaiting > 0 && (
+                        <p className="text-sm text-ink-soft">{t("slips.waiting", { amount: formatRupees(allWaiting) })}</p>
                       )}
                     </li>
-                  ))}
-                </ul>
+                    {found.length === 0 && (
+                      <li className="border-t border-line px-4 py-3 text-ink-soft">{t("common.noMatch")}</li>
+                    )}
+                    {shown.map((r) => (
+                      <li key={r.personId} className="border-t border-line px-4 py-3">
+                        <div className="flex items-baseline justify-between gap-3 text-lg">
+                          <Link to={`/people/${r.personId}`} className="font-semibold">
+                            {names.person(r.personId)}
+                          </Link>
+                          <span className="text-xl font-bold tabular-nums">{formatRupees(r.holding)}</span>
+                        </div>
+                        {r.waitingPaise > 0 && (
+                          <p className="text-sm text-ink-soft">{t("slips.waiting", { amount: formatRupees(r.waitingPaise) })}</p>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                  <ShowMore left={left} onMore={more} />
+                </>
               )}
             </>
           )}
 
-          {rest.length > 0 && (
+          {rest.items.length > 0 && (
             <>
               <SectionTitle>{t("slips.recent")}</SectionTitle>
               <ul className="space-y-3">
-                {rest.map((h) => (
+                {rest.items.map((h) => (
                   <HandoverCard key={h.id} h={h} showPerson={seesAll} />
                 ))}
               </ul>
+              <ShowMore left={rest.hasMore ? Infinity : 0} onMore={rest.more} busy={rest.busy} />
             </>
           )}
         </>

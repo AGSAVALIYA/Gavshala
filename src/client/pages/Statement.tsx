@@ -6,7 +6,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { todayIST } from "../../shared/dates";
 import { formatRupees } from "../../shared/money";
 import { decodeStatement, fitsAccount, numberTwins, parseStatement, type ParsedStatement } from "../../shared/statement";
-import type { BankTxn, ImportResult } from "../../shared/types";
+import type { BankImport, BankTxn, ImportResult } from "../../shared/types";
 import { Shell } from "../components/Shell";
 import {
   bigLink,
@@ -17,11 +17,14 @@ import {
   MonthNav,
   Notice,
   plainLink,
+  SearchBox,
   SectionTitle,
+  ShowMore,
   useToast,
 } from "../components/ui";
 import { api } from "../lib/api";
-import { useCan, useDayText, useErrorText, useFinance, useTxns } from "../lib/data";
+import { useCan, useDayText, useErrorText, useFinance } from "../lib/data";
+import { useDebounced, useServerPages } from "../lib/paging";
 
 const PART = 500;
 const bigLinkClass = bigLink("bg-m-bank border-m-bank-deep");
@@ -52,21 +55,36 @@ function TxnRow({ x }: { x: Omit<BankTxn, "id"> }) {
   );
 }
 
-function InOut({ rows }: { rows: { debitPaise: number; creditPaise: number }[] }) {
+function InOut({ inPaise, outPaise }: { inPaise: number; outPaise: number }) {
   const { t } = useTranslation();
   return (
     <div className="grid grid-cols-2 gap-3">
       <p className="rounded-2xl border border-line bg-card px-4 py-3">
         <span className="block text-sm text-ink-soft">{t("money.cameIn")}</span>
-        <span className="text-xl font-bold tabular-nums text-ok">{formatRupees(sum(rows.map((r) => r.creditPaise)))}</span>
+        <span className="text-xl font-bold tabular-nums text-ok">{formatRupees(inPaise)}</span>
       </p>
       <p className="rounded-2xl border border-line bg-card px-4 py-3">
         <span className="block text-sm text-ink-soft">{t("money.wentOut")}</span>
-        <span className="text-xl font-bold tabular-nums text-bad">{formatRupees(sum(rows.map((r) => r.debitPaise)))}</span>
+        <span className="text-xl font-bold tabular-nums text-bad">{formatRupees(outPaise)}</span>
       </p>
     </div>
   );
 }
+
+/** One page of statement lines, with what the screen shows around them. */
+type TxnPage = {
+  txns: BankTxn[];
+  next: string | null;
+  uploads: BankImport[];
+  first: string | null;
+  last: string | null;
+  /** Lines of every month. */
+  count: number;
+  /** Lines of the month asked for, and what came in and went out in it. */
+  monthCount: number;
+  inPaise: number;
+  outPaise: number;
+};
 
 // ---- What the bank statement says, month by month
 
@@ -78,13 +96,26 @@ export function TxnList() {
   const dayText = useDayText();
   const [params, setParams] = useSearchParams();
   const month = params.get("month") ?? todayIST().slice(0, 7);
-  const txns = useTxns(id, month);
+  const q = params.get("q") ?? "";
+  const search = useDebounced(q.trim());
+  // A busy account has hundreds of lines a month, so they come a page at a time.
+  const txns = useServerPages<BankTxn, TxnPage>(
+    ["finance", "txns", id, month, search],
+    `/finance/accounts/${id}/txns?month=${month}${search ? `&q=${encodeURIComponent(search)}` : ""}`,
+    (page) => page.txns,
+  );
   const account = finance.data?.accounts.find((a) => a.id === id);
   const back = `/money/accounts/${id}`;
   const title = account?.name ?? t("money.statement");
   if (finance.isLoading || txns.isLoading) return <Shell title={title} back={back}><Loading /></Shell>;
-  const data = txns.data;
+  const data = txns.first;
   if (!account || !data) return <Shell title={title} back={back}><Empty>{t("errors.not_found")}</Empty></Shell>;
+  const setQ = (value: string) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set("q", value);
+    else next.delete("q");
+    setParams(next, { replace: true });
+  };
 
   const side = (
     <>
@@ -92,7 +123,10 @@ export function TxnList() {
         <>
           <MonthNav month={month} onChange={(m) => setParams({ month: m }, { replace: true })} />
           <div className="mt-3">
-            <InOut rows={data.txns} />
+            <InOut inPaise={data.inPaise} outPaise={data.outPaise} />
+          </div>
+          <div className="mt-3">
+            <SearchBox value={q} onChange={setQ} label={t("money.searchTxns")} />
           </div>
         </>
       )}
@@ -105,31 +139,45 @@ export function TxnList() {
     </>
   );
 
+  const list = (
+    <>
+      <ul className={`mt-2 space-y-2 ${txns.isStale ? "opacity-60" : ""}`} data-testid="txn-list">
+        {txns.items.map((x) => (
+          <TxnRow key={x.id} x={x} />
+        ))}
+      </ul>
+      <ShowMore left={txns.hasMore ? Infinity : 0} onMore={txns.more} busy={txns.busy} />
+    </>
+  );
+
   return (
     <Shell title={title} back={back} side={side}>
       {data.count === 0 ? (
         <Empty>{t("money.noStatement")}</Empty>
-      ) : (
+      ) : search ? (
         <>
-          {data.txns.length === 0 ? (
-            <div className="space-y-2">
-              <Empty>{t("money.noTxnsThisMonth")}</Empty>
-              {data.last && data.last.slice(0, 7) !== month && (
-                <Button variant="plain" onClick={() => setParams({ month: (data.last ?? month).slice(0, 7) }, { replace: true })}>
-                  {t("money.goToLast", { day: dayText(data.last, true) })}
-                </Button>
-              )}
+          <p className="text-ink-soft" role="status">{t("money.searchAllMonths")}</p>
+          {txns.items.length === 0 ? (
+            <div className="mt-2">
+              <Empty>{t("common.noMatch")}</Empty>
             </div>
           ) : (
-            <>
-              <p className="text-sm text-ink-soft">{t("money.txnCount", { count: data.txns.length })}</p>
-              <ul className="mt-2 space-y-2">
-                {data.txns.map((x) => (
-                  <TxnRow key={x.id} x={x} />
-                ))}
-              </ul>
-            </>
+            list
           )}
+        </>
+      ) : data.monthCount === 0 ? (
+        <div className="space-y-2">
+          <Empty>{t("money.noTxnsThisMonth")}</Empty>
+          {data.last && data.last.slice(0, 7) !== month && (
+            <Button variant="plain" onClick={() => setParams({ month: (data.last ?? month).slice(0, 7) }, { replace: true })}>
+              {t("money.goToLast", { day: dayText(data.last, true) })}
+            </Button>
+          )}
+        </div>
+      ) : (
+        <>
+          <p className="text-sm text-ink-soft">{t("money.txnCount", { count: data.monthCount })}</p>
+          {list}
         </>
       )}
       {data.uploads.length > 0 && (
@@ -287,7 +335,7 @@ export function StatementImport() {
             )}
           </div>
           <div className="mt-3">
-            <InOut rows={rows} />
+            <InOut inPaise={sum(rows.map((r) => r.creditPaise))} outPaise={sum(rows.map((r) => r.debitPaise))} />
           </div>
           {check && (
             <div className="mt-3">
